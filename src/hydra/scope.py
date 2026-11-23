@@ -19,13 +19,17 @@ relationships `flow` names, in the direction it names, and no further:
     include: [...]   always in scope (and scope flows on from them): an H, a key, a record id, a title,
                      or `collection:<name>`
     exclude: [...]   never in scope, and scope does not flow through them
+    context: [Place, Feature]   entry types that are context unless seeded or included by name, even with
+                     no seeds: places and geometries say where things are, they are not what an archive is
+                     about (the default; `context: []` lists them like anything else)
 
 The documents in-scope pages cite are in scope too (their references stay links).
-No `seeds`: everything is in scope (the default; nothing changes for an archive without the file).
+No `seeds`: everything is in scope but the `context` types (the default; an archive with neither
+holds no Place or Feature, and nothing changes for it).
 
     load(root)                  -> the rules
     compute(pages, conf)        -> {body: why} for the bodies in scope ("seed: collection core",
-                                   "Ownership from Cy Vale", ...); None when no seeds
+                                   "Ownership from Cy Vale", ...); None when every page is in scope
 """
 from __future__ import annotations
 
@@ -40,6 +44,7 @@ DEFAULT_FLOW = {
     "properties": ["organization"],
     "deals": True,
 }
+DEFAULT_CONTEXT = ["Place", "Feature"]
 
 
 def path(root) -> Path:
@@ -59,7 +64,9 @@ def load(root) -> dict:
     return {"seeds": {"collections": [str(x) for x in seeds.get("collections") or []],
                       "entities": [str(x) for x in seeds.get("entities") or []]},
             "flow": flow, "include": [str(x) for x in doc.get("include") or []],
-            "exclude": [str(x) for x in doc.get("exclude") or []], "file": str(f)}
+            "exclude": [str(x) for x in doc.get("exclude") or []],
+            "context": [str(x) for x in (doc["context"] if "context" in doc else DEFAULT_CONTEXT) or []],
+            "file": str(f)}
 
 
 def active(conf: dict) -> bool:
@@ -67,9 +74,10 @@ def active(conf: dict) -> bool:
     return bool(s["collections"] or s["entities"] or conf["include"])
 
 
-def _resolver(pages: list[dict]):
-    """A reference (H, body, key, record id, title, `collection:<name>`) -> the bodies it names."""
-    from hydra.universe import hid
+def _indexes(pages: list[dict]) -> tuple[dict, dict, dict, dict, dict]:
+    """(by_body, by_key, by_record, by_title, by_collection) over the pages: each a reference -> the
+    bodies it names. Keys are `ns:key` casefolded; records are a member ref in full (`self/saud:x`)
+    and without its universe (`saud:x`); titles are casefolded. `hydra.entities` reads the same."""
     by_body = {p["body"]: p for p in pages}
     by_key, by_record, by_title, by_coll = defaultdict(set), defaultdict(set), defaultdict(set), defaultdict(set)
     for p in pages:
@@ -82,6 +90,15 @@ def _resolver(pages: list[dict]):
         for c in p.get("citations") or ():
             if c.get("collection"):
                 by_coll[c["collection"]].add(p["body"])
+    return by_body, by_key, by_record, by_title, by_coll
+
+
+def _resolver(pages: list[dict]):
+    """A reference (H, body, key, record id, title, `collection:<name>`) -> the bodies it names.
+    Every match, for scope rules that may name many; a tool that must name ONE entity uses
+    `hydra.entities.resolve`, which refuses an ambiguous reference."""
+    from hydra.universe import hid
+    by_body, by_key, by_record, by_title, by_coll = _indexes(pages)
 
     def names(ref: str) -> set[str]:
         ref = ref.strip()
@@ -98,17 +115,22 @@ def _resolver(pages: list[dict]):
 
 
 def compute(pages: list[dict], conf: dict, schemas: dict | None = None) -> dict | None:
-    """{body: why} for every body in scope; None when the rules name no seeds (all in scope).
+    """{body: why} for every body in scope; None when every page is (no seeds, no context page).
     `schemas`: {edge schema: (source prop, target prop)}, to read `flow.edges` ends by name."""
+    kinds = set(conf.get("context") or ())
+    context = {p["body"] for p in pages if p.get("schema") in kinds}
     if not active(conf):
-        return None
+        if not context:
+            return None
+        return {p["body"]: "no seeds: all but places and geometries" for p in pages if p["body"] not in context}
     by_body = {p["body"]: p for p in pages}
     names, by_coll = _resolver(pages)
     excluded = set().union(*(names(x) for x in conf["exclude"])) if conf["exclude"] else set()
     why: dict[str, str] = {}
 
-    def add(b, reason):
-        if b in by_body and b not in why and b not in excluded:
+    def add(b, reason, named=False):
+        """A context page comes in only when a seed or `include` names it, never by flow."""
+        if b in by_body and b not in why and b not in excluded and (named or b not in context):
             why[b] = reason
             return True
         return False
@@ -118,10 +140,10 @@ def compute(pages: list[dict], conf: dict, schemas: dict | None = None) -> dict 
             add(b, f"seed: collection {c}")
     for ref in conf["seeds"]["entities"]:
         for b in names(ref):
-            add(b, f"seed: {ref}")
+            add(b, f"seed: {ref}", named=True)
     for ref in conf["include"]:
         for b in names(ref):
-            add(b, f"included: {ref}")
+            add(b, f"included: {ref}", named=True)
 
     edges = conf["flow"].get("edges") or {}
     props = set(conf["flow"].get("properties") or ())

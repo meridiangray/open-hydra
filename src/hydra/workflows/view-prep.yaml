@@ -1,0 +1,41 @@
+name: view-prep
+title: Get a collection ready for the views it should show in
+use_when: A collection should show well on the Org Chart, Atlas, Timeline, Radial, Graph, Links or entry panel, and you need to find and fix what each view lacks.
+guides: [rules, views, views/shaping]
+blocks:
+  V:
+    title: Choose the views and find what they lack
+    steps:
+      - code: V1
+        text: See the collection
+        tool: collections
+        do: Call collections() and view_config(collection).
+        done: The result gives the collection's record count and the views switched on now.
+      - code: V2
+        text: Choose its views with the person
+        tool: set_collection_views
+        do: >-
+          Read guide("views"). Propose the views that fit what the collection holds (offices and bodies: org;
+          places: map; dated lives and terms: timeline; families and networks: radial and graph). Call set_collection_views to preview; confirm only
+          after the person agrees.
+        done: The switches are set; the views are in the result.
+      - code: V2b
+        text: Name the collection and set its view handles
+        tool: set_collection_views
+        do: >-
+          Read the collection's source with read_source and take its own title. Call set_collection_views with
+          that title, and for each view you switched on a spec with a focus (an entry the view should open on,
+          found with find_entities) and a short title for the handle. Preview; confirm after the person agrees.
+        done: The collection has a title from its source, and each view has a handle with a focus entry.
+      - code: V3
+        text: Run each view's check
+        tool: view_check
+        do: Call universe_build, then view_check(view, collection) for each view switched on.
+        done: Each view's findings (code and count) are in the result.
+      - code: V4
+        text: Plan the fixes
+        tool: task_new
+        do: >-
+          For each warning: which record is missing, and which kept source states it. The view blocks below
+          are the fixes. When new research is needed, propose an enrich task on this collection to the person.
+        done: The plan is in the result; new tasks proposed or "none needed".

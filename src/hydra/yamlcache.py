@@ -22,6 +22,8 @@ import copy
 import json
 import os
 import stat as stat_mod
+import threading
+import contextvars
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -39,7 +41,9 @@ _FILE = "yaml.json"
 _FORMAT = 2
 _STORES: dict[str, dict] = {}                         # archive root -> {"files": {...}, "derived": {...}, "dirty": bool}
 _MEM: dict[tuple, object] = {}                        # (path, size, mtime) -> parsed doc for non-archive files (template)
-_FROZEN: dict | None = None                            # during a build: path -> stat result (or None)
+_FROZEN: contextvars.ContextVar[dict | None] = contextvars.ContextVar("hydra_yaml_frozen", default=None)
+# during a build: path -> stat result (or None). Per thread (a context variable): the live wiki serves
+# requests on threads while a rebuild runs, and a shared global let one thread's build freeze another's reads.
 _ROOTS: dict[str, Path | None] = {}                    # folder -> the archive it is in
 _TEMPLATE = Path(__file__).resolve().parent / "template"   # the shipped template: never cached into
 
@@ -49,26 +53,26 @@ def frozen():
     """While a build runs, each file is stat'ed once: its files cannot change
     under it, and on a slow file system (a Windows drive under WSL) the repeated
     checks were most of a small build's time. Outside a build every call looks."""
-    global _FROZEN
-    outer = _FROZEN
-    _FROZEN = {} if outer is None else outer
+    outer = _FROZEN.get()
+    token = _FROZEN.set({} if outer is None else outer)
     try:
         yield
     finally:
-        _FROZEN = outer
+        _FROZEN.reset(token)
 
 
 def stat(path):
     """os.stat of `path`, or None when it is missing; once per path during a build."""
     key = os.path.abspath(path)
-    if _FROZEN is not None and key in _FROZEN:
-        return _FROZEN[key]
+    seen = _FROZEN.get()
+    if seen is not None and key in seen:
+        return seen[key]
     try:
         got = os.stat(key)
     except (FileNotFoundError, NotADirectoryError):
         got = None
-    if _FROZEN is not None:
-        _FROZEN[key] = got
+    if seen is not None:
+        seen[key] = got
     return got
 
 
@@ -84,6 +88,25 @@ def is_dir(path) -> bool:
 
 def parse(text: str):
     return yaml.load(text, Loader=_Loader)
+
+
+_TEXTS: dict[str, object] = {}                        # text -> parsed: the few files read on every page (verdicts, build.yaml)
+_TEXTS_MAX, _TEXT_BIG = 32, 4 << 20
+
+
+def parse_kept(text: str):
+    """What `yaml.safe_load(text)` gives (libyaml's parser, the same constructor), parsed once per distinct text and
+    copied for each caller: for the files that change with every answer (verdicts.yaml), which load() does not keep.
+    The text itself is the key, so an edit is never missed, however close in time or equal in size."""
+    if len(text) > _TEXT_BIG:
+        return yaml.load(text, Loader=_Loader)
+    hit = _TEXTS.get(text, _TEXTS)
+    if hit is _TEXTS:
+        hit = yaml.load(text, Loader=_Loader)       # not parse(): that one is the archive cache's, counted by its test
+        while len(_TEXTS) >= _TEXTS_MAX:
+            _TEXTS.pop(next(iter(_TEXTS)), None)
+        _TEXTS[text] = hit
+    return copy.deepcopy(hit)
 
 
 def _archive_of(folder: Path) -> Path | None:
@@ -178,17 +201,34 @@ def recall(root, name: str):
     return hit[1] if hit else None
 
 
+def forget(root) -> None:
+    """Drop this process's copy of the archive's cache (unsaved entries too): another process (a rebuild in the
+    background, rebuilder.py) has written it, and saving the old copy would put back what it replaced."""
+    want = os.path.normcase(os.path.abspath(str(root)))
+    with _SAVING:
+        for k in [k for k in _STORES if os.path.normcase(os.path.abspath(k)) == want]:
+            _STORES.pop(k, None)
+
+
+_SAVING = threading.Lock()                            # a build on a request thread saves while another may
+
+
 def save() -> None:
     """Write every changed cache (at exit, and after a build)."""
-    for k, store in _STORES.items():
+    with _SAVING:
+        _save()
+
+
+def _save() -> None:
+    for k, store in list(_STORES.items()):
         if not store["dirty"]:
             continue
         target = Path(k) / CACHE_DIR / _FILE
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            store["files"] = {rel: v for rel, v in store["files"].items() if os.path.isfile(Path(k) / rel)}
+            store["files"] = {rel: v for rel, v in list(store["files"].items()) if os.path.isfile(Path(k) / rel)}
             tmp = target.with_name(f"{_FILE}.{os.getpid()}.part")
-            tmp.write_text(json.dumps({"format": _FORMAT, "files": store["files"], "derived": store["derived"]},
+            tmp.write_text(json.dumps({"format": _FORMAT, "files": dict(store["files"]), "derived": dict(store["derived"])},
                                       ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             os.replace(tmp, target)
             store["dirty"] = False

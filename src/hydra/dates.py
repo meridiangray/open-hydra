@@ -132,17 +132,41 @@ def exact(value) -> tuple[str | None, str | None]:
     return d, kind
 
 
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December")
+_ISO = re.compile(r"(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?")
+
+
+def words(value: str) -> str:
+    """A stored date as a reader says it: '1915-10-22' -> 'October 22, 1915', '1915-10' -> 'October 1915', '1915' -> '1915'.
+    Anything else (or an impossible month) is returned as it is."""
+    v = str(value or "").strip()
+    m = _ISO.fullmatch(v)
+    if not m or not m.group(2):
+        return v
+    y, mo, d = m.groups()
+    if not 1 <= int(mo) <= 12:
+        return v
+    if not d:
+        return f"{_MONTHS[int(mo) - 1]} {y}"
+    if not 1 <= int(d) <= calendar.monthrange(int(y), int(mo))[1]:
+        return v
+    return f"{_MONTHS[int(mo) - 1]} {int(d)}, {y}"
+
+
 def show(value: str, kind: str | None) -> str:
-    """A stored date and its qualifier, as a page writes it: ('1748', 'circa') -> 'c. 1748'."""
-    if kind == "circa":
-        return f"c. {value}"
-    if kind in ("before", "after"):
-        return f"{kind} {value}"
+    """A stored date and its qualifier, as a page writes it: ('1748', 'circa') -> 'c. 1748',
+    ('1915-10-22', None) -> 'October 22, 1915'. Pages only: `edtf` and the stored value stay ISO."""
     if kind == "decade":
         return f"{value}s"
+    w = words(value)
+    if kind == "circa":
+        return f"c. {w}"
+    if kind in ("before", "after"):
+        return f"{kind} {w}"
     if kind == "uncertain":
-        return f"{value}?"
-    return value
+        return f"{w}?"
+    return w
 
 
 def edtf(value: str, kind: str | None) -> str:

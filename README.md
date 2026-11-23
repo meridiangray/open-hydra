@@ -145,6 +145,14 @@ hydra-ctl review                         # answer the questions one by one
 
 [hydra-mcp](https://github.com/meridiangray/open-hydra-mcp) is an MCP server that lets an assistant like Claude read a document, write its facts as records and save them to your archive, with the document kept as the source every entity cites. Anything uncertain is left for you in `hydra-ctl review`.
 
+## Desktop preview
+
+Build the Saucer shell (`cmake -S desktop -B desktop/build` then `cmake --build desktop/build --config Release`) and run `hydra-desktop`. The welcome screen opens `.hydra` packs or archive folders and remembers recently opened paths. Choose **Archives** in the window bar to switch. You can also start with `hydra-desktop PATH`.
+
+Packs are read-only: missing builds are made in a temporary copy, without changing the `.hydra` file. An archive folder is rebuilt only after you confirm the prompt (or pass `--build` on the command line). The desktop preview does not yet edit or repack an archive; use a folder with `hydra-mcp` for that.
+
+The opening screen shows the current phase and an indeterminate ring. For build steps that can measure their work, `Desktop.open(..., progress=callback)` accepts `callback(stage, fraction=None)`; supply a real fraction from 0 to 1 to turn the ring into a progress indicator. The UI reads updates while the build runs.
+
 ## Documentation
 
 The full guide covers every command and flag, with the real output of each: [guide/docs](guide/docs/index.md).

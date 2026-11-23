@@ -1,0 +1,18 @@
+# .hydra/rules/enrichers.yaml — probes: ask an outside source about an entry, map the answer onto fields.
+#
+# `needs` says what the entry must have (key: a key namespace; no_key: it lacks one; url: a link to that site;
+# no: image — it has none; only_source: its facts rest on that site alone). `source` names the reader hydra has
+# for that API; `map` says where the answer goes. The raw answer is kept in
+# .hydra/cache/probes/<enricher>/<H body>.json, so a diff can be audited and redone offline.
+# An archive's own .hydra/rules/enrichers.yaml replaces this file.
+
+wikidata:      {label: Compare,  needs: {key: wikidata},    source: wikidata,         map: rules/wikidata.yaml,
+                tip: "the item's values against this entry's, from Wikidata"}
+wikidata-find: {label: Match,    needs: {no_key: wikidata}, source: wikidata.search,  map: {key: id},
+                tip: "the Wikidata items this entry may be"}
+wikipedia:     {label: Lead,     needs: {url: wikipedia.org}, source: wikipedia.lead, map: {description: lead},
+                tip: "the first paragraph of the entry's Wikipedia article"}
+commons:       {label: Portrait, needs: {key: wikidata, no: image}, source: wikidata.P18, map: {portrait: file},
+                tip: "the item's picture and its licence, from Wikimedia Commons"}
+footnotes:     {label: Resource, needs: {only_source: wikipedia.org}, source: wikipedia.footnotes, map: {sources: refs},
+                tip: "what Wikipedia itself cites for the facts resting on it"}

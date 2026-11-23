@@ -1,6 +1,6 @@
 exit 0
   kind             open
-  merges             14
+  merges              7
   references          3
   placements         20
   stale               0

@@ -1,0 +1,51 @@
+# Solarized (Ethan Schoonover's palette), as a hydra theme file: an example of the format (wiki/themes.py).
+# Copy it to your themes folder (%APPDATA%\Hydra\themes, ~/.config/Hydra/themes or universe/backdrop/themes)
+# under another name and change what you like.
+label: Solarized
+base: shore
+radius: 6px
+light:
+  bg: "#fdf6e3"
+  ink: "#073642"
+  muted: "#657b83"
+  line: "#e4dcc4"
+  soft: "#eee8d5"
+  panel: "#fffbef"
+  head: "#eee8d5"
+  headink: "#073642"
+  link: "#268bd2"
+  visited: "#6c71c4"
+  accent: "#cb4b16"
+  accent2: "#b58900"
+  red: "#dc322f"
+  warn: "#f6ecc9"
+  warnline: "#b58900"
+  chip: "#eee8d5"
+  input: "#fffbef"
+  tint: "#eee8d5"
+  th: "#eee8d5"
+dark:
+  bg: "#002b36"
+  ink: "#eee8d5"
+  muted: "#93a1a1"
+  line: "#0d4250"
+  soft: "#073642"
+  panel: "#073642"
+  head: "#00232c"
+  headink: "#eee8d5"
+  link: "#2aa198"
+  visited: "#6c71c4"
+  accent: "#cb4b16"
+  accent2: "#b58900"
+  red: "#dc322f"
+  warn: "#2b3a1f"
+  warnline: "#b58900"
+  chip: "#0d4250"
+  input: "#04313c"
+  tint: "#0d4250"
+  th: "#073642"
+map:
+  light: {background: "#f3ecd6", earth: "#fdf6e3", water: "#c5dbe0", buildings: "#e9e1c8", boundaries: "#93a1a1",
+          city_label: "#073642", city_label_halo: "#fdf6e3"}
+  dark: {background: "#00212a", earth: "#002b36", water: "#01303b", buildings: "#073642", boundaries: "#586e75",
+         city_label: "#eee8d5", city_label_halo: "#002b36"}

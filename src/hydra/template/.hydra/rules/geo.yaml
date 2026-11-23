@@ -1,0 +1,76 @@
+# .hydra/rules/geo.yaml — what a geo link role means, what each kind of entity is drawn by first, and
+# what the build reads from fields an archive already has. An archive's own file replaces this one.
+#
+# roles     the words GeoLink.role takes. `shapes` says which geometry makes sense for it (point, line,
+#           area); a geo link whose geometry is another shape is reported (geo.role-shape).
+# schemas   per entity type: `primary` lists the roles that may be its primary geometry, first wins
+#           (a person's choice, review key geo-<H>, overrides it); `expect` says the type is expected to
+#           have a geometry of that shape, so one with nothing finer than a country is reported
+#           (geo.no-geometry). A type not listed has no primary unless a person chooses one.
+# derive    what the build reads from fields the archive already has, without writing anything:
+#             coordinates    latitude/longitude on the entity itself: a point, role `location`
+#             addressEntity  a linked Address (its coordinates, or a Feature holding its osmId): the
+#                            role given, or per type in `as`
+#             country        the Place holding that iso3166 key, as context only (never a pin, never primary)
+# aspects   per entity type: the places its card shows, in order (one chip each; an empty one is a quiet
+#           "+ role" to fill). A role with a geo link always shows. A role may carry `icon:` (a file under resources/icons/).
+# reach     relationships that bring the other end's primary geometry onto this entity's map: the
+#           relationship, the end that receives it, and the role it is drawn as.
+
+roles:
+  footprint:    {label: Footprint,     shapes: [area],              why: "the building or plot that is the thing itself"}
+  boundary:     {label: Boundary,      shapes: [area],              why: "the outline of the thing: an estate, a campus"}
+  building:     {label: Building,      shapes: [area, point],       why: "a building that belongs to it but is not it"}
+  grounds:      {label: Grounds,       shapes: [area],              why: "parkland, gardens, water, fields within it"}
+  entrance:     {label: Entrance,      shapes: [point]}
+  access:       {label: Access,        shapes: [line],              why: "a drive, private road or airstrip"}
+  location:     {label: Location,      shapes: [point, area]}
+  seat:         {label: Seat,          shapes: [point, area],       why: "registered office or headquarters"}
+  jurisdiction: {label: Jurisdiction,  shapes: [area]}
+  base:         {label: Base,          shapes: [point, area],       why: "home port, airfield, depot"}
+  route:        {label: Route,         shapes: [line]}
+  residence:    {label: Residence,     shapes: [point, area]}
+  born:         {label: Born,          shapes: [point, area]}
+  died:         {label: Died,          shapes: [point, area]}
+  buried:       {label: Buried,        shapes: [point, area]}
+  work:         {label: Work location, shapes: [point, area],       icon: briefcase, why: "where a person works (Wikidata P937)"}
+  detention:    {label: Place of detention, shapes: [point, area],  icon: shield, why: "where a person is or was held (Wikidata P2632)"}
+  event:        {label: Event,         shapes: [point, area]}
+  home:         {label: Home,          shapes: [area],              why: "the state or body whose post it is"}
+  posting:      {label: Posting,       shapes: [point, area],       why: "where a post is held or serves: an embassy's host country"}
+  label:        {label: Label point,   shapes: [point],             why: "where the name goes (OSM type=site role)"}
+
+schemas:
+  RealEstate:   {primary: [footprint, boundary, location], expect: area}
+  Address:      {primary: [footprint, location],           expect: point}
+  Place:        {primary: [boundary, location]}
+  Company:      {primary: [seat, footprint, location]}
+  Organization: {primary: [seat, footprint, location]}
+  PublicBody:   {primary: [seat, jurisdiction, location]}
+  Position:     {primary: [posting, jurisdiction]}
+  Vessel:       {primary: [base, location]}
+  Airplane:     {primary: [base, location]}
+  Vehicle:      {primary: [base, location]}
+  Event:        {primary: [event, location]}
+  Trip:         {primary: [route]}
+  Asset:        {primary: [location]}
+  Person:       {primary: []}
+
+aspects:
+  Position:     [home, posting, seat, jurisdiction]
+  PublicBody:   [seat, jurisdiction]
+  Company:      [seat, location]
+  Organization: [seat, location]
+  Person:       [born, residence, died]
+  RealEstate:   [footprint, location]
+
+derive:
+  coordinates: true
+  addressEntity: {role: location, as: {Company: seat, Organization: seat, PublicBody: seat, LegalEntity: seat}}
+  country: true
+
+reach:
+  Ownership:    {to: owner,    role: owned}
+  Occupancy:    {to: holder,   role: post}
+  Directorship: {to: director, role: directs}
+  Employment:   {to: employee, role: works}

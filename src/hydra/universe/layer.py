@@ -2,7 +2,7 @@
 
 An archive folder (or the `.hydra` packed from it) carries two parallel layers:
 
-    hydra.yaml, collections/, session/, .hydra/    the archive layer
+    hydra.yaml, collections/, .hydra/              the archive layer
     universe/                                      the universe layer
         universe.yaml          title, uid, members
         canon.jsonl            the H-table: written by review and publishing, never by a build
@@ -31,7 +31,7 @@ from pathlib import Path
 
 import yaml
 
-from hydra import layout, resources, schema
+from hydra import layout, resources, schema, yamlcache
 from hydra.review import ids as hids
 from hydra.review import verdicts as hvd
 from hydra.universe import hid
@@ -39,7 +39,7 @@ from hydra.universe import hid
 SELF = "self"
 IMAGE_KINDS = ("portraits", "thumbs", "logos")
 IMAGE_KINDS_ONE = {"portraits": "portrait", "thumbs": "thumb", "logos": "logo"}      # what a page calls them
-IMAGE_DIRS = (layout.RESOURCES_DIR, "", "session")      # where an image path in hints is looked for, in order
+IMAGE_DIRS = (layout.RESOURCES_DIR, "")      # where an image path in hints is looked for, in order
 
 
 def udir(root) -> Path:
@@ -169,7 +169,7 @@ def from_capture(m: Member, cap: dict) -> Member:
     m.positions = dict((declared.get("rules") or {}).get("positions") or {})
     ladder = m.root / layout.PARSED_YAML                  # the compiled ladder, titles included
     if ladder.is_file():
-        doc = yaml.safe_load(ladder.read_text(encoding="utf-8")) or {}
+        doc = yamlcache.parse(ladder.read_text(encoding="utf-8")) or {}      # the C parser: this file is read on every build
         for name, d in (doc.get("positions") or {}).items():
             v = dict(m.positions.get(name) or {})         # not the read's own dict: it is written next
             v.setdefault("titles", (d or {}).get("titles") or [])

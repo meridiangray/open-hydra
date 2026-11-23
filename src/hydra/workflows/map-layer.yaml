@@ -1,0 +1,41 @@
+name: map-layer
+title: Add a map layer (GeoJSON that is not entities)
+use_when: The person has a GeoJSON file (boundaries, routes, a survey) to draw on the Map that is not an entry.
+guides: [rules, views/map]
+notes: >-
+  A layer is drawn on the Atlas and is never in records. Entries go on the map through the `places` workflow,
+  not as layers. Never guess a projection.
+blocks:
+  L:
+    title: Add the layer
+    steps:
+      - code: L1
+        text: See the layers now
+        tool: layer_list
+        do: Call layer_list.
+        done: The layers' ids and names are in the result.
+      - code: L2
+        text: Take the file and its credit
+        do: >-
+          Use only the file the person gave you (its full path). Ask them where it comes from (attribution) and
+          its licence; never fill either in.
+        done: The file path, attribution and licence are in the result.
+        stop: The person does not know the licence. Ask before adding the layer.
+      - code: L3
+        text: Preview the layer
+        tool: layer_add
+        do: >-
+          layer_add(file, name, attribution, licence) without confirm. Web Mercator and WGS 84 UTM are converted to
+          lon/lat; another projection is refused by name. Read how many features would be drawn and dropped.
+        done: The preview's feature counts are in the result.
+        stop: The projection is refused. Ask the person for the data in lon/lat, or a supported projection; never guess one.
+      - code: L4
+        text: Add it
+        tool: layer_add
+        do: Call layer_add again with confirm=true only after the person agrees to the preview.
+        done: The layer id is in the result and layer_list shows it.
+      - code: L5
+        text: Remove one when asked
+        tool: layer_remove
+        do: layer_remove(layer) with the id from layer_list. Preview; confirm after the person agrees.
+        done: The layer is gone from layer_list, or skipped with reason "none to remove".

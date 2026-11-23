@@ -18,14 +18,17 @@ same-named entities apart (the `distinct` lists, for qualifiers).
 """
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 
-from hydra import dates, kinship, layout
+from hydra import citations, dates, kinship, layout
 from hydra import keys as hkeys
 from hydra.cli import export as hexport
 from hydra.identity import classify
 from hydra.identity import types as htypes
+from hydra.review import verdicts as vd
+from hydra.review.cutoffs import KINDS as cutoff_kinds
 from hydra.universe import hid, identity, layer, table
 
 NAME_PROPS = ("name", "alias", "weakAlias", "previousName")
@@ -63,7 +66,7 @@ def titles_of(I: identity.Identity, pins: dict) -> tuple[dict, dict]:
     return titles, schema_of
 
 
-def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict) -> tuple[list, list, dict, dict]:
+def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict, progress=None) -> tuple[list, list, dict, dict]:
     """-> (pages, media [(source file, rel)], titles {body: title}, schema_of {body: schema})."""
     live = [m for m in I.members if not m.problem]
     by_name = {m.name: m for m in live}
@@ -74,11 +77,30 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict) -> tuple[l
         for row in m.claims:
             claims_by[m.name][(row["entity"], row["prop"])].append(row)
 
+    tails: dict[str, dict] = {}                          # member -> {text after any ':' of an entity id: the first such id}
+
+    def doc_sid(m, rec, v: str):
+        hit = (((rec or {}).get("_id_links") or {}).get("sources") or {}).get(v) or m.records.get(v)
+        if hit:
+            return hit
+        if m.name not in tails:
+            ix = tails[m.name] = {}
+            for i in m.entities:
+                at = i.find(":")
+                while at >= 0:
+                    ix.setdefault(i[at + 1:], i)
+                    at = i.find(":", at + 1)
+        return tails[m.name].get(v)
+
     def doc_caption(m, rec, v: str):
-        sid = (((rec or {}).get("_id_links") or {}).get("sources") or {}).get(v) \
-            or m.records.get(v) or next((i for i in m.entities if i.endswith(":" + v)), None)
+        sid = doc_sid(m, rec, v)
         e = m.entities.get(sid) if sid else None
         return (hexport._caption(e), I.link(m, sid)) if e else (v, None)
+
+    pins = {m.name: defaultdict(list) for m in live}      # citations.jsonl: a record's pages and locator in each source
+    for m in live:
+        for (rec, src), d in (citations.load(m.root) if m.root else {}).items():
+            pins[m.name][rec].append((src, d))
 
     def end(m, value: str) -> dict:
         """One end of an edge: an H; a name that names several records (unresolved: a review
@@ -129,6 +151,7 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict) -> tuple[l
 
     relations = defaultdict(list)
     for m in live:
+        ends = vd.ends(vd.load(m.root)[0]) if m.kind == layer.SELF and m.root else {}
         for sid, e in m.entities.items():
             edge = (m.schemas.get(e["schema"]) or {}).get("edge")
             if not edge:
@@ -155,6 +178,14 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict) -> tuple[l
                         detail.setdefault("context", []).append(
                             {"prop": p, "label": (plabels.get(p) or {}).get("label", p), "name": c["name"],
                              **({"unresolved": True} if c.get("unresolved") else {"red": True})})
+            if m.kind == layer.SELF and e["schema"] in cutoff_kinds:     # an open-ended post: where this archive says it stopped
+                detail["rec"] = sid
+                got = next((ends[x] for x in (sid, *sorted(r for r, s in m.records.items() if s == sid)) if x in ends), None)
+                if got and not detail.get("endDate") and detail.get("startDate"):
+                    if got.get("end"):                           # a judgement, never a stated endDate (`_meta.inferred.endDate`)
+                        detail["inferred"] = {"endDate": got["end"], "basis": got["basis"]}
+                    else:
+                        detail["answered"] = got["state"]
             extra = {"edge": e["schema"], "notes": props.get("notes") or [],
                      "urls": sorted(set(props.get("publisherUrl") or []) | set(props.get("sourceUrl") or []))}
             cite = {"member": m.name, "entity": sid}
@@ -175,7 +206,10 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict) -> tuple[l
                             "verb": f"{rel} of" if rel else (plabels.get(edge["source"]) or {}).get("label", edge["source"])})
 
     pages, media_out = [], []
-    for body, h in sorted(I.hs.items()):
+    credits: dict[str, dict] = {}                     # media path -> the image's credit, from `<image>.credit.json` beside it
+    for done, (body, h) in enumerate(sorted(I.hs.items())):
+        if progress:
+            progress(done, len(I.hs))
         c = h["cluster"]
         if c is None:
             continue
@@ -189,14 +223,29 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict) -> tuple[l
             for r in recs:
                 key = (member, r)
                 if key not in cites:
-                    raw = (m.raw.get(r) or {}).get("properties") or {}
-                    docs = [doc_caption(m, m.raw.get(r), v) for v in raw.get("sources") or []]
-                    notes = "\n".join(raw.get("notes") or [])
+                    rrec = m.raw.get(r)
+                    raw = (rrec or {}).get("properties") or {}
+                    docs = [{"title": t, "h": b, "sid": doc_sid(m, rrec, v)}
+                            for v, (t, b) in ((v, doc_caption(m, rrec, v)) for v in raw.get("sources") or [])]
+                    said = [x for x in raw.get("notes") or [] if citations.shown_quote(x)]
+                    for src, d in pins[member].get(r, ()):
+                        sid = doc_sid(m, rrec, src)
+                        doc = next((x for x in docs if sid and x["sid"] == sid), None)
+                        if doc is None:                # cited in citations.jsonl, not in the record's own `sources`
+                            t, b = doc_caption(m, rrec, src)
+                            doc = {"title": t, "h": b, "sid": sid}
+                            docs.append(doc)
+                        at = citations.where(d)
+                        if at:
+                            doc["at"] = at
+                        if d["quote"] and d["quote"] not in said:
+                            said.append(d["quote"])
+                    notes = "\n".join(said)
                     cites[key] = len(cites) + 1
                     cite_rows.append({"n": cites[key], "member": member, "record": r,
                                       "schema": (m.raw.get(r) or {}).get("schema", ""),
                                       "collection": (m.raw.get(r) or {}).get("_collection", ""),
-                                      "docs": [{"title": t, "h": b} for t, b in docs], "quote": notes,
+                                      "docs": [{k: v for k, v in x.items() if k != "sid"} for x in docs], "quote": notes,
                                       "urls": sorted(set(raw.get("publisherUrl") or []) | set(raw.get("sourceUrl") or [])
                                                      | set(URL.findall(notes)))})
                 out.append(cites[key])
@@ -204,6 +253,7 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict) -> tuple[l
 
         infobox: dict[str, dict] = {}
         aliases, leads, notes, images, datasets, upstream = set(), [], [], [], set(), set()
+        lead_src: dict[str, set] = {}
         badges, badge, rank = [], None, None
         for er in sorted(I.clusters[c]):
             m, e = I.ents[er]
@@ -212,6 +262,10 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict) -> tuple[l
             for p in NAME_PROPS:
                 aliases.update(e["properties"].get(p) or [])
             leads += [v for p in ("description", "summary") for v in e["properties"].get(p) or [] if v not in leads]
+            for p in ("description", "summary"):           # D19: a lead value rests on the Wikidata import alone, or not
+                for v in e["properties"].get(p) or []:
+                    cl = [x for x in claims_by[m.name].get((e["id"], p)) or [] if x["value"] == v]
+                    lead_src.setdefault(v, set()).update(x.get("collection") or "" for x in cl or [{}])
             notes += [v for v in e["properties"].get("notes") or [] if v not in notes]
             for rid, s in m.records.items():
                 if s == e["id"]:
@@ -229,6 +283,12 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict) -> tuple[l
                     if src:
                         rel = f"media/{m.name}/{img['path']}"
                         media_out.append((src, rel))
+                        cf = src.with_name(src.name + ".credit.json")
+                        if cf.is_file() and rel not in credits:
+                            try:
+                                credits[rel] = json.loads(cf.read_text(encoding="utf-8"))
+                            except ValueError:
+                                pass
                         if (kind, rel) not in [(k, x) for k, x in images]:
                             images.append((kind, rel))
             for p, vals in e["properties"].items():
@@ -310,9 +370,9 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict) -> tuple[l
             "collection": sorted(src_colls),
             "flags": hid.flag_names(flags), "disagree": h.get("disagree", []),
             "title": titles[body], "qualifier": "", "schema": schema_of[body], "aliases": sorted(aliases),
-            "lead": leads, "notes": notes, "infobox": box_rows, "relations": rels, "parents": crumbs,
+            "lead": leads, "lead_wd": [v for v in leads if lead_src.get(v) == {"wikidata"}], "notes": notes, "infobox": box_rows, "relations": rels, "parents": crumbs,
             "images": [rel for _, rel in sorted(images, key=lambda x: layer.IMAGE_KINDS.index(x[0]))],
-            "media": [{"kind": layer.IMAGE_KINDS_ONE[k], "path": rel}
+            "media": [{"kind": layer.IMAGE_KINDS_ONE[k], "path": rel, **({"credit": credits[rel]} if rel in credits else {})}
                       for k, rel in sorted(images, key=lambda x: layer.IMAGE_KINDS.index(x[0]))],
             "badge": badge, "badges": badges, "rank": rank, "also": also, "citations": cite_rows,
             "members": I.cl_records[c], "datasets": sorted(datasets), "upstream": sorted(upstream),

@@ -6,6 +6,7 @@
                                                             .parsed/pages.jsonl   one page per live H  (pages=True)
                                                             .parsed/search.json   title, aliases, schema
                                                             .parsed/media/        the images pages show
+                                                            .parsed/geo/          where each entity is (hydra.geo)
 
 `hydra-ctl build` runs the identity half for a universe of one (`self` alone),
 reusing the archive it has just compiled, so every build of such an archive
@@ -19,12 +20,15 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from hydra import keys, layout
+from hydra import citations, keys, layout
 from hydra import scope as scope_mod
 from hydra.universe import identity, layer, pages as pages_mod, table
 
 
-def build(root, *, capture: dict | None = None, pages: bool = True, now: str | None = None) -> dict:
+def build(root, *, capture: dict | None = None, pages: bool = True, now: str | None = None, keep_geo: bool = False,
+          progress=None) -> dict:
+    """`progress(done, total)`, when given, is called as the pages are built. `keep_geo`: leave the located places as the last build wrote them (a change that cannot move a place, such as a
+    portrait, skips recomputing them) when there are some."""
     root = Path(root)
     doc = layer.read_manifest(root)
     uid = str(doc["uid"])
@@ -36,7 +40,7 @@ def build(root, *, capture: dict | None = None, pages: bool = True, now: str | N
     ucolls = layer.collections(root)
     in_scope = None
     if pages:
-        pgs, media, titles, schema_of = pages_mod.build_pages(root, I, pins, ucolls)
+        pgs, media, titles, schema_of = pages_mod.build_pages(root, I, pins, ucolls, progress)
         proposed = sorted({tuple(sorted((p["body"], b))) for p in pgs for b in p["also"]})
         in_scope = mark_scope(root, pgs)
     else:
@@ -59,8 +63,43 @@ def build(root, *, capture: dict | None = None, pages: bool = True, now: str | N
         "proposed": [list(p) for p in proposed] if proposed is not None else None,
         "blocked": I.blocked, "warnings": I.warnings, "collections": ucolls,
     }
-    _write(root, canon_out, pgs, report, media)
+    prev_geo = _geo_summary(root) if keep_geo else None
+    kept = prev_geo is not None
+    _write(root, canon_out, pgs, report, media, keep=layout.GEO_PARSED if kept else None)
+    if pgs is not None:
+        from hydra.geo import located
+        if kept:                                         # the places stay; the names in them follow the pages (a rename)
+            located.retitle(root, {p["body"]: p["title"] for p in pgs})
+        report["geo"] = prev_geo if kept else located.write(root, I, pgs)
+    from hydra import gencache
+    gencache.advance(root)                               # the live wiki's kept values of the last pages go together (P2)
     return report
+
+
+def _build_stamp(root: Path, canon_text: str, pages_text: str | None, report: dict) -> dict:
+    """G13 on the pages build: its own id (a hash of what it writes), the archive build it read (build.yaml's id) and
+    the code that made it."""
+    import hashlib
+    import re
+    from hydra import freshness
+    h = hashlib.blake2b(digest_size=10)
+    for text in (canon_text, pages_text or "", json.dumps(report, sort_keys=True, default=str, ensure_ascii=False)):
+        h.update(text.encode("utf-8") + b"|")
+    try:
+        got = re.search(r"^build_id: *'?([0-9a-f]+)'?", (root / layout.BUILD_YAML).read_text(encoding="utf-8"), re.M)
+    except OSError:
+        got = None
+    return {"build_id": h.hexdigest(), "archive_build": got.group(1) if got else "", **freshness.stamp()}
+
+
+def _geo_summary(root: Path) -> dict | None:
+    """What `located.write` last returned, read back from its files; None when it has written none."""
+    d = root / layout.GEO_PARSED
+    try:
+        rows = sum(1 for line in (d / "located.jsonl").read_text(encoding="utf-8").splitlines() if line.strip())
+        return {"located": rows, "findings": len(json.loads((d / "findings.json").read_text(encoding="utf-8")))}
+    except (OSError, ValueError):
+        return None
 
 
 def mark_scope(root, pgs: list[dict]) -> int:
@@ -76,17 +115,23 @@ def mark_scope(root, pgs: list[dict]) -> int:
     return sum(1 for p in pgs if p["scope"]["in"])
 
 
-def _write(root: Path, canon_out, pgs, report, media) -> None:
+def _write(root: Path, canon_out, pgs, report, media, keep: str | None = None) -> None:
     out = root / layout.UNIVERSE_PARSED
     if pgs is not None and out.exists():
-        shutil.rmtree(out)
+        spare = root / keep if keep else None
+        for child in out.iterdir():
+            if spare is not None and child == spare:
+                continue
+            shutil.rmtree(child) if child.is_dir() else child.unlink()
     out.mkdir(parents=True, exist_ok=True)
     dump = lambda rows: "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows)
-    (out / "canon.jsonl").write_text(dump(canon_out), encoding="utf-8")
+    canon_text, pages_text = dump(canon_out), (dump(pgs) if pgs is not None else None)
+    report.update(_build_stamp(root, canon_text, pages_text, report))
+    (out / "canon.jsonl").write_text(canon_text, encoding="utf-8")
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
     if pgs is None:
         return
-    (out / "pages.jsonl").write_text(dump(pgs), encoding="utf-8")
+    (out / "pages.jsonl").write_text(pages_text, encoding="utf-8")
     search = [{"b": p["body"], "t": p["title"], "q": p["qualifier"], "a": p["aliases"], "s": p["schema"],
                **({"k": [f"{k['ns']}:{k['key']}" for k in p["keys"]]} if p.get("keys") else {}),
                **({"x": 1} if not (p.get("scope") or {}).get("in", True) else {})} for p in pgs]
@@ -124,7 +169,7 @@ def pages_current(root) -> bool:
     t = p.stat().st_mtime
     inputs = [root / layout.CANON, root / layout.UNIVERSE_MANIFEST, root / layout.BUILD_YAML,
               root / layout.VERDICTS, root / "wiki.yaml", root / layout.UNIVERSE_WIKI,
-              root / layout.INTERNAL / "wiki.yaml",
+              root / citations.PATH,
               *_member_wikis(root),
               *(root / layout.UNIVERSE_DIR / "review").glob("*"),
               *(root / layout.UNIVERSE_COLLECTIONS).glob("*"),

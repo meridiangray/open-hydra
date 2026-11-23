@@ -41,7 +41,7 @@ def test_every_output_is_written_and_counts_match_the_demo(built):
                 layout.LEDGER_JSONL, build.READS["generic"], build.READS["declared"]):
         assert (root / rel).is_file(), rel
     assert s["reads"]["declared"]["nodes"] == 79 and s["reads"]["declared"]["roots"] == 19
-    assert s["ledger"]["merges"] == {"auto": 17, "proposed": 14}
+    assert s["ledger"]["merges"] == {"auto": 17, "proposed": 7}
     assert yaml.safe_load((root / layout.BUILD_YAML).read_text(encoding="utf-8"))["records"] == s["records"]
     assert [i for i in s["issues"] if i["level"] != "info"] == []
 
@@ -56,15 +56,15 @@ def test_title_coverage_counts_matched_titles_per_source(built):
     assert s["title_coverage"]["declared"] == s["title_coverage"]["generic"]
 
 
-def test_ids_are_tagged_and_the_tags_are_stored_in_the_manifest(built):
+def test_ids_are_tagged_and_the_collections_listed_in_parsed(built):
     root, s = built
     ir = json.loads((root / build.READS["declared"]).read_text(encoding="utf-8"))
     assert all(source_of(i) for i in ir["nodes"])
     wal = next(n for n in ir["nodes"].values() if n["caption"] == "Wallace Hollis Wright")
     assert wal["id"] == "hawthorne:p-wal" and wal["position"] == "Leader"
     assert ir["nodes"][wal["pid"]]["caption"] == "Hawthorne Organization"
-    man = json.loads((root / layout.COLLECTIONS_MANIFEST).read_text(encoding="utf-8"))
-    assert {k: v["prefix"] for k, v in man["collections"].items()} == s["prefixes"]
+    listed = json.loads((root / layout.COLLECTIONS_LIST).read_text(encoding="utf-8"))
+    assert {k: v["prefix"] for k, v in listed.items()} == s["prefixes"]
     assert all(source_of(c["entity"]) for c in _jl(root, layout.CLAIMS_JSONL))
 
 
@@ -82,18 +82,16 @@ def test_a_second_build_is_identical(tmp_path):
     root = _archive(tmp_path / "a")
     build.build_archive(root, now=NOW)
     first = {p.relative_to(root).as_posix(): p.read_bytes() for p in (root / ".hydra" / "parsed").iterdir()}
-    man = (root / layout.COLLECTIONS_MANIFEST).read_bytes()
+    hy = (root / layout.MANIFEST).read_bytes()
     build.build_archive(root, now=NOW)
     assert {p.relative_to(root).as_posix(): p.read_bytes() for p in (root / ".hydra" / "parsed").iterdir()} == first
-    assert (root / layout.COLLECTIONS_MANIFEST).read_bytes() == man
+    assert (root / layout.MANIFEST).read_bytes() == hy                       # a build writes nothing authored
 
 
 def test_a_manifest_tag_chosen_by_the_user_is_used(tmp_path):
     root = _archive(tmp_path / "a")
-    mp = root / layout.COLLECTIONS_MANIFEST
-    man = json.loads(mp.read_text(encoding="utf-8"))
-    man["collections"]["hawthorne"]["prefix"] = "ald"
-    mp.write_text(json.dumps(man), encoding="utf-8")
+    from hydra import manifest
+    manifest.set_collection(root, "hawthorne", prefix="ald")
     s = build.build_archive(root, now=NOW)
     assert s["prefixes"]["hawthorne"] == "ald"
     ir = json.loads((root / build.READS["declared"]).read_text(encoding="utf-8"))
@@ -105,8 +103,7 @@ def test_no_tag_keeps_source_ids(tmp_path):
     s = build.build_archive(root, prefix=False, now=NOW)
     ir = json.loads((root / build.READS["declared"]).read_text(encoding="utf-8"))
     assert "p-wal" in ir["nodes"] and "prefixes" not in s
-    man = json.loads((root / layout.COLLECTIONS_MANIFEST).read_text(encoding="utf-8"))
-    assert not any("prefix" in v for v in man["collections"].values())
+    assert "prefixes" not in s and not (root / layout.COLLECTIONS_LIST).exists()     # no prefixes, so no list of them
 
 
 def test_write_false_touches_nothing(tmp_path):

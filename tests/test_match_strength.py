@@ -76,6 +76,26 @@ def test_two_events_on_the_same_date_with_different_names_are_not_merged():
     assert not res["survivors"]
 
 
+def test_a_vague_date_that_contains_another_is_no_question():
+    """Pollard run (2026-11-21): 18 merge questions, each two differently named events where one was dated only
+    "1985" or "1985-11" and so overlapped every event in that year or month."""
+    overlap = run([rec("a", "Event", name="Pollard alerts Yagur", date="1985-11"),
+                   rec("b", "Event", name="Pollard's last drop", date="1985-11-15")])
+    year = run([rec("a", "Event", name="Marriage of Pollard", date="1985"),
+                rec("b", "Event", name="Arrest of Pollard", date="1985-11-21")])
+    assert overlap["identical"] == [] and year["identical"] == []
+
+
+def test_events_pair_on_names_never_on_a_date_or_a_place():
+    """Owner, 2026-11-21: a date or a place can rule a pair out, never suggest one (Event.param.yaml)."""
+    day = run([rec("a", "Event", name="Arrest of Pollard", date="1985-11-21", location="Washington"),
+               rec("b", "Event", name="Search of the apartment", date="1985-11-21", location="Washington")])
+    assert day["identical"] == []
+    named = run([rec("a", "Event", name="Arrest of Pollard", date="1985-11-21"),
+                 rec("b", "Event", name="Arrest of Pollard", date="1986-01-02")])
+    assert only_row(named)["status"] == "proposed" and not named["survivors"]   # same name, dates differ: asked
+
+
 def test_a_name_matches_the_other_records_alias():
     r = only_row(run([rec("a", "Person", name="Алексей Воронов", alias="Aleksei Voronov"),
                       rec("b", "Person", name="Aleksei Voronov")]))

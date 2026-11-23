@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from hydra.text import a as article
 import sys
 from collections import Counter
 from pathlib import Path
@@ -97,7 +98,7 @@ def graduate(root, name: str, as_: str, no_build: bool, say) -> int:
     if not kind:
         raise SystemExit(f"hydra: no schema '{sname}'")
     if e["fits"] and not schema.is_a(kind, e["fits"]):
-        raise SystemExit(f"hydra: a {kind} cannot be what {' '.join(e['fields'])} points at (it takes a {e['fits']})")
+        raise SystemExit(f"hydra: {(lambda t: t[0].upper() + t[1:])(article(kind))} cannot be what {' '.join(e['fields'])} points at (it takes {article(e['fits'])})")
     set_verdict(root / layout.VERDICTS, st.key(name), kind)
     say(style.aside("  graduated") + f"   {e['name']}   " + style.aside(kind) + f"   {st.PREFIX}:{s}")
     if not no_build:

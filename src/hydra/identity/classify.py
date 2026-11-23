@@ -63,12 +63,19 @@ def _is_pipeline_metadata(prop: str, pdef: dict) -> bool:
     return False
 
 
+def _old_name(schema_name: str) -> str:
+    from hydra.ingest import SCHEMA_RENAMES
+    return next((old for old, new in SCHEMA_RENAMES.items() if new == schema_name), schema_name)
+
+
 def load_overrides(params_dir: str | Path, schema_name: str) -> dict:
     """Read `<params_dir>/<schema_name>.param.yaml` if present; {} if not.
     Shape: {match: [prop,...]?, distinct: [prop,...]?, fold: [prop,...]?} —
     each key, if present, REPLACES the default set for that category rather
     than only adding to it (so a field can be explicitly demoted)."""
     path = Path(params_dir) / f"{schema_name}.param.yaml"
+    if not yamlcache.is_file(path):
+        path = Path(params_dir) / f"{_old_name(schema_name)}.param.yaml"        # an older archive's file for a renamed type
     if not yamlcache.is_file(path):
         return {}
     doc = yamlcache.load(path) or {}
@@ -126,8 +133,10 @@ def _param_stamp(params_dir, schema_name: str):
     frozen = _FROZEN.get(str(params_dir))
     if frozen is not None:
         name = f"{schema_name}.param.yaml"
-        return frozen.get(name) or (str(Path(params_dir) / name), None)
+        return frozen.get(name) or frozen.get(f"{_old_name(schema_name)}.param.yaml") or (str(Path(params_dir) / name), None)
     fp = Path(params_dir) / f"{schema_name}.param.yaml"
+    if not fp.is_file():
+        fp = Path(params_dir) / f"{_old_name(schema_name)}.param.yaml"
     try:
         st = fp.stat()
     except FileNotFoundError:
@@ -223,6 +232,10 @@ def param_issues(params_dir, schema_names) -> list[str]:
     for fp in sorted(Path(params_dir).glob("*.param.yaml")):
         name = fp.name[:-len(".param.yaml")]
         doc = yamlcache.load(fp) or {}
+        from hydra.ingest import schema_name
+        if schema_name(name) != name:                          # an older archive's file for a renamed type
+            name = schema_name(name)
+            doc = {**doc, "schema": schema_name(doc["schema"]) if doc.get("schema") else None}
         if name not in schema_names:
             issues.append(f"params: {fp.name} names no schema in this archive")
             continue

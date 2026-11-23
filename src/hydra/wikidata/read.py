@@ -177,6 +177,7 @@ class Reader:
                     continue
                 if val not in rec["properties"].setdefault(field, []):
                     rec["properties"][field].append(val)
+                    rec.setdefault("_meta", {}).setdefault("wd", {})[field] = pid     # L2: the standard code (hydra/wdprops.py)
                     self._tally(self.mapped, (pid, f"{sname}.{field}"), f"{self._name(q)}: {val}")
                 if pdefs[field]["type"] == "date" and (approx or self._circa(c)):
                     rec.setdefault("_meta", {}).setdefault("approx", {})[field] = approx or "circa"
@@ -193,7 +194,8 @@ class Reader:
                     continue
                 props = {k: [tpl.replace("{self}", q).replace("{value}", other)]
                          for k, tpl in spec.items() if k not in ("schema", "target", "dates")}
-                meta = {}
+                link = next((k for k, tpl in spec.items() if tpl == "{value}"), None)
+                meta = {"wd": {link: pid}} if link else {}                    # L2: the standard code (hydra/wdprops.py)
                 for qualifier, field in (spec.get("dates") or {}).items():
                     for s in (c.get("qualifiers") or {}).get(qualifier, []):
                         dv = s.get("datavalue")

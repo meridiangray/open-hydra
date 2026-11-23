@@ -1,0 +1,59 @@
+# The presets the views' Filter offers under Domains (hydra/domains.py): one click sets the Types, Links and
+# Archetypes blocks to what the preset lists. A preset shows only when the view holds an entry it keeps.
+# An archive's own .hydra/rules/domains.yaml, its universe backdrop's domains.yaml and the machine's
+# (config folder)/domains.yaml can add presets or replace one of these by its id.
+#
+#   <id>:
+#     label:       what a person reads
+#     icon:        an icon name (resources/icons/)
+#     types:       [Schema, ...]     entries of these or a schema extending one stay; the rest are switched off
+#     links:       [Edge, ...]       only these link types stay on (left out: links are not touched)
+#     archetypes:  [id, ...]         entries fitting any of these stay (see archetypes.yaml)
+#     match:       all | any         with both types and archetypes, `all` keeps entries meeting both (the default);
+#                                    `any` may list only one of the two
+
+royal-family:
+  label: Royal family and kin
+  icon: crown
+  types: [Person]
+  links: [Family, Associate]
+
+government:
+  label: Government and offices
+  icon: landmark
+  types: [PublicBody, Position, Person]
+  links: [Occupancy, Employment, Membership, Representation]
+
+security:
+  label: Security and military
+  icon: shield
+  archetypes: [intelligence-service, intelligence-officer, military-body]
+  match: any
+
+diplomacy:
+  label: Diplomacy
+  icon: globe
+  links: [Representation, GeoLink]
+  archetypes: [diplomatic-mission]
+
+business:
+  label: Business and wealth
+  icon: briefcase
+  types: [Company, Organization, LegalEntity, Asset, RealEstate, Vessel, Airplane]
+  links: [Ownership, Directorship]
+
+places:
+  label: Places
+  icon: map-pin
+  types: [Place, Feature, Address]
+  links: [GeoLink]
+
+documents:
+  label: Documents and sources
+  icon: file-text
+  types: [Document, Article]
+
+events:
+  label: Events
+  icon: calendar
+  types: [Event, Interval]

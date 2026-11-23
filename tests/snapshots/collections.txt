@@ -1,5 +1,5 @@
 exit 0
-  prefixes set in   manifest
+  prefixes set in   name
 
   collection           prefix               records   own prefix   claims   in others   citations
   consortium           consortium                38            0      138           0           6

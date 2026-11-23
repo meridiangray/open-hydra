@@ -2,26 +2,6 @@ exit 0
 {
  "merges": [
   {
-   "id": "merge-00783b8a5bab5fa8",
-   "status": "proposed",
-   "what": "Cousins' appeal on Hal Sharpe ~ Wayfarer 515 meeting schedule — address match only, names differ",
-   "row": {
-    "a": "operations:ev-cousins",
-    "acap": "Cousins' appeal on Hal Sharpe",
-    "b": "operations:ev-wayfarer",
-    "basis": "83179e12791757b0",
-    "bcap": "Wayfarer 515 meeting schedule",
-    "criteria": "address match only, names differ",
-    "group": null,
-    "id": "merge-00783b8a5bab5fa8",
-    "matcher": "hydra/merge",
-    "reads": [],
-    "rel": "sameAs",
-    "scope_pending": false,
-    "status": "proposed"
-   }
-  },
-  {
    "id": "merge-066d9939fe71d116",
    "status": "proposed",
    "what": "Lantern Bright ~ Casa Tranquila nursing home — address match only, names differ  [group grp-f02b35b32e4f]",
@@ -34,26 +14,6 @@ exit 0
     "criteria": "address match only, names differ",
     "group": "grp-f02b35b32e4f",
     "id": "merge-066d9939fe71d116",
-    "matcher": "hydra/merge",
-    "reads": [],
-    "rel": "sameAs",
-    "scope_pending": false,
-    "status": "proposed"
-   }
-  },
-  {
-   "id": "merge-2e8c9a6a7e563ef2",
-   "status": "proposed",
-   "what": "Glen Bowman moved; Vernon kept ~ Casa Tranquila exhibit — date match only, names differ  [group grp-c4a89b43db05]",
-   "row": {
-    "a": "operations:ev-boxcutter",
-    "acap": "Glen Bowman moved; Vernon kept",
-    "b": "operations:ev-casa-tranquila",
-    "basis": "4f690c57c66a1872",
-    "bcap": "Casa Tranquila exhibit",
-    "criteria": "date match only, names differ",
-    "group": "grp-c4a89b43db05",
-    "id": "merge-2e8c9a6a7e563ef2",
     "matcher": "hydra/merge",
     "reads": [],
     "rel": "sameAs",
@@ -95,68 +55,6 @@ exit 0
     "criteria": "address match only, names differ",
     "group": "grp-f02b35b32e4f",
     "id": "merge-3748255fe8342c41",
-    "matcher": "hydra/merge",
-    "reads": [],
-    "rel": "sameAs",
-    "scope_pending": false,
-    "status": "proposed"
-   }
-  },
-  {
-   "id": "merge-57584e86d07f1bb0",
-   "status": "proposed",
-   "what": "Glen Bowman moved; Vernon kept ~ Wayfarer 515 meeting schedule — distinct field conflict  [group grp-c4a89b43db05]",
-   "row": {
-    "a": "operations:ev-boxcutter",
-    "acap": "Glen Bowman moved; Vernon kept",
-    "b": "operations:ev-wayfarer",
-    "basis": "8aeb51424759dab2",
-    "bcap": "Wayfarer 515 meeting schedule",
-    "conflicts": [
-     {
-      "a": [
-       "2010"
-      ],
-      "b": [
-       "2009"
-      ],
-      "prop": "date"
-     }
-    ],
-    "criteria": "distinct field conflict",
-    "group": "grp-c4a89b43db05",
-    "id": "merge-57584e86d07f1bb0",
-    "matcher": "hydra/merge",
-    "reads": [],
-    "rel": "sameAs",
-    "scope_pending": false,
-    "status": "proposed"
-   }
-  },
-  {
-   "id": "merge-5bc6a18cdabb97c9",
-   "status": "proposed",
-   "what": "Glen Bowman moved; Vernon kept ~ Cousins' appeal on Hal Sharpe — distinct field conflict  [group grp-c4a89b43db05]",
-   "row": {
-    "a": "operations:ev-boxcutter",
-    "acap": "Glen Bowman moved; Vernon kept",
-    "b": "operations:ev-cousins",
-    "basis": "ade66304db1d83d3",
-    "bcap": "Cousins' appeal on Hal Sharpe",
-    "conflicts": [
-     {
-      "a": [
-       "2010"
-      ],
-      "b": [
-       "2009"
-      ],
-      "prop": "date"
-     }
-    ],
-    "criteria": "distinct field conflict",
-    "group": "grp-c4a89b43db05",
-    "id": "merge-5bc6a18cdabb97c9",
     "matcher": "hydra/merge",
     "reads": [],
     "rel": "sameAs",
@@ -217,99 +115,6 @@ exit 0
     "criteria": "soft-subset:address match, no conflict",
     "group": "grp-e204750ecfd1",
     "id": "merge-94f635c0a0c838c2",
-    "matcher": "hydra/merge",
-    "reads": [],
-    "rel": "sameAs",
-    "scope_pending": false,
-    "status": "proposed"
-   }
-  },
-  {
-   "id": "merge-9a6ff3acbbfa175a",
-   "status": "proposed",
-   "what": "Maximino Arden excused at the homestead ~ Consortium leadership merged at the homestead — distinct field conflict  [group grp-bd35718f67c3]",
-   "row": {
-    "a": "operations:ev-max",
-    "acap": "Maximino Arden excused at the homestead",
-    "b": "operations:ev-pool",
-    "basis": "cf24c7066afcb7cb",
-    "bcap": "Consortium leadership merged at the homestead",
-    "conflicts": [
-     {
-      "a": [
-       "1989"
-      ],
-      "b": [
-       "2010"
-      ],
-      "prop": "date"
-     }
-    ],
-    "criteria": "distinct field conflict",
-    "group": "grp-bd35718f67c3",
-    "id": "merge-9a6ff3acbbfa175a",
-    "matcher": "hydra/merge",
-    "reads": [],
-    "rel": "sameAs",
-    "scope_pending": false,
-    "status": "proposed"
-   }
-  },
-  {
-   "id": "merge-a43c30854f076b22",
-   "status": "proposed",
-   "what": "Weston compound merger — Wallace Wright's last act ~ Consortium leadership merged at the homestead — distinct field conflict  [group grp-bd35718f67c3]",
-   "row": {
-    "a": "operations:ev-felina",
-    "acap": "Weston compound merger — Wallace Wright's last act",
-    "b": "operations:ev-pool",
-    "basis": "3692c26b0a6132e2",
-    "bcap": "Consortium leadership merged at the homestead",
-    "conflicts": [
-     {
-      "a": [
-       "us"
-      ],
-      "b": [
-       "mx"
-      ],
-      "prop": "country"
-     }
-    ],
-    "criteria": "distinct field conflict",
-    "group": "grp-bd35718f67c3",
-    "id": "merge-a43c30854f076b22",
-    "matcher": "hydra/merge",
-    "reads": [],
-    "rel": "sameAs",
-    "scope_pending": false,
-    "status": "proposed"
-   }
-  },
-  {
-   "id": "merge-e5b2cfffd3322250",
-   "status": "proposed",
-   "what": "To'hajiilee session ~ Junkyard session — Tomas Sandoval kept — distinct field conflict",
-   "row": {
-    "a": "operations:ev-tohajiilee",
-    "acap": "To'hajiilee session",
-    "b": "operations:ev-tomas",
-    "basis": "8c70b9912112c5b6",
-    "bcap": "Junkyard session — Tomas Sandoval kept",
-    "conflicts": [
-     {
-      "a": [
-       "2010"
-      ],
-      "b": [
-       "2008"
-      ],
-      "prop": "date"
-     }
-    ],
-    "criteria": "distinct field conflict",
-    "group": null,
-    "id": "merge-e5b2cfffd3322250",
     "matcher": "hydra/merge",
     "reads": [],
     "rel": "sameAs",

@@ -112,8 +112,7 @@ def basis(w, c, agent: str, client: str) -> str:
         if r["edge"] == c.reg.roles.TENURE:                # `other` is the post: its body is the client
             org = w.first(r["other"], "organization")
         if org == client:
-            return (f"{c.a(r['other'])} <span class=meta>({e(cfg.get('mark') or 'by their office')}; read from the office, "
-                    f"not stated by the deal's source)</span>{c.sup(r['cites'])}")
+            return (f"{c.a(r['other'])} <span class=meta>({e(cfg.get('mark') or 'by their office')})</span>{c.sup(r['cites'])}")
     return ""
 
 
@@ -130,10 +129,7 @@ def owners(p, c: views.Ctx) -> str:
     rows = [f"<td>{c.a(r)}{c.sup(r['cites'])}</td><td class=nw>{share(r)}</td><td class=nw>{status_chip(c.wiki, r)}</td>"
             f"<td class=nw>{e(when(r))}</td><td>{deal_link(c.wiki, c, r)}</td>" for r in rs]
     cur = [pct(r) for r in rs if not _former(c.wiki, r) and pct(r) is not None]
-    note = (f"<p class=meta>Recorded shares total {sum(cur):.2f}%.</p>"
-            if len(cur) > 1 else "")
-    tip = "Negotiators and signatories aren't owners; they're on the deal's page." if any(r.get("transaction") for r in rs) else ""
-    return f"<h2 id=owners>Owners{views.info(tip) if tip else ''}</h2>" + _table(["Owner", "Share", "Status", "Period", "Deal"], rows) + note
+    return "<h2 id=owners>Owners</h2>" + _table(["Owner", "Share", "Status", "Period", "Deal"], rows)
 
 
 def provenance(p, c: views.Ctx) -> str:
@@ -214,13 +210,12 @@ def parties(p, c: views.Ctx) -> str:
     if reps:
         rows = []
         for b, r in sorted(reps, key=lambda x: (w.title(x[0]), w.title(x[1]))):
-            how = basis(w, c, b, r.get("other")) or "<span class=meta>stated by the source only</span>"
+            how = basis(w, c, b, r.get("other")) or ""
             rows.append(f"<td>{c.a(b)}</td><td>{e(capacity_label(w, r))}"
                         f"<div class=meta>{e(r.get('role') or '')}</div></td><td>{c.a(r)}{c.sup(r['cites'])}</td>"
                         f"<td>{how}</td><td>{status_chip(w, r)}</td>")
         out.append("<h2 id=parties>Who acted for whom</h2>"
-                   + _table(["Acted", "Capacity", "For", "Tie to the client", "Status"], rows)
-                   + "<p class=meta>Acting for someone doesn't make them an owner. Owners are listed below.</p>")
+                   + _table(["Acted", "Capacity", "For", "Tie to the client", "Status"], rows))
     owns = [(b, r) for b, r in _event_rows(w, p["body"]) if r["edge"] == c.reg.roles.OWNERSHIP]
     if owns:
         rows = [f"<td>{c.a(b)}</td><td>{c.a(r)}{c.sup(r['cites'])}</td><td class=nw>{share(r)}</td><td>{status_chip(w, r)}</td>"
@@ -233,7 +228,7 @@ def parties(p, c: views.Ctx) -> str:
         rows = [f"<td>{e(label)}</td><td>{c.a(v)}{c.sup(v['cites'])}</td>" for label, v in involved]
         rows += [f"<td>{e(r['edge'])}</td><td>{c.a(b)} {e(r.get('verb') or '')} {c.a(r)}{c.sup(r['cites'])}</td>"
                  for b, r in sorted(more, key=lambda x: (x[1]["edge"], w.title(x[0]), w.title(x[1])))]
-        out.append("<h2 id=participants>Participants</h2>" + _table(["Part", "Entry"], rows))
+        out.append("<h2 id=participants>Participants</h2>" + _table(["Part", "Entity"], rows))
     return "".join(out)
 
 
@@ -243,7 +238,7 @@ def acted_for(p, c: views.Ctx) -> str:
     if mine:
         rows = [f"<td>{deal_link(w, c, r)}</td><td>{c.a(r)}{c.sup(r['cites'])}</td>"
                 f"<td>{e(capacity_label(w, r))}<div class=meta>{e(r.get('role') or '')}</div></td>"
-                f"<td>{basis(w, c, p['body'], r.get('other')) or '<span class=meta>stated by the source only</span>'}</td>"
+                f"<td>{basis(w, c, p['body'], r.get('other')) or ''}</td>"
                 f"<td>{status_chip(w, r)}</td>" for r in sorted(mine, key=lambda r: (r.get("transaction") or "", w.title(r)))]
         out.append("<h2 id=acted-for>Acted for</h2>" + _table(["Deal", "For", "Capacity", "Tie to the client", "Status"], rows))
     theirs = c.rels(p, c.reg.roles.REPRESENTATION, "target")
@@ -276,7 +271,7 @@ def infobox_rows(p, c: views.Ctx) -> list[tuple[str, str]]:
     if s == c.reg.roles.EVENT:
         price = money(w, p["body"])
         if price:
-            out.append(("Price", e(price) + " <span class=meta>as the source gives it</span>"))
+            out.append(("Price", e(price)))
         parts = {b for b, _ in _event_rows(w, p["body"])} | {r.get("other") for _, r in _event_rows(w, p["body"]) if r.get("other")}
         if parts:
             out.append(("Parties", "<br>".join(c.a(b) for b in sorted(filter(None, parts), key=w.title)[:8])))

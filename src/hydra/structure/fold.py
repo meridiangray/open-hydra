@@ -35,11 +35,11 @@ def load_direction(direction_path: str | Path | None) -> dict:
     (nothing vertical resolves, everything is an unclassified gap — same
     "correct from defaults alone" spirit as classify.py's acceptance test,
     just with an honestly empty default rather than a guessed one)."""
-    if not direction_path:
-        return dict(_DEFAULT_DIRECTION)
+    if not direction_path:                    # a GeoLink (where an entity is, geo.yaml) is sideways whatever the file says
+        return {**_DEFAULT_DIRECTION, "lateral": ["GeoLink"]}
     doc = yamlcache.load(direction_path) or {}
     return {
-        "above": doc.get("above") or [], "lateral": doc.get("lateral") or [],
+        "above": doc.get("above") or [], "lateral": list(dict.fromkeys([*(doc.get("lateral") or []), "GeoLink"])),
         "dual": doc.get("dual") or [], "governing": doc.get("governing") or [],
         "edge_positions": doc.get("edge_positions") or {},
         "exclude": doc.get("exclude") or [],

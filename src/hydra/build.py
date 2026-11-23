@@ -2,10 +2,11 @@
 
     hydra-ctl build <archive-dir> [--no-prefix]
 
-Reads `collections/*.json` (+ `manifest.json`), the rules (`defaults/positions.yaml`,
+Reads `collections/*.json`, the rules (`defaults/positions.yaml`,
 `positions.yaml`, `hints.yaml`, `direction.yaml`), `.hydra/schema/params/` and every
 `.hydra/review/**/verdicts.yaml`; prefixes the records (`<prefix>:<local id>`, prefixes
-stored back in `collections/manifest.json`); runs the compile once per read
+a collection's own prefix is `hydra.yaml collections.<name>.prefix`; the list of collections is written to
+`.hydra/parsed/collections.json`); runs the compile once per read
 (`self` = rules only, `declared` = rules + hierarchy); and writes
 `.hydra/parsed/{generic.json,declared.json,claims.jsonl,identical.jsonl,ledger.jsonl,
 parsed.yaml,build.yaml}`. Nothing is carried between builds but the verdicts
@@ -148,7 +149,7 @@ class NothingToBuild(ValueError):
 
 
 def build_archive(root, *, prefix: bool = True, write: bool = True, now: str | None = None,
-                  capture: dict | None = None, stubs: dict | None = None) -> dict:
+                  capture: dict | None = None, stubs: dict | None = None, progress=None) -> dict:
     """Build one archive directory. Returns the build summary (what lands in
     `.hydra/parsed/build.yaml`); with `write=False` nothing is touched. `stubs`
     ({slug: schema}) graduates those names as well as the decided ones: for a
@@ -160,19 +161,22 @@ def build_archive(root, *, prefix: bool = True, write: bool = True, now: str | N
     gc.set_threshold(threshold[0], threshold[1], 100)
     try:
         with yamlcache.frozen():
-            return _build_archive(root, prefix=prefix, write=write, now=now, capture=capture, stubs=stubs)
+            return _build_archive(root, prefix=prefix, write=write, now=now, capture=capture, stubs=stubs, progress=progress)
     finally:
         gc.set_threshold(*threshold)
 
 
 def _build_archive(root, *, prefix: bool, write: bool, now: str | None, capture: dict | None,
-                   stubs: dict | None = None) -> dict:
+                   stubs: dict | None = None, progress=None) -> dict:
     root = Path(root)
     schema.load(root=root)
 
     records, collections = [], {}
     cfiles, sfiles = resources.record_files(root)
-    for f in cfiles:
+    total = len(cfiles) + len(sfiles)
+    for n, f in enumerate(cfiles):
+        if progress:
+            progress(n, total)
         recs = parse_records(f.read_text(encoding="utf-8"))
         for r in recs:
             r["_collection"] = f.stem
@@ -180,7 +184,9 @@ def _build_archive(root, *, prefix: bool, write: bool, now: str | None, capture:
         records += recs
     # the source material records cite: read like a collection (prefixed, linked by id),
     # flagged so it is known as a source; documents are evidence, not tree nodes
-    for f in sfiles:
+    for n, f in enumerate(sfiles, len(cfiles)):
+        if progress:
+            progress(n, total)
         recs = parse_records(f.read_text(encoding="utf-8"))
         name = f"{layout.SOURCE_COLLECTION}{f.stem}"
         for r in recs:
@@ -190,19 +196,19 @@ def _build_archive(root, *, prefix: bool, write: bool, now: str | None, capture:
     if not records:
         raise NothingToBuild(f"{root} {NOTHING}")
 
-    manifest_path = root / layout.COLLECTIONS_MANIFEST
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
+    from hydra import manifest as manifest_mod
+    manifest = manifest_mod.prefix_conf(root)             # the prefixes hydra.yaml chooses; the rest follow from names
     prefix_report = None
     if prefix:
         records, prefix_report = ingest_mod.prefix_records(records, manifest, resources.archive_prefix(root))
-        manifest = prefix_report["manifest"]
         for name, info in collections.items():
-            info["prefix"] = prefix_report["prefixes"][name]
-        if write:
-            manifest.setdefault("format", layout.FORMAT_VERSION)
-            for name, info in collections.items():
-                manifest["collections"].setdefault(name, {}).setdefault("file", info["file"])
-            manifest_path.write_text(_dump_json(manifest), encoding="utf-8")
+            info["prefix"] = (prefix_report["prefixes"].get(name)       # an empty collection holds no record to take one from
+                              or ingest_mod.resolve_prefixes([name], manifest, resources.archive_prefix(root))[name])
+        if write:                                         # derived, rebuilt every time: what each collection is
+            (root / layout.COLLECTIONS_LIST).parent.mkdir(parents=True, exist_ok=True)
+            (root / layout.COLLECTIONS_LIST).write_text(_dump_json(
+                {n: {"file": i["file"], "prefix": i["prefix"], "records": i["records"]} for n, i in sorted(collections.items())}),
+                encoding="utf-8")
 
     records, duplicates = _drop_duplicate_ids(records)
     from hydra import stubs as stubs_mod                # names no record has, graduated by a decision
@@ -218,6 +224,10 @@ def _build_archive(root, *, prefix: bool, write: bool, now: str | None, capture:
     rule = lambda name, rel: {} if name in off else _yaml(root / rel)
     generic, declared = rule("generic", layout.DEFAULT_POSITIONS), rule("hierarchy", layout.POSITIONS)
     hints = rule("hints", layout.HINTS)
+    from hydra import packages as packages_mod          # badge and hint rules of installed packages follow the archive's own
+    extra = packages_mod.hint_rules(root)
+    if extra:
+        hints = {**hints, "hints": list(hints.get("hints") or []) + extra}
     file_verdicts, v_issues = vd.load(root)
     verdicts = bridge.before_resolve(root, file_verdicts)     # + the universe's decisions on these records
     observed = _observed_titles(records)
@@ -256,7 +266,7 @@ def _build_archive(root, *, prefix: bool, write: bool, now: str | None, capture:
         + [lint.issue("warning", "verdicts.dead-h", layout.VERDICTS, k, why)
            for k, why in bridge.dead_keys(root, file_verdicts)])
     summary = {
-        "format": layout.FORMAT_VERSION, "name": meta.get("name") or root.name,
+        "name": meta.get("name") or root.name,
         **({"subject": meta["subject"]} if isinstance(meta.get("subject"), dict) else {}),
         "built": now or datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "config": schema.archive_config_hash(root),
@@ -291,15 +301,30 @@ def _build_archive(root, *, prefix: bool, write: bool, now: str | None, capture:
                             + yaml.safe_dump(parsed, sort_keys=False, allow_unicode=True),
         READS["generic"]: _dump_json(reads["generic"]),
         READS["declared"]: _dump_json(reads["declared"]),
-        layout.BUILD_YAML: yaml.safe_dump(summary, sort_keys=False, allow_unicode=True),
     }
+    summary.update(build_id(out, summary), **freshness.stamp())          # G13: one id per build, and the code that made it
+    out[layout.BUILD_YAML] = yaml.safe_dump(summary, sort_keys=False, allow_unicode=True)
     for rel, text in out.items():
         dest = root / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text, encoding="utf-8")
     if prefix:                                    # what `build` checks before building again
         yamlcache.remember(root, "last_build", freshness.fingerprint(root))
+        yamlcache.save()                          # on disk now: the desktop's Python is ended by its window, without atexit
+    from hydra import gencache
+    gencache.advance(root)                        # what this process kept from the last build is dropped together (P2)
     return summary
+
+
+def build_id(out: dict, summary: dict) -> dict:
+    """{"build_id": ...}: a hash of what the build writes (its files and its summary, which names the time it ran), the
+    generation key every cache of the live wiki is kept under (P2)."""
+    import hashlib
+    h = hashlib.blake2b(digest_size=10)
+    for rel in sorted(out):
+        h.update(rel.encode() + b"\n" + out[rel].encode("utf-8") + b"\n")
+    h.update(json.dumps(summary, sort_keys=True, default=str, ensure_ascii=False).encode("utf-8"))
+    return {"build_id": h.hexdigest()}
 
 
 def _universe_of_one(root: Path, compiled: dict, now) -> None:

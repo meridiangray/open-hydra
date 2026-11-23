@@ -1,0 +1,41 @@
+name: upkeep
+title: Keep the archive current
+use_when: The archive is on an older format or old schema names, a package it uses is missing on this machine, or the person asks to bring it up to date.
+guides: [rules, packages]
+blocks:
+  U:
+    title: Bring it up to date
+    steps:
+      - code: U1
+        text: See what is out of date
+        tool: check
+        do: Call check and read the findings, in particular records.old-schema and any about the format.
+        done: Each such finding and its count is in the result, or "nothing out of date".
+      - code: U2
+        text: Preview the upgrade
+        tool: upgrade
+        do: Call upgrade without confirm and read the list of changes.
+        done: The changes it would make are in the result.
+        stop: It would change more than the findings in U1 explain. Ask the person.
+      - code: U3
+        text: Upgrade
+        tool: upgrade
+        do: Call upgrade with confirm=true only after the person agrees to the preview.
+        done: The upgrade is one history step in the result, or skipped with reason "nothing to upgrade".
+      - code: U4
+        text: Match the packages to the lock
+        tool: packages
+        do: >-
+          Call packages. When the lock names a package that is not in_store, package_install(name) previews it;
+          confirm after the person agrees. Never add a package the lock does not name unless the person asks.
+        done: Every locked package is installed, or listed as missing with the reason.
+      - code: U5
+        text: Rebuild
+        tool: universe_build
+        do: Call universe_build.
+        done: It built; the counts are in the result.
+      - code: U6
+        text: Check the views
+        tool: view_check
+        do: view_check(view) for each view the archive's collections switch on (view_config lists them).
+        done: Each view's findings are in the result, or its check passes.

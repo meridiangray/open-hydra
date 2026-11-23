@@ -5,6 +5,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -27,15 +28,89 @@ void open_external(const saucer::url &url)
 #endif
 }
 
+#ifdef _WIN32
+// Packaged layout: python\python.exe sits beside this exe. Start it hidden as the wiki server and read the
+// loopback address it prints on its first line. It is tied to a job object, so it ends when this process does.
+static HANDLE python_process = nullptr;
+
+std::string start_bundled_python()
+{
+    wchar_t exe[MAX_PATH];
+    const auto length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (!length || length >= MAX_PATH)
+        return {};
+    std::wstring dir(exe, length);
+    dir.resize(dir.find_last_of(L'\\') + 1);
+    const std::wstring python = dir + L"python\\python.exe";
+    if (GetFileAttributesW(python.c_str()) == INVALID_FILE_ATTRIBUTES)
+        return {};
+
+    SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
+    HANDLE read = nullptr, write = nullptr;
+    if (!CreatePipe(&read, &write, &inherit, 0))
+        return {};
+    SetHandleInformation(read, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdOutput = write;
+    startup.hStdError = write;
+    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    std::wstring command = L"\"" + python + L"\" -m hydra.desktop --serve";
+    PROCESS_INFORMATION info{};
+    const BOOL started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE,
+                                        CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, dir.c_str(), &startup, &info);
+    CloseHandle(write);
+    if (!started)
+    {
+        CloseHandle(read);
+        return {};
+    }
+    if (const auto job = CreateJobObjectW(nullptr, nullptr))
+    {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
+        AssignProcessToJobObject(job, info.hProcess);        // the job handle stays open until this process exits
+    }
+    ResumeThread(info.hThread);
+    CloseHandle(info.hThread);
+    python_process = info.hProcess;
+
+    std::string line;
+    char byte;
+    DWORD got = 0;
+    while (ReadFile(read, &byte, 1, &got, nullptr) && got == 1 && byte != '\n')
+        if (byte != '\r')
+            line += byte;
+    CloseHandle(read);
+    return line;
+}
+#endif
+
 int main(int argc, char **argv)
 {
-    if (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "--smoke-test"))
+    std::string address;
+#ifdef _WIN32
+    if (argc == 1)
+    {
+        address = start_bundled_python();
+        if (address.empty())
+        {
+            std::cerr << "The bundled Python server did not start (no python folder beside the exe?).\n";
+            return 2;
+        }
+    }
+#endif
+    if (address.empty() && (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "--smoke-test")))
     {
         std::cerr << "Start with python -m hydra.desktop ARCHIVE (this shell takes a local wiki URL).\n";
         return 2;
     }
 
-    const std::string address = argv[1];
+    if (address.empty())
+        address = argv[1];
     const auto origin = saucer::url::parse(address);
     if (!origin || origin->scheme() != "http" || origin->host() != "127.0.0.1" || !origin->port() ||
         origin->user() || origin->password())
@@ -86,6 +161,18 @@ int main(int argc, char **argv)
         view.inject({.code = hydra_desktop_chrome, .run_at = saucer::script::time::creation, .clearable = false});
         window->set_decorations(saucer::window::decoration::partial);
         window->set_title("Hydra");
+#ifdef _WIN32
+        const auto module = GetModuleHandleW(nullptr);
+        const auto hwnd = window->native().hwnd;
+        for (const auto [kind, width, height] : {std::tuple{ICON_SMALL, SM_CXSMICON, SM_CYSMICON},
+                                                 std::tuple{ICON_BIG, SM_CXICON, SM_CYICON}})
+        {
+            const auto icon = LoadImageW(module, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                         GetSystemMetrics(width), GetSystemMetrics(height), LR_SHARED);
+            if (icon)
+                SendMessageW(hwnd, WM_SETICON, kind, reinterpret_cast<LPARAM>(icon));
+        }
+#endif
         window->set_size({1280, 900});
         window->set_min_size({800, 600});
         view.on<saucer::webview::event::navigate>([&](const saucer::navigation &navigation) {
@@ -99,7 +186,7 @@ int main(int argc, char **argv)
             return saucer::policy::block;
         });
         view.on<saucer::webview::event::title>([&](std::string_view title) {
-            const auto text = std::string(title) + " — Hydra";
+            const auto text = title.ends_with("Hydra") ? std::string(title) : std::string(title) + " — Hydra";
             window->set_title(text.c_str());
         });
         view.on<saucer::webview::event::message>([&](std::string_view message) {

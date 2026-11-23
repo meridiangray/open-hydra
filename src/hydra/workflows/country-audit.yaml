@@ -1,0 +1,50 @@
+name: country-audit
+title: Check every country value against its source
+use_when: Records carry country, jurisdiction, mainCountry or flag values and you must confirm each is stated by its source and means what the field means.
+guides: [rules, sources]
+notes: |-
+  What each value means (the Map draws an entry known only by a country at that country):
+
+  | Field | On | Means |
+  |---|---|---|
+  | `country` | Company, Organization, PublicBody, RealEstate | the country it is based in |
+  | `country` | Position | whose post it is (the state that holds it), not where the holder sits |
+  | `jurisdiction` | Company, Organization | where it is registered |
+  | `mainCountry` | a legal entity | its main country of activity |
+  | `flag` | Vessel, Airplane | the flag state |
+
+  This workflow reads and reports. Nothing is changed until the person agrees to the list (K3).
+blocks:
+  K:
+    title: Audit the values
+    steps:
+      - code: K1
+        text: List the values
+        tool: get_records
+        do: get_records(collection, offset, limit=50), page by page. Keep each record holding one of the four fields.
+        done: The count of values per field is in the result.
+      - code: K2
+        text: Give each value a verdict
+        tool: read_source
+        do: >-
+          Open the record's source: read_source(source, find=[the country's name, its adjective, the city,
+          "headquartered", "based in", "registered"]). Verdict: stated (quote it); implied by the post (a
+          Position whose title names the state's body); not stated (propose removing); wrong meaning (a
+          company abroad marked with its owner's country); wrong value (another country is stated); historical
+          (a former state ISO lacks: leave it, list it).
+        done: Every value has a verdict and, where stated, its quote.
+        stop: The record's own source is silent and none other is kept. fetch_source the entity's article only if the person wants it.
+      - code: K3
+        text: Show the person the list
+        do: Give the person a table of every proposed change (record, field, now, proposed, quote) and the counts per verdict.
+        done: The person has answered; the agreed changes are in the result.
+      - code: K4
+        text: Apply what the person agreed
+        tool: amend_records
+        do: amend_records, one collection at a time, with exactly the agreed list.
+        done: Every agreed change is written; nothing else.
+      - code: K5
+        text: Rebuild and report
+        tool: geo_report
+        do: Call universe_build and geo_report(include_entities=true).
+        done: The before and after counts are in the result.

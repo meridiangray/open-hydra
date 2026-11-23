@@ -139,8 +139,10 @@ def _class_graph(fams: list[Family]) -> dict[str, set[str]]:
 
 
 def _cyclic_sccs(graph: dict[str, set[str]]) -> list[list[str]]:
-    return [sorted(s) for s in order.tarjan_scc(graph)
-            if len(s) > 1 or s[0] in graph[s[0]]]
+    """Sorted: Tarjan walks the graph's sets, whose order changes with the hash seed, and the build
+    must give the same bytes on every run (two single-type cycles, RealEstate and Place, showed it)."""
+    return sorted(sorted(s) for s in order.tarjan_scc(graph)
+                  if len(s) > 1 or s[0] in graph[s[0]])
 
 
 _CACHE: dict[tuple, dict] = {}

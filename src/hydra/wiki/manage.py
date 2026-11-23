@@ -66,9 +66,11 @@ def badge_report(w) -> list[dict]:
             continue
         for k in badges.derive(w, p, v.Ctx(w, None, p)):
             hit.setdefault(k, []).append(w.title(b))
-    return sorted(({"key": k, "label": r.get("label", k), "group": r["group"], "icon": r.get("icon", ""),
-                    "rule": "an open post" if r.get("ongoing") else r["title"], "pages": len(hit.get(k, [])), "examples": hit.get(k, [])[:3]}
-                   for k, r in w.reg.badges.rules.items()), key=lambda x: -x["pages"])
+    rs = w.reg.badges
+    return sorted(({"key": k, "label": r.get("label", k), "group": r["group"], "icon": r.get("icon", ""), "tip": r.get("tip", ""),
+                    "when": r["when"], "except": r["except"], "rule": badges.describe(r), "source": rs.source.get(k, "default"),
+                    "pages": len(hit.get(k, [])), "examples": hit.get(k, [])[:3]}
+                   for k, r in rs.rules.items()), key=lambda x: -x["pages"])
 
 
 # ------------------------------------------------------------------------------------------ wiki.yaml

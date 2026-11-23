@@ -18,17 +18,17 @@
 #   linked_by: Document       has linked evidence of that schema
 #   any: [{...}, {...}]       any of these matches
 # `set:` takes thumb (an icon), portrait, logo (paths inside .hydra/resources/,
-# e.g. icons/crown.svg), badge (a plain label) and position.
+# e.g. icons/crown.svg), badges (a list of plain labels) and position.
 # Images add up: every rule that matches adds its thumb, portrait or logo to the
 # node's list, in file order, with which rule and which field matched. The last
-# badge set is the main one. A rule that matches nothing is listed under
+# badges set is the main one. A rule that matches nothing is listed under
 # `override_misses` in the read's report.
 
 hints:
   - match: {position: Leader}
-    set:   {thumb: icons/crown.svg}
+    set:   {thumb: icons/tabler-crown.svg}
   - match: {position: Second-in-command}
-    set:   {thumb: icons/star-2.svg}
+    set:   {thumb: icons/tabler-award.svg}
 
   # - match: {schema: PublicBody}
   #   set:   {thumb: icons/public-body.svg}

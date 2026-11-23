@@ -19,15 +19,20 @@ collection; ids made permanent; decisions; settings); the wiki's recent changes 
 The unit is the file. `diff` reads inside collections (records by id) and
 decision files (decisions by key) only to say what changed; `merge` merges a
 collection record by record and the decision files by their own rules.
+
+Two kinds of snapshot: a *step* (`auto`: every writing command takes one, an undo journal) and a *save*
+(`kind: save`: a change a person or an agent names, with a message, a description, the entities, sources and
+packages it covers, and optionally a detached signature over its canonical JSON). The steps since the previous
+save fold under it; nothing is squashed or rewritten.
 """
 from __future__ import annotations
 
-import getpass
 import hashlib
 import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import zlib
 from datetime import datetime, timezone
@@ -35,15 +40,16 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
-from hydra import layout
+from hydra import layout, secretfiles
 from hydra.universe import hid, table
 
 TRACKED_TOP = (layout.MANIFEST, "wiki.yaml", layout.COLLECTIONS_DIR, layout.INTERNAL, layout.UNIVERSE_DIR)
 UNTRACKED = (layout.PARSED_DIR + "/", layout.CACHE_DIR + "/", layout.HISTORY_DIR + "/",
              layout.UNIVERSE_PARSED + "/",
+             layout.UI_DIR + "/",      # a reader's own choices: not authored facts
              layout.FTM_DIR + "/")     # the vendored FtM schema: not authored, pinned by its hash in hydra.yaml
 _SKIP_PARTS = {"__pycache__"}
-_SKIP_FILES = re.compile(r"(\.bak$|\.part$|^\.hydra-activate$|^\.DS_Store$)")
+_SKIP_FILES = re.compile(r"(\.bak$|\.part$|^write\.lock$|^\.hydra-activate$|^\.DS_Store$|\.calls\.jsonl$)")   # a task's call log is evidence of the run: an undo must never rewind it
 REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
 DECISION_FILES = re.compile(r"(^|/)(verdicts\.yaml)$")
 
@@ -58,8 +64,9 @@ def _h(root) -> Path:
 
 
 def enabled(root) -> bool:
+    from hydra import yamlcache
     m = Path(root) / layout.MANIFEST
-    doc = (yaml.safe_load(m.read_text(encoding="utf-8")) or {}) if m.is_file() else {}
+    doc = (yamlcache.parse_kept(m.read_text(encoding="utf-8")) or {}) if m.is_file() else {}
     return doc.get("history", True) not in (False, "off")
 
 
@@ -114,11 +121,22 @@ def _snap_path(root, sid: str) -> Path:
     return _h(root) / "snapshots" / f"{sid}.json"
 
 
+_SNAPS: dict = {}                     # snapshot file -> its parsed body: a snapshot's id is the hash of its text, so it never changes
+
+
 def snap(root, sid: str) -> dict:
+    """The snapshot `sid`; its nested parts (files, parents) are shared between callers: read them, never change them."""
     p = _snap_path(root, sid)
     if not p.is_file():
         raise HistoryError(f"no snapshot {sid}")
-    return {"id": sid, **json.loads(p.read_text(encoding="utf-8"))}
+    k = str(p)
+    got = _SNAPS.get(k)
+    if got is None:
+        got = json.loads(p.read_text(encoding="utf-8"))
+        while len(_SNAPS) >= 1024:
+            _SNAPS.pop(next(iter(_SNAPS)), None)
+        _SNAPS[k] = got
+    return {"id": sid, **got}
 
 
 def _all_snaps(root) -> list[str]:
@@ -200,6 +218,11 @@ def current_files(root) -> dict[str, str]:
     return {rel: put(root, f.read_bytes()) for rel, f in tracked(root).items()}
 
 
+def refuse_secrets(root) -> None:
+    """A snapshot never takes a file that looks like a secret (secretfiles.py): exit naming it, before anything is stored."""
+    secretfiles.refuse(tracked(root), "history")
+
+
 def _hash_files(root) -> dict[str, str]:
     return {rel: _sha(f.read_bytes()) for rel, f in tracked(root).items()}
 
@@ -219,9 +242,8 @@ def dirty(root) -> bool:
     return bool(s["added"] or s["removed"] or s["modified"])
 
 
-def author(root=None) -> str:
-    """Who a snapshot says made it: $HYDRA_AUTHOR, else hydra.yaml `author:` (a name, a team, "editors"),
-    else the system's user name. Set `author:` to keep a personal name out of an archive others will see."""
+def configured_author(root=None) -> str:
+    """The author the owner set ($HYDRA_AUTHOR, else hydra.yaml `author:`), or "" when none is set."""
     if os.environ.get("HYDRA_AUTHOR"):
         return os.environ["HYDRA_AUTHOR"]
     if root is not None:
@@ -232,10 +254,14 @@ def author(root=None) -> str:
             doc = {}
         if isinstance(doc, dict) and str(doc.get("author") or "").strip():
             return str(doc["author"]).strip()
-    try:
-        return getpass.getuser()
-    except Exception:                       # no user name on this system
-        return "unknown"
+    return ""
+
+
+def author(root=None) -> str:
+    """Who a snapshot says made it: $HYDRA_AUTHOR, else hydra.yaml `author:` (a name, a team, "editors"),
+    else "unknown". Never the system's user name: an archive travels, and a personal name in its history
+    would go with it (the owner's rule). Set `author:` to name the steps."""
+    return configured_author(root) or "unknown"
 
 
 def snapshot(root, message: str, *, who: str | None = None, auto: bool = False,
@@ -244,6 +270,7 @@ def snapshot(root, message: str, *, who: str | None = None, auto: bool = False,
     (and `force` is off). `parents` defaults to HEAD; a merge passes two."""
     root = Path(root)
     branch, sid = head(root)
+    refuse_secrets(root)
     files = current_files(root)
     parents = [p for p in (parents if parents is not None else [sid]) if p]
     if not force and parents and snap(root, parents[0])["files"] == files:
@@ -264,8 +291,30 @@ def snapshot(root, message: str, *, who: str | None = None, auto: bool = False,
     return new
 
 
+_HELD: list = []
+
+
+class hold:
+    """`with hold(root, message, who) as h:` several writes, one snapshot: `auto` inside takes none; leaving takes one
+    (`h.snapshot`). Only the Atlas-free callers that need a single step use it."""
+    def __init__(self, root, message: str, who: str | None = None):
+        self.root, self.message, self.who, self.snapshot = root, message, who, None
+
+    def __enter__(self):
+        _HELD.append(self)
+        return self
+
+    def __exit__(self, *exc):
+        _HELD.remove(self)
+        if exc[0] is None and not _HELD:
+            self.snapshot = auto(self.root, self.message, who=self.who)
+        return False
+
+
 def auto(root, message: str, who: str | None = None) -> str | None:
     """The snapshot a command takes after it writes: never fails the command."""
+    if _HELD:
+        return None
     try:
         if not enabled(root):
             return None
@@ -295,6 +344,635 @@ def log(root, ref: str | None = None, limit: int = 50) -> list[dict]:
         out.append(s)
         todo += [p for p in s["parents"] if p not in seen]
     return out
+
+
+# ---------------------------------------------------------------------- saves
+# A save is a snapshot with `kind: "save"`; the steps (auto snapshots) since the previous one fold under it.
+
+def is_save(s: dict) -> bool:
+    return s.get("kind") == "save"
+
+
+def last_save(root) -> str | None:
+    """The newest save on the current line (first parents from HEAD), or None."""
+    sid = head(root)[1]
+    while sid:
+        s = snap(root, sid)
+        if is_save(s):
+            return sid
+        sid = s["parents"][0] if s["parents"] else None
+    return None
+
+
+def steps_since(root, since: str | None, top: str | None = None) -> list[dict]:
+    """The snapshots from `top` (default HEAD) back to, not including, `since` or the next save down:
+    newest first, first parents. A save at `top` itself is not a step."""
+    sid, out = top or head(root)[1], []
+    while sid and sid != since:
+        s = snap(root, sid)
+        if is_save(s):
+            break
+        out.append(s)
+        sid = s["parents"][0] if s["parents"] else None
+    return out
+
+
+def _name_of(rec: dict | None, rid: str) -> str:
+    p = (rec or {}).get("properties") or {}
+    n = p.get("name") or p.get("title") or []
+    return str(n[0]) if n and n[0] else rid
+
+
+def since_last_save(root) -> dict:
+    """What a save made now would cover: {dirty, since, steps: [{id, time, author, message}], entities:
+    [{collection, path, id, name, change}], sources: [id], summary}. The entities are the records added,
+    changed or removed per collection, read the way `describe` reads a snapshot."""
+    since = last_save(root)
+    top = head(root)[1]
+    steps = steps_since(root, since)
+    out = {"dirty": False, "since": since, "steps": [{k: s.get(k, "") for k in ("id", "time", "author", "message")}
+                                                   for s in steps], "entities": [], "sources": [], "summary": ""}
+    if not top:
+        return out
+    fa = snap(root, since)["files"] if since else {}
+    fb = current_files(root)
+    out["dirty"] = bool(steps) or fa != fb
+    tally = {"added": 0, "changed": 0, "removed": 0}
+    for c in _diff_files(root, fa, fb):
+        r = c.get("records")
+        if not r:
+            continue
+        if c["path"].startswith(layout.SOURCE_ENTRIES + "/"):
+            out["sources"] += r["added"]
+            continue
+        now = _records(get(root, fb[c["path"]])) if c["path"] in fb else {}
+        before = _records(get(root, fa[c["path"]])) if c["path"] in fa else {}
+        for change in ("added", "changed", "removed"):
+            src = (before if change == "removed" else now) or {}
+            for rid in r[change]:
+                out["entities"].append({"collection": _collection_name(c["path"]), "path": c["path"], "id": rid,
+                                        "name": _name_of(src.get(rid), rid), "change": change})
+                tally[change] += 1
+    bits = [f"{n:,} {'entity' if n == 1 else 'entities'} {k}" for k, n in tally.items() if n]
+    if out["sources"]:
+        bits.append(f"{len(out['sources']):,} source{'' if len(out['sources']) == 1 else 's'} added")
+    out["summary"] = ", ".join(bits)
+    return out
+
+
+def canonical(body: dict) -> bytes:
+    """The bytes a save is signed over: its JSON without `signature` (and `id`), keys sorted, no spaces."""
+    b = {k: v for k, v in body.items() if k not in ("signature", "id")}
+    return json.dumps(b, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def signing_config(settings=None) -> dict | None:
+    """This machine's `signing: {method: gpg, key: ID}` or `{method: ssh, key: PATH}` from desktop.json
+    (the machine settings), only when the named tool is installed; else None."""
+    from hydra import userdirs
+    path = Path(settings) if settings else userdirs.config_dir() / "desktop.json"
+    try:
+        cfg = (json.loads(path.read_text(encoding="utf-8")) or {}).get("signing")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(cfg, dict) or cfg.get("method") not in ("gpg", "ssh"):
+        return None
+    if cfg["method"] == "ssh" and not cfg.get("key"):
+        return None
+    return cfg if shutil.which("gpg" if cfg["method"] == "gpg" else "ssh-keygen") else None
+
+
+def sign_bytes(data: bytes, cfg: dict) -> dict:
+    """-> {method, key, sig}: a detached, armoured signature of `data`."""
+    if cfg["method"] == "gpg":
+        cmd = ["gpg", "--batch", "--yes", "--detach-sign", "--armor"] + (["--local-user", str(cfg["key"])] if cfg.get("key") else [])
+    else:
+        cmd = ["ssh-keygen", "-Y", "sign", "-n", "hydra", "-f", str(cfg["key"])]
+    try:
+        r = subprocess.run(cmd, input=data, capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as ex:
+        raise HistoryError(f"could not sign: {ex}")
+    if r.returncode or not r.stdout.strip():
+        raise HistoryError("signing failed: " + (r.stderr.decode("utf-8", "replace").strip() or f"exit {r.returncode}"))
+    return {"method": cfg["method"], "key": str(cfg.get("key") or ""), "sig": r.stdout.decode("utf-8")}
+
+
+def verify(body: dict) -> str:
+    """'verified' | 'bad' | 'unsigned' | 'no verifier' for a snapshot as `snap` returns it."""
+    sig = body.get("signature")
+    if not sig:
+        return "unsigned"
+    method = sig.get("method") if isinstance(sig, dict) else None
+    tool = {"gpg": "gpg", "ssh": "ssh-keygen"}.get(method)
+    if not tool or not shutil.which(tool):
+        return "no verifier"
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "sig"
+        f.write_text(sig.get("sig", ""), encoding="utf-8")
+        cmd = ["gpg", "--batch", "--verify", str(f), "-"] if method == "gpg" else \
+            ["ssh-keygen", "-Y", "check-novalidate", "-n", "hydra", "-s", str(f)]
+        try:
+            r = subprocess.run(cmd, input=canonical(body), capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return "no verifier"
+    return "verified" if r.returncode == 0 else "bad"
+
+
+def save(root, message: str, description: str = "", entities: list | None = None, sign: dict | bool | None = None,
+         *, sources: list | None = None, packages: list | None = None, who: str | None = None,
+         hold: dict | None = None) -> str:
+    """Make a save: the current files, a message, and what it covers. `entities` / `sources` default to
+    everything since the last save (`since_last_save`); `sign` is a signing config (or True: this machine's).
+    `hold` {records: [(path, id)], files: [path]} leaves those changes out: the save keeps the last save's version
+    of each, the working files keep theirs (they are still to save; `fields.held` says what was left).
+    The files may equal the previous snapshot's: a save is allowed to say nothing new. -> the snapshot id."""
+    message = (message or "").strip()
+    if not message:
+        raise HistoryError("a save needs a message")
+    root = Path(root)
+    pending = since_last_save(root)
+    cfg = signing_config() if sign is True else sign or None
+    if sign and not cfg:
+        raise HistoryError("signing is not set up on this machine (desktop.json `signing:`, and gpg or ssh-keygen installed)")
+    branch, sid = head(root)
+    refuse_secrets(root)
+    files = current_files(root)
+    held = _held(hold)
+    if held["records"] or held["files"]:
+        files = _compose_held(root, snap(root, pending["since"])["files"] if pending["since"] else {}, files, held)
+        keep = {tuple(k) for k in held["records"]}
+        pending["entities"] = [e for e in pending["entities"] if (e["path"], e["id"]) not in keep
+                               and e["path"] not in held["files"]]
+        pending["sources"] = [s for s in pending["sources"] if not any(k[1] == s for k in keep)]
+    ents = pending["entities"] if entities is None else entities
+    name = who or author(root)
+    body = {"parents": [sid] if sid else [], "files": dict(sorted(files.items())), "message": message,
+            "author": name, "auto": False, "kind": "save",
+            "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "fields": {"message": message, "description": (description or "").strip(), "entities": ents,
+                       "sources": pending["sources"] if sources is None else sources, "packages": packages or [],
+                       "author": name, **({"held": held} if held["records"] or held["files"] else {})}}
+    if cfg:
+        body["signature"] = sign_bytes(canonical(body), cfg)
+    new = _write_snap(root, body)
+    if branch:
+        _set_ref(root, f"heads/{branch}", new)
+        _set_head(root, branch)
+    else:
+        _set_head(root, None, new)
+    return new
+
+
+def saves(root, limit: int = 60) -> list[dict]:
+    """The saves, newest first, each with its `steps` (the snapshots folded under it) and `verified`.
+    The steps not yet in a save come first as {"unsaved": True, "steps": [...]} when there are any."""
+    out, sid = [], head(root)[1]
+    unsaved = steps_since(root, None, sid) if sid else []
+    if unsaved:
+        out.append({"unsaved": True, "steps": unsaved})
+    if unsaved:
+        sid = unsaved[-1]["parents"][0] if unsaved[-1]["parents"] else None
+    n = 0
+    while sid and n < limit:
+        s = snap(root, sid)
+        nxt = s["parents"][0] if s["parents"] else None
+        if is_save(s):
+            out.append({**s, "steps": steps_since(root, None, nxt) if nxt else [], "verified": verify(s)})
+            n += 1
+        sid = nxt
+    return out
+
+
+# ----------------------------------------------------------- the Save dialog
+# `plan` is what the desktop's Save dialog shows; `record_diff`, `discard`, `restore_preview`, `restore_to`, `amend`
+# and `recent` are what it can do beside saving. Each write is a step (discard, restore) or a rewrite asked for by
+# name (amend: the newest save's words only).
+
+FOLDERS = {"articles": "Articles", "resources": "Media", "tasks": "Tasks", "enrich": "Enrichments",
+           "packages": "Packages", "workflows": "Workflows", "ui": "Reader"}
+
+
+def _held(hold) -> dict:
+    """`hold` as save takes it, checked: {records: [[path, id]], files: [path]} of tracked paths."""
+    hold = hold if isinstance(hold, dict) else {}
+    recs = [[str(k[0]), str(k[1])] for k in hold.get("records") or () if isinstance(k, (list, tuple)) and len(k) == 2]
+    files = sorted({str(p) for p in hold.get("files") or () if isinstance(p, str)})
+    for rel in [r[0] for r in recs] + files:
+        if not _safe(rel):
+            raise HistoryError(f"refusing path {rel!r}")
+    return {"records": recs, "files": files}
+
+
+def _lines(data: bytes) -> bool:
+    """Whether a collection file is one record per line (as `import` writes it) rather than a JSON array."""
+    try:
+        json.loads(data.decode("utf-8") or "[]")
+        return False
+    except ValueError:
+        return True
+
+
+def _records_bytes(recs: list, lines: bool) -> bytes:
+    """Records as `collections_io.write` puts them."""
+    text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs) if lines else \
+        json.dumps(recs, indent=1, ensure_ascii=False) + "\n"
+    return text.encode("utf-8")
+
+
+def _compose_held(root, base: dict, files: dict, held: dict) -> dict:
+    """The files a save records when `held` changes are left out: a held file as the last save had it (or absent),
+    a collection with held records as now but for those, which are as the last save had them."""
+    out = dict(files)
+    for rel in held["files"]:
+        if rel in base:
+            out[rel] = base[rel]
+        else:
+            out.pop(rel, None)
+    by: dict = {}
+    for rel, rid in held["records"]:
+        if rel not in held["files"]:
+            by.setdefault(rel, set()).add(rid)
+    for rel, ids in by.items():
+        now_b = get(root, files[rel]) if rel in files else None
+        was = _records(get(root, base[rel])) if rel in base else {}
+        now = _records(now_b) if now_b is not None else {}
+        if now is None or was is None:
+            raise HistoryError(f"{rel} is not a list of records; leave the whole file out instead")
+        recs = [(was[r] if r in ids else rec) for r, rec in now.items() if r not in ids or r in was]
+        recs += [was[r] for r in was if r in ids and r not in now]
+        if not recs and (rel not in base or rel not in files):
+            out.pop(rel, None)
+        else:
+            out[rel] = put(root, _records_bytes(recs, _lines(now_b) if now_b is not None else False))
+    return out
+
+
+def _group(rel: str) -> str:
+    if rel.startswith(layout.COLLECTIONS_DIR + "/"):
+        return "collections"
+    if rel.startswith(layout.SOURCES_DIR + "/"):
+        return "sources"
+    if DECISION_FILES.search(rel) or rel == layout.CANON:
+        return "review"
+    if rel.startswith((layout.RULES_DIR + "/", layout.SCHEMA_DIR + "/")) or rel in (
+            layout.MANIFEST, "wiki.yaml", layout.UNIVERSE_WIKI, layout.UNIVERSE_MANIFEST):
+        return "rules"
+    return "files"
+
+
+def _rule_label(rel: str) -> str:
+    if rel.startswith(layout.SCHEMA_DIR + "/"):
+        return "Schema"
+    if rel.startswith(layout.RULES_DIR + "/defaults/"):
+        return "Defaults"
+    if rel.startswith(layout.UNIVERSE_DIR + "/"):
+        return "universe/" + PurePosixPath(rel).name
+    return PurePosixPath(rel).name
+
+
+def _file_label(rel: str) -> str:
+    parts = PurePosixPath(rel).parts
+    if parts[0] == layout.INTERNAL and len(parts) > 2:
+        return FOLDERS.get(parts[1], parts[1].capitalize())
+    return PurePosixPath(rel).name
+
+
+def _name_index(root, files: dict) -> dict:
+    """id -> the name a reader knows a record by, over every collection in `files`."""
+    out = {}
+    for rel, sha in files.items():
+        if _kind(rel) == "collection":
+            for rid, rec in (_records(get(root, sha)) or {}).items():
+                out[rid] = _name_of(rec, rid)
+    return out
+
+
+def _schema():
+    from hydra import schema as hschema
+    hschema.ensure()
+    return hschema
+
+
+def _edge(schema: str) -> dict | None:
+    return (_schema().SCHEMA.get(schema) or {}).get("edge")
+
+
+def _type_label(schema: str) -> str:
+    return (_schema().SCHEMA.get(schema) or {}).get("label") or schema
+
+
+def _ends(rec: dict, edge: dict) -> list[str]:
+    p = rec.get("properties") or {}
+    return [str(v) for k in (edge.get("source"), edge.get("target")) for v in (p.get(k) or [])]
+
+
+def _named(names: dict, v) -> str:
+    """A value's name when it is a record's id, kept (`org-1`) or as the build prefixes it (`saud:org-1`)."""
+    v = str(v)
+    return names.get(v) or names.get(v.split(":", 1)[-1]) or v
+
+
+def _item(rec: dict, rid: str, change: str, names: dict) -> dict:
+    schema = str(rec.get("schema") or "")
+    edge = _edge(schema)
+    props = rec.get("properties") or {}
+    out = {"id": rid, "change": change, "type": _type_label(schema), "sourced": bool(props.get("sources"))}
+    if edge:
+        p = props
+        src = [_named(names, v) for v in p.get(edge.get("source")) or []]
+        tgt = [_named(names, v) for v in p.get(edge.get("target")) or []]
+        named = _name_of(rec, "")
+        out.update(edge=True, ends=_ends(rec, edge),
+                   name=named or f"{', '.join(src) or '?'} → {', '.join(tgt) or '?'}")
+    else:
+        out["name"] = _name_of(rec, rid)
+    return out
+
+
+def plan(root) -> dict:
+    """What a save made now would hold, grouped as the Save dialog shows it: {dirty, since, steps (count), last
+    (the newest save), collections: [{name, path, new, gone, entities, relations, sources, sourced, counted,
+    added, changed, removed, items: [{id, name, type, change, sourced, edge?, ends?}]}], sources, review, rules,
+    files: [{label, n, files: [path], records?: [[path, id]], change?}]}. Each row's `files` / `records` are what
+    `save(hold=)` takes to leave it out."""
+    root = Path(root)
+    since = last_save(root)
+    top = head(root)[1]
+    steps = steps_since(root, since)
+    out = {"dirty": False, "since": since, "steps": len(steps), "last": None,
+           "collections": [], "sources": [], "review": [], "rules": [], "files": []}
+    if since:
+        s = snap(root, since)
+        f = s.get("fields") or {}
+        out["last"] = {"id": since, "message": s.get("message", ""), "description": f.get("description", ""),
+                       "time": s.get("time", ""), "author": s.get("author", ""), "signed": bool(s.get("signature"))}
+    if not top:
+        return out
+    fa = snap(root, since)["files"] if since else {}
+    fb = current_files(root)
+    out["dirty"] = bool(steps) or fa != fb
+    changes = _diff_files(root, fa, fb)
+    if not changes:
+        return out
+    names = _name_index(root, fa)
+    names.update(_name_index(root, fb))
+    rows: dict = {"review": {}, "rules": {}, "files": {}, "sources": {}}
+
+    def row(group, label, rel, n=1, change=None):
+        r = rows[group].setdefault(label, {"label": label, "n": 0, "files": []})
+        r["n"] += n
+        r["files"].append(rel)
+        if change:
+            r["change"] = change if len(r["files"]) == 1 else "modified"
+
+    for c in changes:
+        rel, group = c["path"], _group(c["path"])
+        r = c.get("records")
+        if PurePosixPath(rel).name == ".gitkeep":             # an empty folder's marker: saved, never worth a row
+            continue
+        if group == "collections" and r:
+            now = _records(get(root, fb[rel])) if rel in fb else {}
+            was = _records(get(root, fa[rel])) if rel in fa else {}
+            items, srcs = [], set()
+            for change in ("added", "changed", "removed"):
+                for rid in r[change]:
+                    rec = (was if change == "removed" else now).get(rid) or {}
+                    items.append(_item(rec, rid, change, names))
+                    if change != "removed":
+                        srcs.update(str(x) for x in (rec.get("properties") or {}).get("sources") or [])
+            counted = [i for i in items if i["change"] != "removed"]
+            out["collections"].append({
+                "name": _collection_name(rel), "path": rel, "new": rel not in fa, "gone": rel not in fb,
+                "entities": sum(1 for i in items if not i.get("edge")), "relations": sum(1 for i in items if i.get("edge")),
+                "sources": len(srcs), "counted": len(counted), "sourced": sum(1 for i in counted if i["sourced"]),
+                **{k: len(r[k]) for k in ("added", "changed", "removed")}, "items": items})
+        elif group == "sources" and r:
+            now = _records(get(root, fb[rel])) if rel in fb else {}
+            was = _records(get(root, fa[rel])) if rel in fa else {}
+            for change in ("added", "changed", "removed"):
+                for rid in r[change]:
+                    rec = (was if change == "removed" else now).get(rid)
+                    out["sources"].append({"label": _name_of(rec, rid), "change": change, "files": [],
+                                           "records": [[rel, rid]], "n": 1})
+        elif group == "sources":
+            row("sources", "Documents", rel)
+        elif group == "review":
+            d = c.get("decisions") or c.get("hs") or {}
+            n = sum(len(v) for v in d.values())
+            row("review", "Ids" if "hs" in c else "Answers", rel, n)
+        elif rel.startswith(layout.REVIEW_DIR + "/"):           # the Review page's other files: dismissed suggestions
+            row("review", "Dismissals" if "dismiss" in rel else PurePosixPath(rel).name, rel)
+        elif group == "rules":
+            row("rules", _rule_label(rel), rel, change=c["change"])
+        else:
+            row("files", _file_label(rel), rel)
+    out["collections"].sort(key=lambda x: (not x["new"], -len(x["items"]), x["name"]))
+    for g in ("review", "rules", "files"):
+        out[g] = sorted(rows[g].values(), key=lambda x: (x["label"] != "Answers", x["label"].casefold()))
+    out["sources"] += list(rows["sources"].values())
+    return out
+
+
+def held_open(root) -> bool:
+    """True when the newest snapshot is a save that left changes out: they are still to save."""
+    top = head(root)[1]
+    if not top:
+        return False
+    s = snap(root, top)
+    return is_save(s) and bool((s.get("fields") or {}).get("held"))
+
+
+def record_diff(root, rel: str, rid: str) -> dict:
+    """One record as the last save had it and as it is now: {id, path, type, change, fields: [{field, label,
+    before, after}], names: {id: name}} with only the fields that differ; `names` names the ids the values hold."""
+    root = Path(root)
+    if not _safe(rel) or _kind(rel) != "collection":
+        raise HistoryError(f"{rel!r} is not a collection")
+    before = records_at(root, last_save(root), rel).get(rid)
+    f = root / rel
+    after = (_records(f.read_bytes()) or {}).get(rid) if f.is_file() else None
+    if before is None and after is None:
+        raise HistoryError(f"no record {rid} in {rel}")
+    pb, pa = (before or {}).get("properties") or {}, (after or {}).get("properties") or {}
+    schema = str((after or before).get("schema") or "")
+    props = _schema().resolve(schema)["props"] if schema in _schema().SCHEMA else {}
+    fields = []
+    if before and after and before.get("schema") != after.get("schema"):
+        fields.append({"field": "schema", "label": "Type", "before": [_type_label(before.get("schema", ""))],
+                       "after": [_type_label(after.get("schema", ""))]})
+    order = list(pa) + [k for k in pb if k not in pa]
+    for k in order:
+        b, a = [str(v) for v in pb.get(k) or []], [str(v) for v in pa.get(k) or []]
+        if b != a:
+            fields.append({"field": k, "label": (props.get(k) or {}).get("label") or k, "before": b, "after": a})
+    idx = _name_index(root, {**{rel: s for rel, s in (snap(root, last_save(root))["files"].items()
+                                                         if last_save(root) else ())},
+                             **{p: put(root, x.read_bytes()) for p, x in tracked(root).items() if _kind(p) == "collection"}})
+    vals = {v for x in fields for v in x["before"] + x["after"]}
+    return {"id": rid, "path": rel, "type": _type_label(schema),
+            "change": "added" if before is None else "removed" if after is None else "changed",
+            "fields": fields, "names": {v: _named(idx, v) for v in vals if _named(idx, v) != v}}
+
+
+def discard(root, rel: str | None = None, rid: str | None = None, files: list | None = None,
+            who: str | None = None) -> dict:
+    """Put one record (`rel` + `rid`) or whole files back as the last save had them, then take a step: the
+    discarded version stays in the steps. -> {changed: [path], step}."""
+    root = Path(root)
+    since = last_save(root)
+    base = snap(root, since)["files"] if since else {}
+    if rid is not None:
+        if not rel or not _safe(rel) or _kind(rel) != "collection":
+            raise HistoryError(f"{rel!r} is not a collection")
+        from hydra import collections_io
+        f = root / rel
+        recs, lines = collections_io.read(f)
+        recs = list(recs or [])
+        was = records_at(root, since, rel).get(rid)
+        at = next((i for i, r in enumerate(recs) if isinstance(r, dict) and str(r.get("id")) == rid), None)
+        if at is None and was is None:
+            raise HistoryError(f"no change to {rid} in {rel}")
+        if at is not None and was == recs[at]:
+            raise HistoryError(f"{rid} is as the last save had it")
+        if at is None:
+            recs.append(was)
+        elif was is None:
+            del recs[at]
+        else:
+            recs[at] = was
+        if not recs and rel not in base:
+            f.unlink()
+        else:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(_records_bytes(recs, lines))
+        changed = [rel]
+        what = _name_of(was or (recs[at] if at is not None and at < len(recs) else None), rid)
+    else:
+        wanted = [str(p) for p in files or () if isinstance(p, str)]
+        for p in wanted:
+            if not _safe(p):
+                raise HistoryError(f"refusing path {p!r}")
+        if not wanted:
+            raise HistoryError("nothing to discard")
+        changed = _write_files(root, base, wanted)
+        what = ", ".join(PurePosixPath(p).name for p in wanted[:3]) + (" …" if len(wanted) > 3 else "")
+    step = snapshot(root, f"discard {what}", who=who, auto=True) if changed else None
+    return {"changed": changed, "step": step}
+
+
+def _counts(root, fa: dict, fb: dict) -> dict:
+    cols, other = [], 0
+    for c in _diff_files(root, fa, fb):
+        r = c.get("records")
+        if r and _group(c["path"]) == "collections":
+            cols.append({"name": _collection_name(c["path"]), **{k: len(r[k]) for k in ("added", "changed", "removed")}})
+        else:
+            other += 1
+    return {"collections": cols, "files": other}
+
+
+def restore_preview(root, ref: str) -> dict:
+    """What restoring the working files to `ref` would change, per collection: {id, message, collections:
+    [{name, added, changed, removed}], files (other files changed)}."""
+    sid = resolve(root, ref)
+    s = snap(root, sid)
+    return {"id": sid, "message": s.get("message", ""), **_counts(root, current_files(root), s["files"])}
+
+
+def restore_to(root, ref: str, who: str | None = None) -> dict:
+    """The working files back to save `ref`, as a new snapshot on top; the state before is a step first, so
+    nothing is lost. -> {changed, snapshot}."""
+    sid = resolve(root, ref)
+    snapshot(root, "before restore", who=who, auto=True)
+    msg = snap(root, sid).get("message", "") or sid[:12]
+    changed, new = restore(root, sid, message=f"Restored to “{msg}”", who=who)
+    return {"changed": changed, "snapshot": new}
+
+
+def amend(root, message: str, description: str | None = None, *, sign: dict | None = None,
+          who: str | None = None) -> dict:
+    """Rewrite the newest save's message (and description): the one rewrite the Save dialog offers. The steps
+    after it are written again on top, unchanged but for their ids. A signed save is signed again with `sign`
+    (refused without it). Refused when a tag or another branch holds it. -> {id, old}."""
+    root = Path(root)
+    message = (message or "").strip()
+    if not message:
+        raise HistoryError("a save needs a message")
+    target = last_save(root)
+    if not target:
+        raise HistoryError("there is no save yet")
+    branch, top = head(root)
+    if not branch:
+        raise HistoryError("this works on a branch; switch to one first")
+    rest, cur = [], top
+    while cur != target:
+        s = snap(root, cur)
+        if len(s["parents"]) > 1:
+            raise HistoryError(f"{cur[:12]} is a merge; history with merges is not rewritten")
+        rest.append(cur)
+        cur = s["parents"][0]
+    rest.reverse()
+    _guard(root, branch, {target, *rest})
+    body = {k: v for k, v in snap(root, target).items() if k not in ("id", "signature")}
+    fields = dict(body.get("fields") or {})
+    fields["message"] = message
+    if description is not None:
+        fields["description"] = description.strip()
+    body.update(message=message, fields=fields)
+    if who:
+        body["author"] = fields["author"] = who
+    if snap(root, target).get("signature"):
+        if not sign:
+            raise HistoryError("this save is signed and signing is not set up on this machine")
+        body["signature"] = sign_bytes(canonical(body), sign)
+    new = _write_snap(root, body)
+    _finish(root, branch, [new] + _replay(root, new, rest), [target, *rest])
+    return {"id": new, "old": target}
+
+
+def recent(root, limit: int = 12) -> list[dict]:
+    """The newest saves for the Save dialog's History: {id, message, description, time, author, verified,
+    tags, steps (count), newest}."""
+    held: dict = {}
+    for t, sid in tags(root).items():
+        held.setdefault(sid, []).append(t)
+    rows = [s for s in saves(root, limit) if not s.get("unsaved")]
+    return [{"id": s["id"], "message": s.get("message", ""), "description": (s.get("fields") or {}).get("description", ""),
+             "time": s.get("time", ""), "author": s.get("author", ""), "verified": s.get("verified", "unsigned"),
+             "tags": held.get(s["id"], []), "steps": len(s["steps"]), "newest": i == 0} for i, s in enumerate(rows)]
+
+
+def export_git(root, dest) -> int:
+    """Write the saves as git commits in `dest` (made if missing) with `git fast-import`: each commit is
+    a save's files under the same paths, oldest first. -> the number of commits."""
+    git = shutil.which("git")
+    if not git:
+        raise HistoryError("git is not installed")
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    if not (dest / ".git").exists():
+        subprocess.run([git, "init", "-q", str(dest)], check=True, capture_output=True)
+    chain = [s for s in reversed(saves(root, 10 ** 6)) if not s.get("unsaved")]
+    out = bytearray()
+    for i, s in enumerate(chain):
+        who = re.sub(r"[<>\n]", "", s.get("author") or "hydra").strip() or "hydra"
+        when = int(datetime.fromisoformat(s["time"]).timestamp())
+        desc = (s.get("fields") or {}).get("description")
+        mb = (s["message"] + (("\n\n" + desc) if desc else "")).encode("utf-8")
+        out += b"commit refs/heads/hydra\nmark :%d\n" % (i + 1)
+        out += f"committer {who} <{who.replace(' ', '.')}@hydra> {when} +0000\n".encode("utf-8")
+        out += b"data %d\n" % len(mb) + mb + b"\n"
+        if i:
+            out += b"from :%d\n" % i
+        out += b"deleteall\n"
+        for rel, sha in sorted(s["files"].items()):
+            data = get(root, sha)
+            out += f"M 100644 inline {rel}\ndata {len(data)}\n".encode("utf-8") + data + b"\n"
+    if chain:
+        r = subprocess.run([git, "-C", str(dest), "fast-import", "--quiet", "--force"], input=bytes(out), capture_output=True)
+        if r.returncode:
+            raise HistoryError("git fast-import failed: " + r.stderr.decode("utf-8", "replace").strip())
+    return len(chain)
 
 
 def ancestors(root, sid: str) -> set[str]:
@@ -438,7 +1116,8 @@ def _records(data: bytes) -> dict[str, dict] | None:
 
 def _decisions(data: bytes) -> dict | None:
     try:
-        doc = yaml.safe_load(data.decode("utf-8"))
+        from hydra import yamlcache
+        doc = yamlcache.parse_kept(data.decode("utf-8"))            # libyaml; one decisions file recurs across many snapshots
     except (yaml.YAMLError, UnicodeDecodeError):
         return None
     return doc if isinstance(doc, dict) else None
@@ -453,7 +1132,7 @@ def _canon_rows(data: bytes) -> dict[str, dict] | None:
 
 
 def _kind(rel: str) -> str:
-    if rel.startswith(layout.COLLECTIONS_DIR + "/") and rel.endswith(".json") and rel != layout.COLLECTIONS_MANIFEST:
+    if rel.startswith(layout.COLLECTIONS_DIR + "/") and rel.endswith(".json"):
         return "collection"
     if rel.startswith(layout.SOURCE_ENTRIES + "/") and rel.endswith(".json"):
         return "collection"
@@ -514,9 +1193,23 @@ def records_at(root, sid: str | None, rel: str) -> dict[str, dict]:
     return (_records(get(root, sha)) or {}) if sha else {}
 
 
+_DESCRIBED: dict = {}                 # (snapshot file) -> describe(): a snapshot and the objects it names never change
+
+
 def describe(root, sid: str) -> dict:
     """What one snapshot did, in a reader's terms: {sid, time, author, message, headline, parts,
     collections: [{name, added, changed, removed}] (record ids), published, decisions, settings}."""
+    import copy
+    k = str(_snap_path(root, sid))
+    if k not in _DESCRIBED or not Path(k).is_file():
+        got = _describe(root, sid)
+        while len(_DESCRIBED) >= 1024:
+            _DESCRIBED.pop(next(iter(_DESCRIBED)), None)
+        _DESCRIBED[k] = got
+    return copy.deepcopy(_DESCRIBED[k])
+
+
+def _describe(root, sid: str) -> dict:
     s = snap(root, sid)
     fa = snap(root, s["parents"][0])["files"] if s["parents"] else {}
     changes = _diff_files(root, fa, s["files"])
@@ -561,7 +1254,8 @@ def describe(root, sid: str) -> dict:
     msg = "" if s.get("auto") else s.get("message", "")
     return {"sid": sid, "time": s["time"], "author": s.get("author", ""), "message": msg, "headline": head_,
             "parts": parts, "collections": cols, "published": published, "decisions": decided,
-            "settings": sorted(set(settings)), "squashed": s.get("squashed", 0)}
+            "settings": sorted(set(settings)), "squashed": s.get("squashed", 0), "kind": s.get("kind", ""),
+            "signed": bool(s.get("signature")), "description": (s.get("fields") or {}).get("description", "")}
 
 
 _PATH = re.compile(r"""(?:[A-Za-z]:[\\/]|\\\\|/(?:home|Users|tmp|var|mnt)/)[^\s'"]*""")

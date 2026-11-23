@@ -1,0 +1,224 @@
+# The block of steps each wiki view adds to a task (the task's `views`, or its collection's).
+# A step with `verify` runs that check when it is ticked: it must pass, or the agent gives the reason
+# its findings are expected. Only the last step of a block carries the check, so the block's earlier
+# steps can be ticked as the work goes.
+views:
+  org:
+    code: O
+    title: "View: Org Chart"
+    guide: views/org
+    steps:
+      - code: O1
+        text: Record each body and where it sits
+        tool: tree
+        do: >-
+          For every body the sources name (ministry, department, company, unit), one record of the most
+          specific type. A body inside another is a Membership: member = the smaller body, organization =
+          the larger, role in the source's words (unit, branch, affiliate) or none. Then call
+          tree(kind=<its type>) and read where each one landed.
+        done: Every body sits under the parent the source gives, or at the top when the source names none.
+        stop: The source does not say which body a unit belongs to. Leave it at the top and say so in the result.
+      - code: O2
+        text: Give every office its body
+        tool: save
+        do: Each named office is a Position named as the source names it, with `organization` set to its body.
+        done: No Position in the collection lacks `organization` (view_check org shows no org.post-no-org).
+      - code: O3
+        text: Record who held each office, with dates
+        tool: save
+        do: >-
+          One Occupancy per holder (holder = the person, post = the Position), with startDate and endDate
+          exactly as the source gives them. A job with an employer and no named office is an Employment instead.
+        done: Every holder the sources name has an Occupancy, dated where the source dates it.
+      - code: O4
+        text: List the titles that do not rank
+        tool: positions
+        do: >-
+          Call positions(mode="unplaced") and badges(). Put the titles no position takes, and the posts no
+          role rule matches, in the result. Never change a title to make it rank; if many are unranked,
+          propose set_positions to the person.
+        done: Both lists are in the result (or "none").
+      - code: O5
+        text: Org check passes
+        tool: view_check
+        do: Call universe_build, then view_check("org", collection).
+        done: The check passes, or `reason` explains why each remaining warning is expected.
+        verify: view_check:org
+  links:
+    code: L
+    title: "View: Links"
+    guide: views/links
+    steps:
+      - code: L1
+        text: Turn names into links
+        tool: stubs
+        do: >-
+          Call stubs() and open_questions(kind="references"). For a name the source describes, write its
+          record (enrich steps B1-B8). For a name that could be several records, propose the one you mean
+          to the person.
+        done: Each stub is recorded, proposed, or left as a red link on purpose (listed in the result).
+      - code: L2
+        text: Give each tie its own type
+        tool: amend_records
+        do: >-
+          Where a source says what a tie is (owned, directs, member of), the record is that type, not an
+          Associate; guide("views/shaping", "1"). Change only what a kept source states.
+        done: Each tie a source types is recorded as that type (count in the result, or "none to change").
+      - code: L3
+        text: Links check passes
+        tool: view_check
+        do: Call universe_build, then view_check("links", collection).
+        done: The check passes, or `reason` explains each remaining warning.
+        verify: view_check:links
+  radial:
+    code: R
+    title: "View: Radial"
+    guide: views/radial
+    steps:
+      - code: R1
+        text: Place every entry in a tree
+        tool: view_check
+        do: >-
+          view_check("radial", collection) lists entries in no tree (radial.unplaced). For each, record the
+          relationship a source states that places it: a Membership, an office (Position + Occupancy), a
+          Family record, an Ownership. Never add a relationship only to fill the ring.
+        done: Each unplaced entry is placed, or listed in the result with "no source places it".
+      - code: R2
+        text: Give the Groups layout its arcs
+        tool: amend_records
+        do: >-
+          Read guide("views/shaping", "9"). Where the sources name a house, branch or body, record the membership
+          or group the source states, and the other ties (Ownership, Directorship) beside the family ones. Open
+          /radial in the Groups layout (or call view_check) to see whether one ribbon swallows the rest.
+        done: Each arc is a group the sources name, or the result lists the entries no source groups.
+      - code: R3
+        text: Radial check passes
+        tool: view_check
+        do: Call universe_build, then view_check("radial", collection).
+        done: The check passes; for radial.dominant-ribbon, the result says what was added or why the ribbon is real.
+        verify: view_check:radial
+  map:
+    code: M
+    title: "View: Map"
+    guide: views/map
+    steps:
+      - code: M1
+        text: Take the map baseline
+        tool: geo_report
+        do: Call geo_report(include_entities=true) and view_check("map", collection).
+        done: The result gives the counts placed, known only by a country, unplaced, and place references.
+      - code: M2
+        text: Place what the sources state
+        tool: site
+        do: >-
+          Follow guide("workflow/places") steps G2-G4 for this collection's entries: a town or region through
+          geo_resolve and {"register": key}; coordinates only when a kept source states them.
+        done: Every place a source states is sited (count and geo link ids in the result).
+        stop: Two places fit a name and the source does not say which. Ask the person.
+      - code: M3
+        text: Primary places, shapes and contexts
+        tool: geo_aspects
+        do: >-
+          Call view_check("map", collection) and read map.no-primary, map.feature-no-archetype and
+          map.context-available. For an entry with places and no primary, call geo_aspects and propose set_primary
+          only when a kept source makes one place the entry's own; guide("views/shaping", "6"). For a shape with no
+          archetype, propose one that fits (tags). For a context layer, tell the person; installing it is theirs.
+        done: Each is fixed, proposed to the person, or listed in the result with the reason it is left.
+        stop: Only a name or a nationality suggests the place. Leave the entry unplaced.
+      - code: M4
+        text: Map check passes
+        tool: view_check
+        do: Call universe_build, then view_check("map", collection) and geo_locate on two placed entries.
+        done: The check passes, or `reason` explains each remaining warning.
+        verify: geo_clean
+  timeline:
+    code: T
+    title: "View: Timeline"
+    guide: views/timeline
+    steps:
+      - code: T1
+        text: Record the dates the sources give
+        tool: amend_records
+        do: >-
+          For each person: birthDate, deathDate. For each office, job, membership or stake: startDate and
+          endDate. Exactly as written ("2019", "c. 1748", "1950s"); never filled in.
+        done: Every date the kept sources state is on its record.
+      - code: T2
+        text: Open ends and approximate dates
+        tool: open_ends
+        do: >-
+          Read guide("views/shaping", "2") and "3". Mark circa, decade, before and after dates as the source says
+          them, and write a bare year as the year. Call open_ends and, for each post with a start and no end,
+          add the end a kept source states, or propose the person's answer (answer, previewed). Never choose an
+          end for the person.
+        done: Each open end has an end a source states, an answer the person gave or was offered, or is listed as unanswered.
+      - code: T2m
+        text: Choose how open-ended posts are drawn
+        tool: set_symbology
+        do: >-
+          A link type whose facts have a start and no end gets a start diamond by default, and posts fade out. If the
+          person wants that type to run to today or fade, set_symbology(kind="link-mark", key=the link type, value=...)
+          with value start, fades or runs. Preview; confirm after the person agrees.
+        done: Each mark the person asked for is written, or skipped with reason "default marks kept".
+      - code: T2s
+        text: Symbology pass
+        tool: symbology
+        do: >-
+          Call symbology and list the entry types with no icon, the link types with no colour and the marks in use.
+          Propose set_symbology(kind, key, value) only for what the person asks; a value is a token symbology lists.
+          Preview; confirm after the person agrees.
+        done: The gaps are listed, and each change the person agreed to is written.
+      - code: T3
+        text: Timeline check passes
+        tool: view_check
+        do: Call universe_build, then view_check("timeline", collection).
+        done: The check passes, or `reason` explains each remaining warning.
+        verify: view_check:timeline
+  panel:
+    code: P
+    title: "View: Entry panel"
+    guide: views/panel
+    steps:
+      - code: P1
+        text: Shares, deals and the lead
+        tool: amend_records
+        do: >-
+          Read guide("views/shaping", "4") and "5". Add `percentage` and `transaction` to each Ownership a kept
+          source states, record who acted in each priced deal, and add name parts a source gives. Leave a share
+          nobody states empty.
+        done: Each stated share and deal party is recorded, or the result lists those no source states.
+      - code: P2
+        text: Panel check passes
+        tool: view_check
+        do: >-
+          Call view_check("panel", collection), fix what it finds, then read_page two new entries and
+          confirm each fact sits under the button guide("views/panel") names.
+        done: The check passes and both pages read right.
+        verify: view_check:panel
+  graph:
+    code: N
+    title: "View: Graph"
+    guide: views/graph
+    steps:
+      - code: N1
+        text: Give the arrows their words and types
+        tool: view_check
+        do: >-
+          Call view_check("graph", collection). For each graph.untyped-links example, find the word the kept source
+          uses (father, wife, handler) and put it in `relationship`, or record the specific type the source states;
+          guide("views/shaping", "1"). Never add a tie only to fill the graph.
+        done: Each untyped link has its word or its type, or is listed with "no source says".
+      - code: N2
+        text: Make a handle that opens on a neighbourhood
+        tool: set_collection_views
+        do: >-
+          If graph.hairball is present, find the collection's best-connected entry (find_entities) and set a graph
+          handle with that focus and depth 2 (and edges when one type is most of the links); guide("views/shaping", "11").
+          Preview; confirm after the person agrees.
+        done: The collection has a graph handle with a focus, or the check shows no hairball.
+      - code: N3
+        text: Graph check passes
+        tool: view_check
+        do: Call universe_build, then view_check("graph", collection), and open the handle to see the arrows.
+        done: The check passes, or `reason` explains each remaining finding.
+        verify: view_check:graph

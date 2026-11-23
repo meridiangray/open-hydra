@@ -104,7 +104,8 @@ def collect(root) -> dict[str, list[dict]]:
         k = kind_of(row)
         if k:
             out[k].append(row)
-    summary = yaml.safe_load((root / layout.BUILD_YAML).read_text(encoding="utf-8")) or {}
+    from hydra import yamlcache
+    summary = yamlcache.parse_kept((root / layout.BUILD_YAML).read_text(encoding="utf-8")) or {}      # the Review page reads it on every visit
     out["verdicts"] = [{"id": i["where"], "rel": "issue", "status": i["level"], "message":
                         f"{i['code']}: {i['message']}"} for i in summary.get("issues") or []
                        if i["code"].startswith("verdicts.")]

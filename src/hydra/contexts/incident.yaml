@@ -1,0 +1,30 @@
+name: incident
+title: Incident
+use_when: >-
+  A document about specific acts (a crime, a breach, an operation) where exact detail matters.
+keep:
+  - Actions directly tied to the events: who did what, when, where, with whom.
+  - What passed between people: documents, money, material, with counts and identifiers.
+  - Exact details when the document gives them: dates, sums, counts, document identifiers, units.
+drop:
+  - Background, general history and tertiary or unrelated matter.
+gap_fill: Keep a dropped fact only when the sequence cannot be understood without it.
+schemas: [Person, Organization, Event, Payment, Membership, Employment, UnknownLink]
+basis:
+  estimated: The source says about, some, roughly, or gives a range.
+  inferred: The source's own assessment ("we assess", "probably").
+  reported: The source attributes it to someone else.
+dates: Keep each date at the precision the source gives; never fill out a day or month.
+charts: [timeline, graph, links]
+route: [enrich, label, close-out]
+collections:
+  - {name: actors, holds: the people who act}
+  - {name: bodies, holds: "agencies, units, companies"}
+  - {name: events, holds: "each action, with its date and place"}
+  - {name: material, holds: "documents, sums and items that changed hands"}
+gate:
+  - Which events are in scope: all in the document, or a period?
+  - Which people and bodies are the subject, and which only appear?
+signals:
+  schemas: [Event, Payment, UnknownLink]
+  words: [espionage, breach, arrest, indictment, operation, leak, damage assessment, crime, investigation]

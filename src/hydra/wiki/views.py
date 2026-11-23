@@ -33,7 +33,8 @@ import re
 import urllib.parse
 from collections import defaultdict
 
-from hydra import dates, kinship, standards
+from hydra import citations as hcitations, dates, kinship, standards
+from hydra.text import a as article
 from hydra import schema as hschema
 from hydra.wiki import assets, icons, roles
 from hydra.wiki.reg import Roles
@@ -52,7 +53,7 @@ TYPES = {"Person": ("Person", "People"), "PublicBody": ("Public body", "Public b
          "Organization": ("Organization", "Organizations"), "Company": ("Company", "Companies"),
          "LegalEntity": ("Legal entity", "Legal entities"), "Position": ("Office", "Offices"),
          "Document": ("Document", "Documents"), "Address": ("Address", "Addresses"),
-         "Event": ("Deal or event", "Deals and events"), "Vehicle": ("Vehicle", "Vehicles"), "Asset": ("Asset", "Assets"),
+         "Event": ("Event", "Events"), "Vehicle": ("Vehicle", "Vehicles"), "Asset": ("Asset", "Assets"),
          "RealEstate": ("Real estate", "Real estate"), "Vessel": ("Vessel", "Vessels")}
 
 
@@ -272,22 +273,54 @@ class Ctx:
                     and term.get("other") and not self.first(term["other"], "deathDate"))
 
 
+def _photo_slot(c: "Ctx", p, has: bool) -> str:
+    """D7: in Editor view, an empty infobox shows a dashed square to drop a picture on; a picture shows a replace button.
+    Either says what the picture is to the entry, Photo or Logo (a body starts on Logo), so a logo is kept as its logo."""
+    from hydra.wiki import archiveconf
+    ic = icons.svg(c.wiki.root, "image", 22 if not has else 14)
+    start = archiveconf.upload_kind(p["schema"])
+    kinds = "".join(f"<button type=button data-k={k} aria-pressed={'true' if k == start else 'false'}>{e(t)}</button>"
+                    for k, t in archiveconf.UPLOAD_KINDS.items())
+    zone = (f"<div class='photo{' has' if has else ''} m-only' data-body='{e(p['body'])}' data-kind={start} role=button tabindex=0 "
+            f"aria-label='{'Add or replace a picture' if has else 'Add a picture'}'>{ic}"
+            f"<span class=ph-kind role=group aria-label='What the picture is'>{kinds}</span>"
+            f"<input type=file accept='image/*' hidden>{assets.tag('photo.js')}</div>")
+    return zone if has else f"<tr class=m-only><td colspan=2 class=img>{zone}</td></tr>"
+
+
+def credit_line(cr: dict | None) -> str:
+    """An image's credit under it: the author, linked to the file's page, and the licence (from `<image>.credit.json`)."""
+    if not cr:
+        return ""
+    who = e(cr.get("artist") or "")
+    if who and cr.get("commons"):
+        who = f"<a href='{e(cr['commons'])}' rel=noopener>{who}</a>"
+    lic = e(cr.get("licence") or "")
+    if lic and cr.get("licence_url"):
+        lic = f"<a href='{e(cr['licence_url'])}' rel=noopener>{lic}</a>"
+    text = ", ".join(x for x in (who, lic) if x)
+    return f"<figcaption class=credit>{text}</figcaption>" if text else ""
+
+
 def cycle(c: "Ctx", p) -> str:
     """The infobox's picture: the best image, and when the page has more, buttons to step through them (all are
     shown one under another when scripts are off). The kind is the caption: portrait, logo, thumb."""
     got = images(p)
+    can = not c.L.static and getattr(c.wiki, "writable", False)                 # D7: the live server, writable
     if not got:
-        return ""
+        return _photo_slot(c, p, False) if can else ""
     several = len(got) > 1
-    cap = lambda m: f"<figcaption>{e(m['kind'])}</figcaption>" if several and m["kind"] else ""
+    def cap(m):
+        kind = f"<figcaption>{e(m['kind'])}</figcaption>" if several and m["kind"] else ""
+        return kind + credit_line(m.get("credit"))
     imgs = "".join(f"<figure><img src='{c.L.asset(m['path'])}' alt='' loading=lazy>{cap(m)}</figure>" for m in got)
     if len(got) < 2:
-        return f"<tr><td colspan=2 class=img>{imgs}</td></tr>"
+        return f"<tr><td colspan=2 class=img>{imgs}{_photo_slot(c, p, True) if can else ''}</td></tr>"
     return (f"<tr><td colspan=2 class=img><div class=cycle data-n={len(got)}>{imgs}"
             "<div class=cyclebar><button type=button class=prev aria-label='Previous image'>‹</button>"
             f"<span class=pos>1 / {len(got)}</span>"
             "<button type=button class=next aria-label='Next image'>›</button></div>"
-            f"<script>{assets.script('cycle.js')}</script></div></td></tr>")
+            f"{assets.tag('cycle.js')}</div>{_photo_slot(c, p, True) if can else ''}</td></tr>")
 
 
 # --------------------------------------------------------------------- methods
@@ -351,9 +384,40 @@ def fill(tpl: str, slots: dict) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
+def _sentence(t: str) -> str:
+    """A value that is wholly lowercase starts with a capital; any other value is left as it was written."""
+    return t[:1].upper() + t[1:] if t and t == t.lower() and t[0].isalpha() else t
+
+
+_TABLE = re.compile(r"<table class=(?:'[^']*(?:wikitable|succession)[^']*'|wikitable|succession)>.*?</table>", re.S)
+
+
+def wrap_tables(html_: str) -> str:
+    """An entry's tables each in a scroll wrapper: the wrapper takes the room beside the side box (it never runs under
+    it), a table too wide for the article scrolls inside it."""
+    return _TABLE.sub(lambda m: f"<div class=twrap>{m.group(0)}</div>", html_)
+
+
+NAME_PARTS = ("firstName", "middleName", "lastName")        # a Person's name fields, in the order a name is said
+
+
+def full_name(p, c: Ctx) -> str:
+    """A Person's name from the name fields the entry holds ("Yitzhak Shamir"), else its title. The page's title is the
+    archive's own name and stays as it is."""
+    got = {k: str((c.values(p, k) or [{}])[0].get("value") or "").strip() for k in NAME_PARTS}
+    if not (got["firstName"] or got["lastName"]):
+        return p["title"]
+    title = p["title"].strip()
+    if not got["lastName"]:                       # a first name alone is no name: the one-word title "Shamir" is the surname
+        if " " in title or not title:
+            return title
+        got["lastName"] = title
+    return " ".join(x for x in got.values() if x)
+
+
 def lead(p, c: Ctx) -> str:
     s = p["schema"]
-    name = f"<b>{e(p['title'])}</b>"
+    name = f"<b>{e(full_name(p, c) if s == c.reg.roles.PERSON else p['title'])}</b>"
     paras = []
     if s == c.reg.roles.PERSON:
         born, died = c.values(p, "birthDate"), c.values(p, "deathDate")
@@ -361,9 +425,9 @@ def lead(p, c: Ctx) -> str:
         if born:
             place = c.values(p, "birthPlace")
             bits.append(f"{'born ' if not died else ''}{e(dates.show(born[0]['value'], born[0].get('approx')))}"
-                        f"{(' in ' + e(place[0]['value'])) if place and not died else ''}{c.sup(born[0]['cites'])}")
+                        f"{(' in ' + e(place[0]['value'])) if place and not died else ''}")
         if died:
-            bits.append(f"{e(dates.show(died[0]['value'], died[0].get('approx')))}{c.sup(died[0]['cites'])}")
+            bits.append(e(dates.show(died[0]['value'], died[0].get('approx'))))
         lifespan = f" ({' – '.join(bits)})" if bits else ""
         nat = c.first(p["body"], "nationality") or c.first(p["body"], "citizenship")
         demonym = STD.demonym(nat) if nat else ""
@@ -381,7 +445,7 @@ def lead(p, c: Ctx) -> str:
             more = f" (<a href='#offices'>{len(offices)} offices in all</a>)" if len(offices) > 3 else ""
             sentence = f"{name}{lifespan} {'served' if died else 'has served'} as {what}{more}"
         else:
-            sentence = f"{name}{lifespan}" + (f" {tense} a {demonym} national" if demonym else "")
+            sentence = f"{name}{lifespan}" + (f" {tense} {article(demonym + ' national')}" if demonym else "")
         par = c.parents(p)
         if par:
             ps = " and ".join(f"{c.a(r)}{c.sup(r['cites'])}" for k, r in sorted(par.items(), key=lambda kv: kv[0] != "father"))
@@ -429,31 +493,52 @@ def lead(p, c: Ctx) -> str:
             paras.append(fill(tpl, {"name": name, "kind": "a public body" if s == "PublicBody" else "an organization",
                                     "country": e(country(ctry)) if ctry else "", "posts": str(len(posts) or "")}))
     derived = [d for d in p["lead"] if DERIVED.search(d)]
-    paras += [e(d) for d in p["lead"] if d not in derived]
-    note = "".join(f"<p class=meta>Note: {e(d)}</p>" for d in derived)
-    return "".join(f"<p>{x}</p>" for x in paras) + note
+    paras += [e(d) for d in p["lead"] if d not in derived and d not in p.get("lead_wd", ())]
+    return "".join(f"<p>{x}</p>" for x in paras)
+
+
+def _marked(c: Ctx, pairs: list) -> str:
+    """D19: a row's values (html, cites) one per line, with one footnote marker per run of values that rest on the same
+    sources, after the run's last value: a row from one source carries one marker at its end."""
+    out = []
+    for i, (html_, cites) in enumerate(pairs):
+        last = i + 1 == len(pairs) or tuple(pairs[i + 1][1]) != tuple(cites)
+        out.append(html_ + (c.sup(cites) if last else ""))
+    return "<br>".join(out)
 
 
 def infobox(p, c: Ctx) -> str:
-    rows, used = [], {"gender", "keywords"}
+    rows, used = [], {"gender", "keywords", "sourceUrl"}
     row = lambda label, html_: rows.append(f"<tr><th>{e(label)}</th><td>{html_}</td></tr>") if html_ else None
     link = lambda u: f"<a href='{e(u)}' rel=noreferrer>{e(_url_label(u))}</a>"      # a web address as its site or page, not the whole URL
-    val = lambda v: (c.a(v) if v.get("h") or v.get("red") or v.get("unresolved")
-                     else link(v["value"]) if re.match(r"https?://\S+$", str(v.get("value") or ""))
-                     else e(dates.show(v["value"], v.get("approx")))) + c.sup(v["cites"])
-    vals = lambda prop: "<br>".join(val(v) for v in c.values(p, prop))
+    bare = lambda v: (c.a(v) if v.get("h") or v.get("red") or v.get("unresolved")
+                      else link(v["value"]) if re.match(r"https?://\S+$", str(v.get("value") or ""))
+                      else e(dates.show(v["value"], v.get("approx"))))
+    pair = lambda v: (bare(v), v["cites"])
+    marked = lambda pairs: _marked(c, pairs)                  # D19: one marker per source per row
+    vals = lambda prop: marked([pair(v) for v in c.values(p, prop)])
     disputed = lambda prop: " <span class=disputed title='sources disagree'>(disputed)</span>" \
         if prop in p.get("disagree", []) and len(c.values(p, prop)) > 1 else ""
     s = p["schema"]
     if s == c.reg.roles.PERSON:
-        born = vals("birthDate")
-        place = c.values(p, "birthPlace")
-        row("Born", born + disputed("birthDate") + ("<br>" + "<br>".join(val(v) for v in place) if place else ""))
+        for box in p["infobox"]:                       # the name fields lead the infobox, in the order a name is said
+            if box["prop"] in NAME_PARTS:
+                row(box["label"], marked([pair(v) for v in box["values"]]))
+        used |= set(NAME_PARTS)
+        born, place = c.values(p, "birthDate"), c.values(p, "birthPlace")
+        if disputed("birthDate"):                        # sources disagree on the date: the place keeps its own marker
+            row("Born", marked([pair(v) for v in born]) + disputed("birthDate") + ("<br>" + marked([pair(v) for v in place]) if place else ""))
+        else:                                            # date and place from one source: one marker
+            row("Born", marked([pair(v) for v in born + place]))
         b, d = year(c.first(p["body"], "birthDate")), year(c.first(p["body"], "deathDate"))
         age = f" (aged {d - b - 1}–{d - b})" if b and d else ""
+        exact = [(c.values(p, k) or [{}])[0] for k in ("birthDate", "deathDate")]
+        if b and d and all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(v.get("value"))) and not v.get("approx") for v in exact):
+            (by, bm, bd), (dy, dm, dd) = (tuple(int(x) for x in v["value"].split("-")) for v in exact)
+            age = f" (aged {dy - by - ((dm, dd) < (bm, bd))})"               # both days are stated: one age, not a range
         row("Died", vals("deathDate") + disputed("deathDate") + e(age))
-        row("Nationality", "<br>".join(country_html(v["value"]) + c.sup(v["cites"])
-                                     for v in (c.values(p, "nationality") or c.values(p, "citizenship"))))
+        row("Nationality", marked([(country_html(v["value"]), v["cites"])
+                                 for v in (c.values(p, "nationality") or c.values(p, "citizenship"))]))
         for label, html_ in group_rows(p, c):          # groups.yaml: a house, a party
             row(label, html_)
         spouses = [s for s, _ in c.spouses(p) if s]
@@ -473,7 +558,9 @@ def infobox(p, c: Ctx) -> str:
         if offices:
             row("Offices", "<br>".join(f"{c.a(r)} <span class=meta>{e(span(r.get('startDate') or r.get('date'), r.get('endDate'), r.get('approx')))}</span>"
                                        for r in offices[-4:]) + (f"<br><a href='#offices'>all {len(offices)}</a>" if len(offices) > 4 else ""))
-        row("Title", vals("position"))
+        row("Title", marked(                           # Wikidata's lowercase labels ("diplomat") read as a sentence
+            [(c.a(v) if v.get("h") or v.get("red") or v.get("unresolved") else e(_sentence(str(v["value"]))) if not re.match(r"https?://", str(v.get("value")))
+              else link(v["value"]), v["cites"]) for v in c.values(p, "position")]))
         used |= {"birthDate", "deathDate", "birthPlace", "nationality", "citizenship", "position"}
     elif s == c.reg.roles.POST:
         row("Body", vals("organization"))
@@ -521,14 +608,14 @@ def infobox(p, c: Ctx) -> str:
     def typed(b, v):                                   # a coded value (country, currency, language...) by its standard's name
         kind = STD.kind_of(s, b["prop"], (pdefs.get(b["prop"]) or {}).get("type"))
         if not kind or v.get("h"):
-            return val(v)
+            return pair(v)
         label, code = coded(kind, v["value"]), str(v["value"])
         plain = kind == "country" or label.casefold() == code.casefold()     # a country by name; others name (code)
         shown = country_html(code) if kind == "country" else e(label)
-        return (shown if plain else f"{e(label)} <span class=meta>({e(code)})</span>") + c.sup(v["cites"])
+        return (shown if plain else f"<span title='{e(code)}'>{e(label)}</span>"), v["cites"]       # the name; the code in a tooltip
     for box in sorted(p["infobox"], key=rank_of):      # any schema: its featured properties first, each shown by its type
         if box["prop"] not in used:
-            row(box["label"], "<br>".join(typed(box, v) for v in box["values"]))
+            row(box["label"], marked([typed(box, v) for v in box["values"]]))
     if p.get("rank"):
         row("Rank", e(p["rank"]["name"]) + (f" <span class=meta>({e(p['rank']['tier'])})</span>" if p["rank"].get("tier") else ""))
     if p.get("badge") and p["badge"] not in icons.SCHEMA_TOKENS:   # a schema's own token is the domain chip, not a status
@@ -739,7 +826,7 @@ def timeline(p, c: Ctx) -> str:
     ev.sort(key=lambda x: (x[0], not x[1].startswith("Born"), x[1].startswith("Died")))
     return ("<h2>Timeline</h2>" + "<div class=tlbar><span>Show</span>"
             "<button type=button data-tl=v class=on>Vertical</button><button type=button data-tl=h class=on>Horizontal</button>"
-            f"<script>{assets.script('timeline.js')}</script></div>" + "<ul class=timeline>") + "".join(
+            f"{assets.tag('timeline.js')}</div>" + "<ul class=timeline>") + "".join(
         f"<li><b>{c.year_link(y)}</b> {txt}{c.sup(ci)}</li>" for y, txt, ci in ev) + "</ul>"
 
 
@@ -778,7 +865,7 @@ def recorded(p, c: Ctx) -> str:
     if not rec:
         return ""
     rows = "".join(f"<dt>{e(k or 'Note')}</dt>" + "".join(f"<dd>{_linkify(v)}</dd>" for v in vs) for k, vs in rec.items())
-    return f"<h2>As recorded{info('Worded exactly as the sources word it.')}</h2><dl class=recorded>{rows}</dl>"
+    return f"<h2>As recorded</h2><dl class=recorded>{rows}</dl>"
 
 
 def identifiers(p, c: Ctx) -> str:
@@ -798,66 +885,88 @@ def identifiers(p, c: Ctx) -> str:
            f"<ul class=identifiers>{lis}</ul>"
 
 
+def _quote_lines(ci) -> list[str]:
+    """The words a citation quotes, line by line: not the importer's `Label: value` lines (shown under As recorded),
+    nor a bare link."""
+    out = []
+    for l in hcitations.shown_quote(ci.get("quote", "")).splitlines():
+        l = AS_RECORDED.sub("", l).strip()
+        if l and not NOTE_LINE.match(l) and not (URL.fullmatch(l) or re.fullmatch(r"(?i)sources?\s*:\s*\S+", l)):
+            out.append(l)
+    return out
+
+
+def _sources_of(ci, c: Ctx) -> list[tuple[dict, str]]:
+    """The (source fields, place in it) a citation rests on: its documents, then the links no document carries."""
+    from hydra.wiki import sourcebrowser as sb
+    out, seen = [], set()
+    for d in ci["docs"]:
+        if d.get("h") in c.wiki.pages:
+            f = {**sb.fields(c.wiki, d["h"]), "body": d["h"]}
+            if not (f["title"] or f["url"]):                 # a source with nothing to say for itself
+                continue
+        elif re.fullmatch(r"(?:doc|src)-[a-z0-9]+", str(d.get("title") or "")):   # a source nobody kept: its id says nothing
+            continue
+        else:
+            f = {"title": d["title"], "body": "", "url": "", "file": {}, "schema": ""}
+        seen.add(f["url"])
+        out.append((f, d.get("at") or ""))
+    for u in ci["urls"]:
+        if u not in seen and sb.safe_url(u):
+            out.append(({"title": _url_label(u), "body": "", "url": u, "file": {}, "schema": "", "kind": "link"}, ""))
+    return out
+
+
 def references(p, c: Ctx) -> str:
+    """The citations as one list with three toggles: Notes (the words quoted), Direct (the sources this page's own
+    records cite), Indirect (those cited through the relationships shown). A citation is one item, `cite-N`, in
+    each group it belongs to; assets/references.js shows the groups a reader turned on."""
+    from hydra.wiki import sourcebrowser as sb
     if not p["citations"]:
         return ""
-    out = ["<h2>References</h2><ol class=refs>"]
     by_cite: dict[int, list] = defaultdict(list)             # citation number -> the relationships it supports
     for r in p["relations"]:
         for n in r.get("cites") or ():
             by_cite[n].append(r)
+    items, present = [], []
     for ci in p["citations"]:
-        first = next((l for l in ci.get("quote", "").splitlines() if l.strip()), "")
-        first = AS_RECORDED.sub("", first).strip()
-        docs = "; ".join((c.a(d["h"]) if d["h"] in c.wiki.pages else e(d["title"])) for d in ci["docs"])
-        bits = []
-        if first:
-            bits.append(f"“{_linkify(first)}”")
-        if docs:
-            bits.append(f"<i>{docs}</i>")
-        bits += [f"<a href='{e(u)}' rel=noreferrer>{e(_url_label(u))}</a>" for u in ci["urls"] if u not in first]
-        where = "" if ci["member"] == "self" else f"{ci['member']}/"
-        kind = type_label(ci.get("schema") or "", plural=False).lower() or "record"
-        if (hschema.SCHEMA.get(ci.get("schema") or "") or {}).get("edge"):   # a relationship record: say what it says, never its id
-            rs = by_cite.get(ci["n"], [])
-            what = "; ".join(f"{e(r['verb'])} {c.a(r)}" for r in rs[:3]) + (f" (+{len(rs) - 3} more)" if len(rs) > 3 else "")
-            rec = f"<span class=rec title='a relationship these records state'>{what or 'a relationship'}</span>"
-        else:
-            b = c.wiki.body_of_record(ci["record"])
-            who = f"{c.a(b)} · " if b else ""
-            rec = (f"<span class=rec title='the record this comes from: {e(where)}{e(ci['record'])}'>"
-                   f"{who}a {e(kind)} record</span>")
-        out.append(f"<li id='cite-{ci['n']}'>{'. '.join(bits) + ' · ' if bits else ''}{rec}</li>")
-    return "".join(out) + "</ol>" + _origin_line(p, c)
-
-
-def _origin_line(p, c: Ctx) -> str:
-    """One quiet line: where this page's citations come from, and how many rest on Wikipedia alone."""
-    from hydra import provenance
-    seen, n_wiki, n = {}, 0, 0
-    for ci in p["citations"]:
-        o = provenance._origins(ci, c.wiki.pages)
-        if o == ["unsourced"]:
+        quotes, srcs = _quote_lines(ci), _sources_of(ci, c)
+        edge = (hschema.SCHEMA.get(ci.get("schema") or "") or {}).get("edge")
+        groups = (["notes"] if quotes else []) + ([("indirect" if edge else "direct")] if srcs or edge else [])
+        if not groups:
             continue
-        n += 1
-        n_wiki += all(provenance.is_wiki(x) for x in o)
-        for x in o:
-            seen[x] = seen.get(x, 0) + 1
-    if not n:
+        present += [g for g in groups if g not in present]
+        said = f"<span class=rq>{''.join(f'<q>{_linkify(q)}</q>' for q in quotes)}</span>" if quotes else ""
+        if srcs:
+            cites = "".join(f"<span class=rc>{sb.cite_html(c.wiki, c.L, f, at)}</span>" for f, at in srcs)
+        else:                                                # a relationship no source backs: what it says
+            rs = by_cite.get(ci["n"], [])
+            cites = ("<span class=rc><span class=rec>" + "; ".join(f"{e(r['verb'])} {c.a(r)}" for r in rs[:3])
+                     + (f" (+{len(rs) - 3} more)" if len(rs) > 3 else "") + "</span></span>") if rs else ""
+        items.append((ci["n"], groups, said + cites))
+    if not items:
         return ""
-    by = ", ".join(f"{e(k)} ({v})" for k, v in sorted(seen.items(), key=lambda kv: -kv[1])[:5])
-    tail = f" · {n_wiki} of {n} from Wikipedia only" if n_wiki else ""
-    link = " · <a href='/sources'>Sources</a>" if not c.L.static else ""
-    return f"<p class=meta>Cited from {by}{tail}{link}</p>"
+    order = [g for g in ("notes", "direct", "indirect") if g in present]
+    on = ["direct"] if "direct" in present else order[:1]
+    lis = "".join(f"<li id='cite-{n}' value={n} data-g='{' '.join(gs)}'{'' if set(gs) & set(on) else ' hidden'}>{html}</li>"
+                  for n, gs, html in items)
+    label = {"notes": "Notes", "direct": "Direct", "indirect": "Indirect"}
+    seg = (f"<div class='seg refs-seg' role=group aria-label='Show references'>" + "".join(
+        f"<button type=button data-g={g} aria-pressed={'true' if g in on else 'false'}>{label[g]}</button>" for g in order)
+        + "</div>") if len(order) > 1 else ""
+    return (f"<h2>References</h2>{seg}<ol class=refs data-on='{' '.join(on)}' data-have='{' '.join(order)}'>{lis}</ol>"
+            f"{assets.tag('references.js')}")
 
 
 def links(p, c: Ctx) -> str:
-    """The page's own records' links, then those of the links it states (a Family
-    link's URL is about the child: it shows on the child's page, not the parent's)."""
+    """The page's own records' links, then those of the links it states (a Family link's URL is about the child:
+    it shows on the child's page, not the parent's); a link a reference already carries is not repeated."""
+    from hydra.wiki import sourcebrowser as sb
     own = {m.split("/", 1)[1] for m in p["members"]}
     urls = [u for ci in p["citations"] if ci["record"] in own for u in ci["urls"]]
     urls += [u for r in p["relations"] if r.get("side") == "source" for u in r.get("urls") or []]
-    urls = list(dict.fromkeys(urls))
+    cited = {f["url"] for ci in p["citations"] for f, _ in _sources_of(ci, c)}
+    urls = [u for u in dict.fromkeys(urls) if u not in cited]
     if not urls:
         return ""
     return "<h2>External links</h2><ul>" + "".join(
@@ -921,35 +1030,15 @@ CAT_LABEL = {"births": "{} births", "deaths": "{} deaths", "group": "{}", "offic
              "type": "{}", "member": "Member: {}", "collection": "Collection: {}", "universe": "{}"}
 
 INFOBOX_EXTRA: list = []                         # callables (page, Ctx) -> [(label, html)]
-ACTIONS: list = []                               # callables (page, Ctx) -> [{id, label, icon, tip}]: the buttons in the actions box
-ACTIONS_SHOWN = 2                                # more than this go under a "more" button, so the box never grows or wraps
-
-
-def _draft(p, c: Ctx) -> list[dict]:
-    tip = "Draft: not wired yet"
-    return [{"id": "draft-enrich", "label": "Enrich", "icon": "gem", "tip": tip},
-            {"id": "draft-resource", "label": "Re-source", "icon": "landmark", "tip": tip},
-            {"id": "draft-portrait", "label": "Fetch portrait", "icon": "user", "tip": tip}]
-
-
-def draft_actions() -> None:
-    """Three sample buttons that do nothing, to see the box and its "more" menu (wiki.yaml `actions_draft: true`)."""
-    if _draft not in ACTIONS:
-        ACTIONS.append(_draft)
-
-
 def action_band(p, c: Ctx) -> str:
-    """The actions box under the infobox: buttons for working on this entry (enrich, transform...). Live server and
-    Editor view only; empty until a module adds to ACTIONS. A button names itself by `id`; nothing here runs it."""
-    if c.L is None or c.L.static:
+    """The Suggestions strip under the infobox (designs D2, D18): suggestview.band draws it, the tabs always there. Live server only."""
+    if c.L is None or c.L.static or not getattr(c.wiki, "writable", False):
         return ""
-    acts = [a for fn in ACTIONS for a in fn(p, c)]
-    btn = lambda a: (f"<button type=button class=act data-act='{e(a['id'])}' title='{e(a.get('tip') or a['label'])}'>"
-                     f"{icons.svg(c.wiki.root, a.get('icon') or '', 14)}<span>{e(a['label'])}</span></button>")
-    more = (f"<details class=more><summary title='More actions'>⋯</summary><div>{''.join(map(btn, acts[ACTIONS_SHOWN:]))}</div></details>"
-            if len(acts) > ACTIONS_SHOWN else "")
-    return (f"<div class='widget{'' if acts else ' m-only empty'}'><div class=wlabel>Actions</div><div class=row>"
-            f"{''.join(map(btn, acts[:ACTIONS_SHOWN]))}{more}</div></div>")
+    from hydra.wiki import suggestview as sv
+    try:
+        return sv.band(c.wiki.root, p)
+    except (SystemExit, OSError, ValueError, KeyError):
+        return ""
 
 
 # the body sections by name (visuals.py adds its own); a name is what wiki.yaml `sections:` uses

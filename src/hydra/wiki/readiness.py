@@ -107,7 +107,7 @@ def check(root) -> list[dict]:
         return next((regs[n] for n in names if n in regs), base_reg)
     all_regs = list({id(r): r for r in (base_reg, *regs.values())}.values())
     wicons.configure((conf or {}).get("icons"))
-    dbadges.configure((conf or {}).get("badge_rules"), (conf or {}).get("derived_badges", True))
+    dbadges.configure((conf or {}).get("badge_rules"), (conf or {}).get("derived_badges", True), (conf or {}).get("_archive_badge_rules"))
     every = layer.read_parsed(root, "pages.jsonl")
     pages = [p for p in every if (p.get("scope") or {}).get("in", True)]     # context (scope.yaml) is not counted
     context = [p for p in every if not (p.get("scope") or {}).get("in", True)]

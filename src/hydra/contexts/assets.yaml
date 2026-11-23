@@ -1,0 +1,28 @@
+name: assets
+title: Assets
+use_when: >-
+  A document about things owned (property, art, companies, funds) and how they passed from hand to hand.
+keep:
+  - Each asset and each owner.
+  - The dates and terms of each hand-over.
+  - Prices and valuations.
+drop:
+  - Owner biographies beyond identity.
+gap_fill: Keep a dropped fact only when it fills a gap in the chain of hands.
+schemas: [Asset, Ownership, Payment, Person, Organization, Company]
+basis:
+  estimated: A valuation, unless the asset was sold.
+  reported: A sale price, unless a document gives it.
+dates: Give each ownership a start and an end where the source does; keep the precision stated.
+charts: [graph, timeline]
+route: [enrich, label, close-out]
+collections:
+  - {name: assets, holds: the things owned}
+  - {name: owners, holds: the people and bodies that owned them}
+  - {name: transactions, holds: "each hand-over, with its date and price"}
+gate:
+  - Which assets are in scope?
+  - Is the chain of hands needed back to the first owner, or from a date?
+signals:
+  schemas: [Asset, Ownership, Payment]
+  words: [owned, bought, sold, sale, acquired, auction, valuation, estate, holdings, collection, provenance]

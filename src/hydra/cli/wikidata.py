@@ -3,6 +3,7 @@
     hydra-ctl wikidata import [<dir>] Q… [--name <collection>] [--force] [--no-build]
     hydra-ctl wikidata unread [<dir>] Q… [--limit N] [--all]
     hydra-ctl wikidata prop P…
+    hydra-ctl wikidata properties --fetch | --status
 
 `import`   fetches the items (and the items they point at) from wikidata.org, reads them by
            .hydra/rules/wikidata.yaml into FtM records, writes them as a collection (`wikidata` unless
@@ -12,6 +13,10 @@
 `unread`   changes nothing: the claims on those items the map has no rule for, grouped as fields they
            could fill, ids on other sites, and the rest, so a person can nominate them.
 `prop`     what a Wikidata property code means.
+`properties`  the catalogue of every Wikidata property, kept on this machine (one file for all archives; it is what the
+           MCP's `properties` tool matches a field against). `--fetch` asks Wikidata once for every property (one
+           generic query, nothing about any archive) and replaces the file; `--status` says when and how many.
+           Only the person runs --fetch.
 
 Answers from Wikidata are kept in the archive's .hydra/cache/wikidata/, so a repeat asks nothing."""
 from __future__ import annotations
@@ -53,17 +58,34 @@ def _codes(words, pattern, what):
 
 def main(argv: list[str] | None = None, say=print) -> int:
     ap = argparse.ArgumentParser(prog="hydra-ctl wikidata",
-                                 usage="hydra-ctl wikidata import|unread [<dir>] Q… [options] | prop P…",
+                                 usage="hydra-ctl wikidata import|unread [<dir>] Q… [options] | prop P… | properties --fetch|--status",
                                  description="Read Wikidata items into the archive by its map.")
-    ap.add_argument("action", choices=["import", "unread", "prop"])
-    ap.add_argument("words", nargs="+", metavar="[dir] Q… | P…", help="an archive (optional), then item ids; or property ids")
+    ap.add_argument("action", choices=["import", "unread", "prop", "properties"])
+    ap.add_argument("words", nargs="*", metavar="[dir] Q… | P…", help="an archive (optional), then item ids; or property ids")
     ap.add_argument("--name", default="wikidata", help="import: the collection's name (default: wikidata)")
     ap.add_argument("--force", action="store_true", help="import: replace a collection of that name")
     ap.add_argument("--no-build", action="store_true", help="import: do not rebuild")
     ap.add_argument("--limit", type=int, default=25, help="unread: rows per group (default 25)")
     ap.add_argument("--all", action="store_true", help="unread: every row")
+    ap.add_argument("--fetch", action="store_true", help="properties: fetch the catalogue from Wikidata (the person runs this)")
+    ap.add_argument("--status", action="store_true", help="properties: when the catalogue was fetched and how many properties")
     a = ap.parse_args(argv)
     words = list(a.words)
+    if a.action == "properties":
+        from hydra.wikidata import catalog
+        if a.fetch:
+            try:
+                got = catalog.fetch(say=say)
+            except catalog.FetchError as e:
+                raise SystemExit(f"hydra: {e}") from None
+            say(f"Fetched {got['count']} properties ({got['source']}) to {catalog.path()}")
+            return 0
+        got = catalog.status()
+        say("No catalogue yet. Run: hydra-ctl wikidata properties --fetch" if "catalogue" in got else
+            f"{got['count']} properties, fetched {got['fetched']} ({got['source']}), at {catalog.path()}")
+        return 0
+    if not words:
+        raise SystemExit(f"hydra: {a.action} needs {'item ids (Q…)' if a.action != 'prop' else 'property ids (P…)'}")
     if a.action == "prop":
         root = _root(None)
         say("\n".join(report.props(api.describe(_codes(words, PID, "a property code (P…)"), _cache(root)))))
@@ -101,6 +123,8 @@ def main(argv: list[str] | None = None, say=print) -> int:
     cdir.mkdir(parents=True, exist_ok=True)
     out = cdir / f"{a.name}.json"
     out.write_text(json.dumps(records, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    from hydra import manifest
+    manifest.pin_prefix(root, a.name)
     labels = {pid: p["label"] for pid, p in api.describe(sorted({pid for pid, _ in rep["mapped"]}), _cache(root)).items()}
     say("\n".join(report.imported(out, len(records), len(qids), rep, labels, qids)))
     if not a.no_build:

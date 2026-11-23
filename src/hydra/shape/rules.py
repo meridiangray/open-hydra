@@ -30,7 +30,7 @@ def model_from_direction(direction=None) -> dict:
     f = direction or {}
     return {
         "above_props": list(dict.fromkeys(f.get("above") or [])),
-        "lateral": list(dict.fromkeys(list(f.get("lateral") or []) + ["Similar", "Placement"])),
+        "lateral": list(dict.fromkeys(list(f.get("lateral") or []) + ["Similar", "Placement", "GeoLink"])),
         "dual": list(f.get("dual") or []),
         "governing": list(f.get("governing") or []),
         "edge_positions": dict(f.get("edge_positions") or {}),
@@ -301,7 +301,7 @@ def _mesc(s) -> str:
 # hints
 def match_to_when(match) -> dict | None:
     """The flat `match:` form -> the `when:` condition tree `hint_match` reads.
-    Every key must hold. `schema` is an is-a test, `position` the node's
+    Every key must hold. `record` is a record id or a list of them (the entry itself), `schema` an is-a test, `position` the node's
     position, `linked_by` a linked-evidence schema, `titled` a title the
     record's own data states (`stated_titles`), `any:` a list of matches;
     any other key is a property (or `a|b` for several): a plain value means
@@ -313,6 +313,8 @@ def match_to_when(match) -> dict | None:
     for k, v in match.items():
         if k == "schema":
             out.append({"schema_is": v})
+        elif k == "record":                  # the entry's own record id(s): pins a rule to one entry, not its namesakes
+            out.append({"record_is": [str(x) for x in (v if isinstance(v, list) else [v])]})
         elif k == "position":
             out.append({"position_is": v})
         elif k == "linked_by":
@@ -351,7 +353,7 @@ def rule_when(h) -> dict | None:
 
 
 IMAGES = ("thumb", "portrait", "logo")      # a rule's image effects; a node collects each as a list
-EFFECTS = ("position", "badge") + IMAGES
+EFFECTS = ("position", "badges") + IMAGES
 
 
 def image_reach(root) -> dict[int, int] | None:
@@ -371,7 +373,12 @@ def image_reach(root) -> dict[int, int] | None:
 def rule_set(h) -> dict:
     """A hint rule's effects, from its `set:`."""
     base = h.get("set") if isinstance(h, dict) and isinstance(h.get("set"), dict) else {}
-    return {k: base[k] for k in EFFECTS if base.get(k)}
+    out = {k: base[k] for k in EFFECTS if base.get(k)}
+    if "badges" not in out and base.get("badge"):          # format 2's name for it, read so an old archive still shows
+        out["badges"] = base["badge"]
+    if "badges" in out:                       # one name for the field, a list: a lone token is a list of one
+        out["badges"] = [str(b) for b in (out["badges"] if isinstance(out["badges"], list) else [out["badges"]])]
+    return out
 
 
 def inside_resources(path: str) -> bool:
@@ -421,7 +428,7 @@ def bad_patterns(when) -> list[str]:
 
 
 def hint_match(when: dict, props: dict, schema_name: str, linked=(), position=None,
-               titles=(), why: list | None = None) -> bool:
+               titles=(), why: list | None = None, record: str = "") -> bool:
     """Whether a condition tree holds for a node. `titles` are the node's
     stated titles ([field, value], `stated_titles`); `why`, when given,
     collects the [field, value] pairs that made it hold (only from branches
@@ -430,20 +437,23 @@ def hint_match(when: dict, props: dict, schema_name: str, linked=(), position=No
         return False
     if "all" in when:
         got: list = []
-        ok = all(hint_match(w, props, schema_name, linked, position, titles, got) for w in when["all"])
+        ok = all(hint_match(w, props, schema_name, linked, position, titles, got, record) for w in when["all"])
         if ok and why is not None:
             why += got
         return ok
     if "any" in when:
         for w in when["any"]:
             got = []
-            if hint_match(w, props, schema_name, linked, position, titles, got):
+            if hint_match(w, props, schema_name, linked, position, titles, got, record):
                 if why is not None:
                     why += got
                 return True
         return False
     hit: list = []
-    if "position_is" in when:
+    if "record_is" in when:
+        if record and record in when["record_is"]:
+            hit = [["record", record]]
+    elif "position_is" in when:
         if position and norm_text(position) == norm_text(when["position_is"]):
             hit = [["position", position]]
     elif "schema_is" in when:
@@ -475,7 +485,7 @@ def hint_match(when: dict, props: dict, schema_name: str, linked=(), position=No
 def eval_hints(props: dict, schema_name: str, hints: list, linked=(), position=None) -> list:
     out = []
     for h in hints or []:
-        b = rule_set(h).get("badge")
-        if b and b not in out and hint_match(rule_when(h), props, schema_name, linked, position):
-            out.append(b)
+        bs = rule_set(h).get("badges")
+        if bs and hint_match(rule_when(h), props, schema_name, linked, position):
+            out += [b for b in bs if b not in out]
     return out

@@ -111,7 +111,7 @@ def set_rule(root: Path, kind: str, image: Path, match: dict, no_build: bool, sa
         raise SystemExit(f"hydra: {layout.HINTS} is not a `hints:` list; fix it first (`check` says how)")
     rows = old.get("hints") or []
     path = str(image) if kind == "badge" else place_image(root, image, kind)    # a badge is a token, not a file
-    rule = {"match": match, "set": {kind: path}}
+    rule = {"match": match, "set": {"badges": [path]} if kind == "badge" else {kind: path}}    # one name per field: badges is a list
     for i, h in enumerate(rows):
         if h == rule:
             say(f"{style.aside('already there')} as hints[{i}]: {flow(match)}   {flow(rule['set'])}")

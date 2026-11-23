@@ -1,0 +1,55 @@
+name: collection-shape
+title: "Shape collections: names, groups and what sits where"
+use_when: Records are in the wrong collections, a collection needs a name readers see, or several collections should open together in a view.
+guides: [rules, views]
+notes: >-
+  Moving, merging and renaming collections changes where records are kept, not what they say. Merging two
+  collections is always the person's decision.
+blocks:
+  S:
+    title: Reshape the collections
+    steps:
+      - code: S1
+        text: See the collections
+        tool: collections
+        do: Call collections() and view_config(collection) for each one in play.
+        done: Each collection's id, title, record count and views are in the result.
+      - code: S2
+        text: Plan the changes with the person
+        do: >-
+          List each move: which records go from which collection to which, which collections are renamed or grouped,
+          and why (what the person wants each collection to be). Show the plan.
+        done: The person agreed to the plan, or the result lists what they changed.
+        stop: The plan would merge collections or move records that cite different sources into one. Ask the person.
+      - code: S3
+        text: Create the collections that are missing
+        tool: collection_create
+        do: >-
+          collection_create for each new collection in the plan. Preview; confirm after the person agrees.
+        done: Each new collection exists; or skipped with reason "none new".
+      - code: S4
+        text: Move the records
+        tool: move_records
+        do: >-
+          move_records for each move in the plan. Preview shows what moves; confirm after the person agrees.
+        done: Each move is written; the counts are in the result.
+      - code: S5
+        text: Name and merge
+        tool: collection_rename
+        do: >-
+          collection_rename for each rename in the plan (the name readers see is its title: collection_create or
+          set_collection_views takes `title`). collection_merge only when the person asks for it. Preview each.
+        done: Each rename is written; merges listed, or skipped with reason "none asked".
+      - code: S6
+        text: Group collections for the views
+        tool: set_collection_group
+        do: >-
+          set_collection_group(group, collections, title) for each group the plan names, then set_collection_views so each collection's
+          views and handles are set. Preview; confirm after the person agrees.
+        done: Each group and each collection's views are written.
+      - code: S7
+        text: Build and check
+        tool: universe_build
+        do: Call universe_build, then collections() and view_check for each view switched on.
+        done: The build raised no new errors; each view check's findings are in the result.
+        stop: The build raises errors, or open questions that came from a move. Show the person before going on.

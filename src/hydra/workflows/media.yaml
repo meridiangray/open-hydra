@@ -1,0 +1,35 @@
+name: media
+title: Link images and icons the person supplied
+use_when: The person gave you image files (portraits, logos, icons) or wants a type's icon or a link colour changed.
+guides: [rules]
+blocks:
+  I:
+    title: Images and icons
+    steps:
+      - code: I1
+        text: See what is set now
+        tool: symbology
+        do: Call symbology().
+        done: The current image rules and icons that matter for this job are in the result.
+      - code: I2
+        text: Confirm the images are the person's
+        do: Use only files the person gave you or that the archive already holds. Never download or scrape images.
+        done: Every image's file and who supplied it are in the result.
+      - code: I3
+        text: Link the images
+        tool: link_images
+        do: >-
+          link_image or link_images with who gets each image: name, schema, position or titled (all must
+          hold). Read the preview's list of who matches; a broad rule gives one image to every match.
+          Confirm only after the person agrees.
+        done: The rules are written; the number of entries each matches is in the result.
+      - code: I4
+        text: Change icons or colours asked for
+        tool: set_symbology
+        do: set_symbology(kind, key, value) for each change the person asked for; preview, then confirm.
+        done: Each change is written, or skipped with reason "none asked".
+      - code: I5
+        text: Look at the result
+        tool: read_page
+        do: Call wiki_serve, then read_page one entry that should show the image and one that should not.
+        done: Both are right.

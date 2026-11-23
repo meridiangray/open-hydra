@@ -12,6 +12,7 @@ __pycache__/
 
 # built packages (uv build)
 dist/
+desktop/build-*/
 build/
 *.egg-info/
 
@@ -60,3 +61,10 @@ archive-demos/
 
 # flag SVGs fetched at build/dev time (flagdata.py) — never committed
 src/hydra/wiki/assets/flags/
+src/hydra/wiki/assets/vendor/
+# register layers packed at build/dev time (geo/registerdata.py)
+src/hydra/geo/*.json.gz
+
+# agent scratch (screenshots, archive copies, a desktop recent-list) and dev-server pid files
+_s1scratch*/
+*.pid

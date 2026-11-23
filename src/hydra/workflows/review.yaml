@@ -1,0 +1,67 @@
+name: review
+title: Settle the open questions with the person
+use_when: The build asks a person to decide (same names, ambiguous links, placements, contradictions) and you will prepare each answer.
+guides: [rules, identity]
+blocks:
+  Q:
+    title: Answer the questions
+    steps:
+      - code: Q1
+        text: List the questions
+        tool: open_questions
+        do: Call universe_build, then open_questions (kind merges, references, placements, stale, contradictions or verdicts).
+        done: The count of each kind is in the result.
+      - code: Q2
+        text: Prepare an answer for each
+        tool: explain_entity
+        do: >-
+          For each question: explain_entity and read_page on both sides; compare dates, parents, posts, keys
+          and sources. Write a proposed answer with the reason. A shared name is never a reason to merge.
+        done: Every question has a proposal and reason, given to the person.
+      - code: Q3
+        text: Record the person's answers
+        tool: answer
+        do: For each answer the person agrees to, answer(id, choice) to preview, then with confirm=true.
+        done: The answered count is in the result; the rest are listed as waiting for the person.
+      - code: Q4
+        text: Rebuild and look again
+        tool: universe_build
+        do: Call universe_build and open_questions again. Answers can unblock new questions.
+        done: No new questions, or the new ones are listed for the person.
+  O:
+    title: Cut-off review (open ends)
+    steps:
+      - code: O1
+        text: List the posts with a start and no end
+        tool: open_ends
+        do: Call open_ends (narrow with entity or collection). Read each post's candidates and the sources they come from.
+        done: The count of open ends and each one's candidates are in the result.
+      - code: O2
+        text: Propose an end for each
+        tool: explain_entity
+        do: >-
+          For each open end: explain_entity and read_source on the candidate's source. Propose the end a kept source
+          states, with the sentence, or offer the person the choices (a candidate, holds, unknown). Never choose
+          an end for the person.
+        done: Every open end has a proposal with its source, or is listed as "no source states it".
+      - code: O3
+        text: Record the person's answers
+        tool: answer
+        do: For each answer the person agrees to, answer(id, choice) to preview, then with confirm=true.
+        done: The answered count is in the result; the rest are listed as waiting for the person.
+  S:
+    title: Suggestions triage
+    steps:
+      - code: S1
+        text: List what the wiki suggests
+        tool: suggestions
+        do: Call suggestions(entity) for each entry the person names. Read each Locate, Appoint, Merge, Lead, Match and Portrait.
+        done: Each suggestion is listed with the entry it is for.
+      - code: S2
+        text: Apply or dismiss each
+        tool: apply_suggestion
+        do: >-
+          apply_suggestion(entity, id) only when a kept source you read states it; dismiss_suggestion(entity, id) for
+          one that is wrong. Preview first; confirm after the person agrees.
+        done: Each suggestion is applied, dismissed, or left with a reason in the result.
+        stop: A suggestion rests on a name alone, or one fits two entries. Leave it; a name is never proof.

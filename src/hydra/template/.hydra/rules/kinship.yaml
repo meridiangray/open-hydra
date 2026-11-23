@@ -14,6 +14,9 @@ words:
   father:          {is: parent, gender: male}
   mother:          {is: parent, gender: female}
   parent:          {is: parent}
+  adoptive-father: {is: parent, gender: male}
+  adoptive-mother: {is: parent, gender: female}
+  adoptive-parent: {is: parent}
   son:             {is: child, gender: male}
   daughter:        {is: child, gender: female}
   child:           {is: child}

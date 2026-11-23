@@ -1,7 +1,7 @@
 # .hydra/rules/positions.yaml — relational hierarchy for this subject archive.
 # Format: Position: {below: [Superior], titles: [other words for it]}
 # Icons and thumbnails do not go here: write them in .hydra/rules/hints.yaml
-# (match: {position: Leader}, set: {badge: crown}).
+# (match: {position: Leader}, set: {badges: [crown]}).
 # Example:
 #   Leader: {}
 #   Deputy: {below: [Leader]}

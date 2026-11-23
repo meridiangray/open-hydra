@@ -64,6 +64,9 @@ def _role(path: str) -> str | None:
         if rel.startswith("norms/"):
             return None  # normative miniguides, not type schemas
 
+        if rel.startswith("archive/"):
+            return None  # the archive format's spec (archivespec.py): JSON Schemas, not FtM types
+
         if rel.startswith("params/"):
             return None  # <Type>.param.yaml — match/distinct/fold policy,
                         # read by compile/classify.py, not a type schema
@@ -81,12 +84,37 @@ def _role(path: str) -> str | None:
     return None
 
 
+def _renamed(body: dict) -> dict:
+    """An older archive's copy of a renamed type, read as the type is now: its labels as the new ones say them."""
+    from hydra.ingest import LEGACY_LABELS, schema_name
+    fix = lambda v: LEGACY_LABELS.get(v, v) if isinstance(v, str) else v
+    body = dict(body, extends=[schema_name(x) for x in body.get("extends") or []])
+    if "label" in body:
+        body["label"] = fix(body["label"])
+    if isinstance(body.get("edge"), dict) and "label" in body["edge"]:
+        body["edge"] = dict(body["edge"], label=fix(body["edge"]["label"]))
+    props = {}
+    for p, d in (body.get("properties") or {}).items():
+        d = dict(d) if isinstance(d, dict) else d
+        if isinstance(d, dict):
+            if d.get("range"):
+                d["range"] = schema_name(d["range"])
+            if isinstance(d.get("reverse"), dict) and "label" in d["reverse"]:
+                d["reverse"] = dict(d["reverse"], label=fix(d["reverse"]["label"]))
+        props[p] = d
+    return dict(body, properties=props)
+
+
 def _ingest(target: dict, doc: dict) -> None:
     """Merge one yaml doc ({Type: body}) into `target`; an existing name is a
-    patch — its properties (and display lists) merge onto the type."""
+    patch — its properties (and display lists) merge onto the type. A type an older archive
+    still names by its old name (ingest.SCHEMA_RENAMES) is read under the new one."""
+    from hydra.ingest import schema_name
     for name, body in (doc or {}).items():
         if not isinstance(body, dict):
             continue
+        if schema_name(name) != name:
+            name, body = schema_name(name), _renamed(body)
         props = {}
         for pname, pdef in (body.get("properties") or {}).items():
             pdef = pdef if isinstance(pdef, dict) else {}
@@ -194,6 +222,13 @@ def _is_seed(root, seed) -> bool:
     return bool(seed) and Path(root).resolve() == Path(seed).resolve()
 
 
+def ensure_for(root) -> None:
+    """load(root) unless this archive's types are already loaded: for code that runs inside a page render,
+    where the live wiki has loaded them once before serving and must not load them again."""
+    if LOADED.get("source") != str(root) or not SCHEMA:
+        load(root=root)
+
+
 def load(root=None) -> None:
     """Populate SCHEMA/CONFIG from `root` (an archive dir), else from Hydra's
     shared resources (`template/`). An archive that carries no upstream FTM types
@@ -216,7 +251,9 @@ def load(root=None) -> None:
     if key not in _CACHE:
         make = lambda: list(compose({rel: fp.read_bytes() for rel, fp in layers.items()}))
         own_archive = root is not None and not _is_seed(root, seed)
-        _CACHE[key] = tuple(yamlcache.derived(root, "schema", stamp, make) if own_archive else make())
+        from hydra.ingest import SCHEMA_RENAMES      # a type read under a new name changes what is composed: not a cache from before
+        _CACHE[key] = tuple(yamlcache.derived(root, "schema", [stamp, sorted(SCHEMA_RENAMES.items())], make)
+                            if own_archive else make())
     sch, cfg = copy.deepcopy(_CACHE[key])
     from hydra.ingest import FTM_RENAMES          # FtM's names for fields are hydra's inside: `proof` is `sources`
     for sc in sch.values():
@@ -366,6 +403,18 @@ def archive_config_hash(root) -> str:
     files = config_files(root)
     return yamlcache.derived(root, "config_hash", _stamp(files),
                              lambda: config_hash({rel: fp.read_bytes() for rel, fp in files.items()}))
+
+
+def ftm_hash(root) -> str | None:
+    """The `ftm:` stamp of hydra.yaml: sha256 over every file of `.hydra/schema/ftm/`, sorted, each as its path
+    under ftm/, a NUL, and its bytes (CRLF made LF). None when the archive carries no vendored FtM types."""
+    d = Path(root) / layout.FTM_DIR
+    if not d.is_dir():
+        return None
+    h = hashlib.sha256()
+    for p in sorted(x for x in d.rglob("*") if x.is_file()):
+        h.update(p.relative_to(d).as_posix().encode() + b"\0" + p.read_bytes().replace(b"\r\n", b"\n"))
+    return h.hexdigest()
 
 
 def config_hash(files: dict) -> str:

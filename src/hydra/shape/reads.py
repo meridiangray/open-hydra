@@ -189,7 +189,7 @@ def _sort_ties(r: Resolved, renderable, direction: dict):
     """Resolved links -> (lateral, rels, linked): a link between two drawn
     nodes is a relation (and maybe a sideways tie); one with only one drawn
     end is evidence linked to that end."""
-    lat_schemas = set(direction.get("lateral") or ()) | {"Similar", "Placement"}
+    lat_schemas = set(direction.get("lateral") or ()) | {"Similar", "Placement", "GeoLink"}
     above = set(direction.get("above") or ())
     cap, is_pos, schema_of = r.cap, r.is_pos, r.schema_of
     lateral: dict[str, list[dict]] = {}
@@ -393,7 +393,7 @@ def _apply_overrides(nodes, overrides, positions, report) -> None:
         hit = []
         for _, n in sorted(nodes.items()):
             why: list = []
-            if hint_match(when, n["props"], n["schema"], n["linked"], n["position"], n["stated_titles"], why):
+            if hint_match(when, n["props"], n["schema"], n["linked"], n["position"], n["stated_titles"], why, n["id"]):
                 hit.append((n, [list(t) for t in dict.fromkeys(map(tuple, why))]))
         if not hit:
             report["override_misses"].append(f"hints[{i}]")
@@ -405,10 +405,9 @@ def _apply_overrides(nodes, overrides, positions, report) -> None:
                 canon = canonical(str(eff["position"]), positions) or str(eff["position"])
                 n["position"], n["title"] = canon, canon
                 n["outside"] = bool((positions.get(canon) or {}).get("outside"))
-            if eff.get("badge"):
-                n["badge"] = str(eff["badge"])
-            n["badges"] = ([n["badge"]] if n["badge"] else []) + \
-                          [b for b in n["badges"] if b != n["badge"]]
+            if eff.get("badges"):
+                n["badge"] = str(eff["badges"][0])
+                n["badges"] = list(eff["badges"]) + [b for b in n["badges"] if b not in eff["badges"]]
 
 
 def _rule_placements(nodes, parent, rules, verdicts, schema_of) -> None:

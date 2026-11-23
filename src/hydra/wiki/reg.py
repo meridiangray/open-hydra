@@ -53,57 +53,8 @@ class IconMap:
             next((_icons.SCHEMA_ICON[n] for n in chain if n in _icons.SCHEMA_ICON), "")
 
 
-class BadgeRules:
-    """The derived-badge rule table for one conf: `badge_rules:` over `badges.DEFAULTS`."""
-
-    def __init__(self, given: dict | None = None, enabled=True):
-        if given is not None and not isinstance(given, dict):
-            raise ValueError("wiki.yaml badge_rules: must be a mapping of badge key to rule")
-        rules = {k: dict(v) for k, v in _badges.DEFAULTS.items()}
-        for key, spec in (given or {}).items():
-            key = str(key)
-            if spec is None:
-                rules.pop(key, None)
-                continue
-            if not isinstance(spec, dict):
-                raise ValueError(f"wiki.yaml badge_rules: {key}: a mapping with label, group, icon, title ...")
-            if bad := set(spec) - _badges.KEYS:
-                raise ValueError(f"wiki.yaml badge_rules: {key}: unknown key(s) {sorted(bad)}; known: {sorted(_badges.KEYS)}")
-            if spec.get("group", rules.get(key, {}).get("group", "role")) not in _badges.GROUPS:
-                raise ValueError(f"wiki.yaml badge_rules: {key}: group is one of {_badges.GROUPS}")
-            merged = {**rules.get(key, {"group": "role", "label": key.replace("_", " ").capitalize()}), **spec}
-            if "title" not in merged and not merged.get("ongoing"):
-                raise ValueError(f"wiki.yaml badge_rules: {key}: give `title` (a regular expression) or `ongoing: true`")
-            rules[key] = merged
-        self.rules = rules
-        self.compiled = {}
-        for key, r in rules.items():
-            if r.get("title"):
-                try:
-                    self.compiled[key] = re.compile(r["title"], re.I)
-                except re.error as e:
-                    raise ValueError(f"wiki.yaml badge_rules: {key}: title is not a valid regular expression: {e}")
-        self.enabled = enabled is not False
-
-    def tone(self, key: str) -> str:
-        return _badges.ROLE_TONE.get(key) or _badges.GROUP_TONE.get(self.rules[key]["group"], "")
-
-    def derive(self, wiki, p, c) -> list[str]:
-        """The badge keys a page earns, in rule order. Empty for anything but a person."""
-        if not self.enabled or p["schema"] != c.reg.roles.PERSON:
-            return []
-        posts, other, ongoing = _badges._texts(wiki, p, c)
-        got = {"now"} if ongoing and "now" in self.rules else set()
-        role_keys = [k for k, r in self.rules.items() if r["group"] == "role" and r.get("title")]
-        for t in posts:                                  # each post is one role: the first rule that fits it
-            t = _badges._scrub(t)
-            first = next((k for k in role_keys if self.compiled[k].search(t)), None)
-            if first:
-                got.add(first)
-        for k, r in self.rules.items():                  # service and industry: any title or occupation
-            if r["group"] != "role" and r.get("title") and any(self.compiled[k].search(_badges._scrub(t)) for t in posts + other):
-                got.add(k)
-        return [k for k in self.rules if k in got]
+class BadgeRules(_badges.RuleSet):
+    """The derived-badge rule table for one conf: the archive's badges.yaml and `badge_rules:` over `badges.DEFAULTS`."""
 
 
 class IdentifierMap:
@@ -140,5 +91,5 @@ class Reg:
         self.conf = conf or {}
         self.roles = Roles(self.conf.get("roles"))
         self.icons = IconMap(self.conf.get("icons"))
-        self.badges = BadgeRules(self.conf.get("badge_rules"), self.conf.get("derived_badges", True))
+        self.badges = BadgeRules(self.conf.get("badge_rules"), self.conf.get("derived_badges", True), self.conf.get("_archive_badge_rules"))
         self.identifiers = IdentifierMap(self.conf.get("identifiers"))

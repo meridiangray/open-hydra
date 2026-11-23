@@ -1,0 +1,103 @@
+# The recipes the Tasks page launches, as hydra ships them. An archive's own .hydra/rules/launchers.yaml and this
+# machine's (config folder)/launchers.yaml can add recipes or replace one of these by its id (the nearest file wins).
+# An entry that does not validate is reported and skipped; the others stand. (hydra/launchers.py)
+#
+#   launchers:
+#     - id: pageflow                   lowercase letters, digits, - _ .
+#       label: Page flow               what the card says
+#       runner: pageflow               pageflow (the page-flow driver) | claude-p (Claude Code, headless)
+#       workflow: pageflow             a workflow of hydra/workflows (or the archive's); empty for a read-only recipe
+#       context: incident              a context
+#       model: claude-haiku-5-5        a chat model id (chat/models.yaml)
+#       escalate: claude-sonnet-5-5    the model a page goes to when the first one fails its checks
+#       budgets: {calls: 900, escalations: 40, calls_per_page: 14, seconds_per_page: 1200}   null: no limit
+#       parallel: 4                    how many agents work at once (pageflow: pages in parallel; claude-p: subagents)
+#       triage: {min_words: 40, max_redacted_share: 0.6}
+#       collections: {actors: [graph, timeline, links]}   collection: the views it gets
+#       authorized: [save, cite]       tools the run may confirm without asking the person
+#       tools: [Read, Glob]            claude-p: the tools Claude Code may use besides hydra's
+#       toolsets: core                 claude-p: the hydra toolsets switched on first
+#       brief: brief.md                a file beside this one, or the text itself
+#       rate: supervisor               the id of a recipe run on the finished run
+#       base: /path/config.yaml        pageflow: a run config laid under the generated one (card, route, group)
+#       driver: /path/pageflow.py      pageflow: the driver, when it is not where hydra expects it
+#       runs: /path/runs               where a launched run's folder goes (default: <config folder>/runs)
+#       ask: [source, pages, archive, model, budget, agents]    the fields the Launch card shows each time
+#                                      (budget: a number of calls, or No limit; agents: how many at once)
+#
+# Phase 1 shows the command and the run config a recipe would use; nothing is started from the app yet.
+
+launchers:
+  - id: pageflow
+    label: Page flow
+    runner: pageflow
+    workflow: pageflow
+    context: incident
+    model: claude-haiku-5-5
+    escalate: claude-sonnet-5-5
+    budgets: {calls: 900, escalations: 40, calls_per_page: 14, seconds_per_page: 1200}
+    parallel: 4
+    triage: {min_words: 40, max_redacted_share: 0.6}
+    collections:
+      actors: [graph, timeline, links]
+      bodies: [org, graph]
+      events: [timeline]
+      material: [timeline]
+      places: [map]
+    authorized: [create_archive, collection_create, set_collection_views, set_collection_group, task_new, save, cite, label, amend_records]
+    brief: >-
+      Record what the source states about the people, bodies, events, material passed and places in it. Keep hard facts
+      tied to actions: who did what, when, where, with whom; exact dates, sums and counts when given. Leave out
+      background and general history unless the sequence cannot be understood without it.
+    rate: supervisor
+    ask: [source, pages, archive, model, budget, agents]
+
+  - id: pageflow-smoke
+    label: Smoke
+    runner: pageflow
+    workflow: pageflow
+    context: incident
+    model: claude-haiku-5-5
+    escalate: claude-sonnet-5-5
+    budgets: {calls: 80, escalations: 8, calls_per_page: 14, seconds_per_page: 1200}
+    parallel: 4
+    triage: {min_words: 40, max_redacted_share: 0.6}
+    collections:
+      actors: [graph, timeline, links]
+      bodies: [org, graph]
+      events: [timeline]
+      material: [timeline]
+      places: [map]
+    authorized: [create_archive, collection_create, set_collection_views, set_collection_group, task_new, save, cite, label, amend_records]
+    brief: >-
+      Record what the source states about the people, bodies, events, material passed and places in it. Keep hard facts
+      tied to actions: who did what, when, where, with whom.
+    rate: supervisor
+    ask: [source, pages, archive, model, budget, agents]
+
+  - id: agentic
+    label: Agentic
+    runner: claude-p
+    workflow: enrich
+    context: incident
+    model: claude-sonnet-5-5
+    tools: [ToolSearch, Read, Glob, Grep, Write]
+    toolsets: core
+    authorized: [save, cite, label, amend_records, collection_create, set_collection_views, context_checkout]
+    brief: >-
+      One task per collection, workflow enrich. Hold one task at a time. Record only what a kept source states.
+    rate: supervisor
+    ask: [source, pages, archive, model, agents]
+
+  - id: supervisor
+    label: Rate
+    runner: claude-p
+    workflow: ""
+    context: incident
+    model: claude-sonnet-5-5
+    tools: [ToolSearch, Read, Glob, Grep, Write]
+    toolsets: core
+    readonly: true
+    brief: >-
+      Read only. Give one score from 0 to 4 per area per checkpoint, with the evidence for each.
+    ask: [archive, model]

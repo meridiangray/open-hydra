@@ -5,7 +5,7 @@
 
 With no action: each collection, its prefix (the `<prefix>:` its ids are
 namespaced with), whether that prefix is the archive's, chosen in
-`collections/manifest.json` or made from the collection's name, its records,
+`hydra.yaml collections.<name>.prefix` or made from the collection's name, its records,
 and how many of them carry their own `prefix:` (those keep it whatever the prefix).
 
 `prefix` stores a new prefix in the manifest. Every id the old prefix made
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import yaml
 
-from hydra import build, layout, resources
+from hydra import build, layout, manifest, resources
 from hydra.cli import style
 from hydra.cli.answer import set_verdict
 from hydra.ingest import RESERVED_SOURCES, parse_records, resolve_prefixes, source_of
@@ -37,8 +37,7 @@ def collections(root) -> dict[str, Path]:
 
 
 def _manifest(root) -> dict:
-    p = Path(root) / layout.COLLECTIONS_MANIFEST
-    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+    return manifest.prefix_conf(root)
 
 
 def _records(path: Path) -> list[dict]:
@@ -164,10 +163,7 @@ def set_prefix(root, coll: str, prefix: str, rekey: bool, no_build: bool, say) -
         say("Run again with --rekey to rewrite them. Nothing changed.")
         return 1
 
-    cfg = man.setdefault("collections", {})
-    entry = cfg.get(coll) if isinstance(cfg.get(coll), dict) else {}
-    cfg[coll] = {**entry, "prefix": prefix}
-    (Path(root) / layout.COLLECTIONS_MANIFEST).write_text(build._dump_json(man), encoding="utf-8")
+    manifest.set_collection(root, coll, prefix=prefix)
     for f, k, new, val in moves:
         set_verdict(f, k, None)
         set_verdict(f, new, val)

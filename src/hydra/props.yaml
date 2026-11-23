@@ -1,0 +1,35 @@
+# props.yaml: the theme of each property (the one-word groups of the Labels page's "+ Property" menu).
+#
+# A property takes the first match: its name in `by_name`, then its FtM type in `by_type`, else `other`.
+# `exclude` keeps housekeeping out of every theme (a trailing * is a prefix).
+# This is the Labels draft's own map (hydra/propgroups.py), read here as data.
+
+themes: [Geography, Names, Dates, Person, Organization, Money, Online, Identifiers, Links, Other]
+other: Other
+
+by_name:
+  Geography: [birthPlace, latitude, longitude, portOfRegistration, city, street, street2, region, postalCode, state,
+              postOfficeBox, subnationalArea, startLocation, endLocation, location, bankAddress, area, radius,
+              adminLevel, navigationArea, placeType, flag, registrationPort]
+  Names: [firstName, secondName, middleName, fatherName, motherName, lastName, nameSuffix, title]
+  Person: [gender, ethnicity, religion, education, position, political, politicalAssociation, height, weight,
+           eyeColor, hairColor, appearance, spokenLanguage, language, military]
+  Organization: [legalForm, status, sector, classification, taxStatus, department, numberOfSeats, program, category]
+  Money: [amount, amountEur, amountUsd, currency, currencySymbol, capital, balance, maxBalance, collateral, paymentOptions]
+
+by_type:
+  country: Geography
+  address: Geography
+  name: Names
+  date: Dates
+  url: Online
+  email: Online
+  phone: Online
+  ip: Online
+  identifier: Identifiers
+  iban: Identifiers
+  entity: Links
+  gender: Person
+  language: Person
+
+exclude: [indexText, "processing*", crawler]

@@ -59,7 +59,7 @@ def baseline_pairs(root: Path) -> set[frozenset]:
     for f in sorted((root / "collections").glob("*.json")):
         if f.name == "manifest.json":
             continue
-        prefix = json.loads((root / "collections" / "manifest.json").read_text())["collections"][f.stem]["prefix"]
+        prefix = json.loads((root / ".hydra" / "parsed" / "collections.json").read_text())[f.stem]["prefix"]
         for r in json.loads(f.read_text(encoding="utf-8")):
             names = {n.casefold().strip() for n in r.get("properties", {}).get("name", [])}
             recs.append((f"{prefix}:{r['id']}", r["schema"], names))

@@ -48,7 +48,7 @@ def parse_records(text: str) -> list[dict]:
         if not isinstance(r, dict):
             continue
         if r.get("id"):
-            rec = {"id": r["id"], "schema": r.get("schema") or "Thing",
+            rec = {"id": r["id"], "schema": schema_name(r.get("schema") or "Thing"),
                    "properties": _props(r.get("properties"))}
             if "_meta" in r:
                 rec["_meta"] = r["_meta"]
@@ -78,7 +78,7 @@ def parse_records(text: str) -> list[dict]:
                         props[s["prop"]].append(str(s.get("value")))
             if not e.get("id"):
                 continue
-            rec = {"id": e["id"], "schema": e.get("schema") or "Thing",
+            rec = {"id": e["id"], "schema": schema_name(e.get("schema") or "Thing"),
                    "properties": props}
             if "_meta" in r:
                 rec["_meta"] = r["_meta"]
@@ -89,6 +89,14 @@ def parse_records(text: str) -> list[dict]:
 
 
 FTM_RENAMES = {"proof": "sources"}               # standard FtM name -> hydra's (export writes them back)
+SCHEMA_RENAMES = {"Siting": "GeoLink"}           # a schema's old name -> its name now: records, types and params of an older archive read as the new
+LEGACY_LABELS = {"Siting": "Geo link", "Sitings": "Geo links", "is sited at": "is at", "Sited here": "Linked here"}
+                                                 # what an older archive's own copy of a renamed type says, as the new type says it
+
+
+def schema_name(name):
+    """A schema's name as hydra spells it now."""
+    return SCHEMA_RENAMES.get(name, name)
 
 
 def _props(d) -> dict:

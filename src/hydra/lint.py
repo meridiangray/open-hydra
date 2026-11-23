@@ -19,7 +19,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from hydra import dates, layout, resources, schema, yamlcache
+from hydra import archivespec, dates, layout, resources, schema, yamlcache
 from hydra.identity import classify
 from hydra.identity.types import norm_text
 from hydra.ingest import resolve_prefixes
@@ -53,7 +53,7 @@ class PositionModel(_Strict):
 
 class SetModel(_Strict):
     position: str | None = None
-    badge: str | None = None
+    badges: Names = None
     thumb: str | None = None
     portrait: str | None = None
     logo: str | None = None
@@ -86,7 +86,7 @@ class ParamFile(_Strict):
     same_name: str | None = None
 
 
-DISPLAY_FIELDS = ("thumb", "portrait", "logo", "badge", "icon")   # render fields, filled by hints.yaml only
+DISPLAY_FIELDS = ("thumb", "portrait", "logo", "badge", "badges", "icon")   # render fields, filled by hints.yaml only
 
 _NOT_POSITIONS = ("positions", "carry", "hints", "model", "subject")
 
@@ -130,7 +130,7 @@ def check(root, direction: dict | None = None) -> list[dict]:
     out += _verdict_values(root)
     out += _collections(root)
     out += _old_layout(root)
-    out += _archive_manifest(_yaml(root, layout.MANIFEST, out))
+    out += _archive_manifest(_yaml(root, layout.MANIFEST, out), root)
     out += _rules_files(root)
     return out
 
@@ -138,66 +138,112 @@ def check(root, direction: dict | None = None) -> list[dict]:
 RULE_FILES = (layout.KEYS, layout.KINSHIP, layout.SCOPE, layout.STANDARDS, layout.VOCABULARIES,
               layout.WIKIDATA, layout.CAPACITY, layout.GROUPS, "wiki.yaml",
               layout.UNIVERSE_WIKI, layout.UNIVERSE_VERDICTS)
+WIKI_FILES = ("wiki.yaml", layout.UNIVERSE_WIKI)       # checked against archive/wiki.schema.yaml
 
 
 def _rules_files(root: Path) -> list[dict]:
     """The rules and config YAMLs beyond the ones `check` reads closely: each must parse
-    and be a mapping (a string or a list in one silently does nothing)."""
+    and be a mapping (a string or a list in one silently does nothing); a wiki.yaml is also
+    held to the spec (`archive/wiki.schema.yaml`): a key it does not name is ignored."""
     out = []
     for rel in RULE_FILES:
         doc = _yaml(root, rel, out)
         if doc is not None and not isinstance(doc, dict):
             out.append(issue("error", "rules.shape", rel, "", "must be a mapping; ignored"))
+        elif doc and rel in WIKI_FILES:
+            out += _wiki_conf(doc, rel)
     return out
 
 
-MANIFEST_KEYS = ("name", "format", "ftm", "prefix", "subject", "search", "same_name", "history",
-                 "author", "collections", resources.OFF_KEY)
+def _says(p: archivespec.Problem) -> str:
+    """One problem as a sentence: the value, when it is short, then what is wrong with it."""
+    v = p.value
+    shown = f"'{v}' " if isinstance(v, (str, int, float)) and not isinstance(v, bool) and len(str(v)) < 60 \
+        and p.keyword in ("enum", "pattern", "minimum", "maximum", "const", "minLength") else ""
+    return shown + p.message
 
 
-def _archive_manifest(doc) -> list[dict]:
-    """hydra.yaml: its keys and the values a command reads. A value that is not
-    understood would be ignored without a word, so it is reported."""
-    from hydra.ingest import valid_prefix
-    from hydra.query import SEARCH
+def _wiki_conf(doc: dict, rel: str) -> list[dict]:
+    """wiki.yaml against the spec: `wiki.unknown-key` for a key the format does not name, `wiki.bad-value` for a
+    value of the wrong shape. Neither stops the wiki; hydra ignores what it does not read."""
+    out = []
+    settings = ", ".join(archivespec.properties("wiki"))
+    for p in archivespec.validate(doc, "wiki"):
+        where = archivespec.where(p.path)
+        if p.keyword == "additionalProperties" and len(p.path) == 1:
+            out.append(issue("warning", "wiki.unknown-key", rel, where, f"'{p.value}' is not a wiki setting; ignored (settings: {settings})"))
+        else:
+            out.append(issue("warning", "wiki.bad-value", rel, where, f"{_says(p)}; ignored"))
+    return out
+
+
+# What a failed `hydra.yaml` value says, by the key it sits under: the code, and what hydra does instead.
+_MANIFEST_CODES = {"format": ("archive.bad-format", f"this hydra writes {layout.FORMAT_VERSION}"),
+                   "search": ("archive.bad-search", "searches use all"),
+                   "same_name": ("archive.bad-same-name", "review is used"),
+                   "prefix": ("archive.bad-prefix", "collections use their own names"),
+                   resources.OFF_KEY: ("archive.bad-default", "ignored"),
+                   "subject": ("archive.bad-subject", "ignored"),
+                   "collections": ("archive.bad-collections", "ignored"),
+                   "collection_groups": ("archive.bad-groups", "ignored")}
+
+
+def _archive_manifest(doc, root=None) -> list[dict]:
+    """hydra.yaml against the spec (`archive/hydra.schema.yaml`): its keys and the values a command reads. A value
+    that is not understood would be ignored without a word, so it is reported."""
     rel = layout.MANIFEST
     if doc is None:
         return []
     if not isinstance(doc, dict):
         return [issue("error", "archive.shape", rel, "", "must be a mapping of settings")]
-    out = [issue("warning", "archive.unknown-key", rel, str(k), f"'{k}' is not a setting; ignored "
-                 f"(settings: {', '.join(MANIFEST_KEYS)})") for k in doc if k not in MANIFEST_KEYS]
-    fmt = doc.get("format")
-    if "format" in doc and (not isinstance(fmt, int) or isinstance(fmt, bool) or fmt < 1):
-        out.append(issue("warning", "archive.bad-format", rel, "format",
-                         f"'{fmt}' is not an archive format number; this hydra writes {layout.FORMAT_VERSION}"))
-    if "search" in doc and doc["search"] not in SEARCH:
-        out.append(issue("warning", "archive.bad-search", rel, "search",
-                         f"'{doc['search']}' is not a search mode ({', '.join(SEARCH)}); searches use all"))
-    if "same_name" in doc and doc["same_name"] not in classify.SAME_NAME:
-        out.append(issue("warning", "archive.bad-same-name", rel, "same_name",
-                         f"'{doc['same_name']}' is not one of {', '.join(classify.SAME_NAME)}; review is used"))
-    if "prefix" in doc and not valid_prefix(doc["prefix"]):
-        out.append(issue("warning", "archive.bad-prefix", rel, "prefix",
-                         f"'{doc['prefix']}' is not a valid id prefix; collections use their own names"))
-    for n in doc.get(resources.OFF_KEY) or []:
-        if n not in resources.SWITCHABLE:
-            out.append(issue("warning", "archive.bad-default", rel, resources.OFF_KEY,
-                             f"'{n}' cannot be switched off (only {', '.join(resources.SWITCHABLE)}); ignored"))
-    if "subject" in doc and not isinstance(doc["subject"], dict):
-        out.append(issue("warning", "archive.bad-subject", rel, "subject",
-                         "must be a mapping such as {label: \"Hawthorne Organization\", type: Organization}; ignored"))
+    out = []
+    problems = archivespec.validate(doc, "hydra")
+    for p in problems:
+        top = p.path[0] if p.path else ""
+        if p.keyword == "additionalProperties" and len(p.path) == 1:
+            out.append(issue("warning", "archive.unknown-key", rel, str(p.value), f"'{p.value}' is not a setting; ignored "
+                             f"(settings: {', '.join(archivespec.properties('hydra'))})"))
+            continue
+        code, tail = _MANIFEST_CODES.get(top, ("archive.bad-value", "ignored"))
+        where = resources.OFF_KEY if top == resources.OFF_KEY else archivespec.where(p.path)
+        out.append(issue("warning", code, rel, where, f"{_says(p)}; {tail}"))
+    if isinstance(doc.get("format"), int) and not isinstance(doc["format"], bool) and doc["format"] < layout.FORMAT_VERSION:
+        out.append(issue("warning", "archive.old-format", rel, "format",
+                         f"format {doc['format']}: this hydra opens it read-only; `hydra-ctl upgrade` moves it to "
+                         f"format {layout.FORMAT_VERSION}"))
+    stamped = doc.get("ftm")
+    if root and isinstance(stamped, str) and (real := schema.ftm_hash(root)) and real != stamped:
+        out.append(issue("warning", "archive.ftm-changed", rel, "ftm",
+                         f"the FtM types in {layout.FTM_DIR} are not the ones this archive was stamped with "
+                         f"({stamped[:12]}, now {real[:12]}); restore them, or stamp the new hash"))
     colls = doc.get("collections")
-    if colls is not None:
-        if not isinstance(colls, dict):
-            out.append(issue("warning", "archive.bad-collections", rel, "collections",
-                             "must be a mapping of collection name to {wiki: {...}}; ignored"))
-        else:
-            for n, spec in colls.items():
-                if not isinstance(spec, dict) or ("wiki" in spec and not isinstance(spec["wiki"], dict)):
-                    out.append(issue("warning", "archive.bad-collections", rel, "collections",
-                                     f"'{n}': a collection's entry is a mapping of overrides, "
-                                     "such as {wiki: {sections: {...}}}; ignored"))
+    if isinstance(colls, dict):
+        from hydra import collmeta
+        ok_focus = None
+        for n, entry in colls.items():
+            views = entry.get("views") if isinstance(entry, dict) else None
+            if not isinstance(views, dict):
+                continue
+            for v, raw in views.items():
+                if any(p.path[:4] == ("collections", n, "views", v) for p in problems):
+                    continue                                       # a malformed view is reported above
+                for s in collmeta.specs(raw):
+                    f = s.get("focus")
+                    if f is not None:
+                        ok_focus = ok_focus or (collmeta.focus_checker(root) if root else (lambda _f: True))
+                        if not ok_focus(f):
+                            out.append(issue("warning", "archive.bad-collections", rel, f"collections.{n}.views",
+                                             f"{v}: focus {f!r} names no entity"))
+    groups = doc.get("collection_groups")
+    if isinstance(groups, dict):
+        known = set(colls) if isinstance(colls, dict) else set()
+        files = resources.record_files(root)[0] if root else []
+        have = known | {f.stem for f in files}
+        for g, spec in groups.items():
+            if isinstance(spec, dict) and isinstance(spec.get("collections"), list):
+                for k in spec["collections"]:
+                    if isinstance(k, str) and k not in have:
+                        out.append(issue("warning", "archive.bad-groups", rel, f"collection_groups.{g}", f"no collection '{k}'"))
     return out
 
 
@@ -268,7 +314,7 @@ def _hints(root: Path, doc, generic, declared, direction) -> list[dict]:
         when = rules.rule_when(h)
         if not when or not rules.rule_set(h):
             out.append(issue("error", "hints.incomplete", rel, where,
-                             "needs `match:` and `set:` (position, badge, thumb, portrait or logo); skipped"))
+                             "needs `match:` and `set:` (position, badges, thumb, portrait or logo); skipped"))
             continue
         for p in rules.bad_patterns(when):
             out.append(issue("error", "hints.bad-regex", rel, where,
@@ -284,7 +330,7 @@ def _hints(root: Path, doc, generic, declared, direction) -> list[dict]:
                 if not (isinstance(v, (str, list)) or (isinstance(v, dict) and "contains" in v)):
                     out.append(issue("error", "hints.bad-titled", rel, where,
                                      "`titled:` takes a title, a list of titles or {contains: pattern}"))
-            elif k not in ("schema", "position", "linked_by", "any"):
+            elif k not in ("schema", "position", "linked_by", "any", "record"):
                 for name in str(k).split("|"):
                     if name.strip() not in props:
                         out.append(issue("warning", "hints.unknown-property", rel, where,
@@ -399,14 +445,9 @@ def _verdict_values(root: Path) -> list[dict]:
 
 def _collections(root: Path) -> list[dict]:
     out = []
-    manifest = {}
-    mp = root / layout.COLLECTIONS_MANIFEST
-    if mp.is_file():
-        try:
-            manifest = json.loads(mp.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as e:
-            out.append(issue("error", "file.json", layout.COLLECTIONS_MANIFEST, "", f"not valid JSON: {e}"))
-    from hydra.ingest import parse_records
+    from hydra import manifest as manifest_mod
+    manifest = manifest_mod.prefix_conf(root)
+    from hydra.ingest import SCHEMA_RENAMES, parse_records, raw_records
     names = []
     for f in resources.record_files(root)[0]:
         names.append(f.stem)
@@ -416,6 +457,11 @@ def _collections(root: Path) -> list[dict]:
         except json.JSONDecodeError as e:
             out.append(issue("error", "file.json", rel, "", f"not valid JSON: {e}"))
             continue
+        old = sorted({str(r.get("schema")) for r in raw_records(f.read_text(encoding="utf-8"))} & set(SCHEMA_RENAMES))
+        for o in old:
+            out.append(issue("info", "records.old-schema", rel, o,
+                             f"records still say schema '{o}', now '{SCHEMA_RENAMES[o]}' (read as the new name); "
+                             "run `hydra-ctl upgrade` to rewrite them"))
         for r in recs:
             s = r.get("schema")
             if s not in schema.SCHEMA:
@@ -443,7 +489,7 @@ def _collections(root: Path) -> list[dict]:
     for c in names:
         t = (declared.get(c) or {}).get("prefix") if isinstance(declared.get(c), dict) else None
         if t and chosen[c] != t:
-            out.append(issue("warning", "manifest.bad-prefix", layout.COLLECTIONS_MANIFEST, f"collections.{c}.prefix",
+            out.append(issue("warning", "manifest.bad-prefix", layout.MANIFEST, f"collections.{c}.prefix",
                              f"'{t}' is not a valid prefix; '{chosen[c]}' is used"))
     return out
 
@@ -467,7 +513,8 @@ def build_issues(*, compile_issues, verdict_disagreements, verdicts, ledger, nod
     rows = {e["id"] for e in ledger}
     by_id = {r["id"]: r for r in records}
     for k, v in sorted(verdicts.items()):
-        if k.startswith(("cap-H-", "place-H-")):     # decisions by H: universe/bridge.dead_keys checks them
+        if k.startswith(("cap-H-", "place-H-", "geo-H-")):   # decisions by H: universe/bridge.dead_keys and
+                                                             # the geo build (geo.dead-primary) check them
             continue
         if k.startswith("stub-"):                     # a graduated name: stubs.py
             if v not in schema.SCHEMA:
@@ -475,6 +522,14 @@ def build_issues(*, compile_issues, verdict_disagreements, verdicts, ledger, nod
             elif "stub:" + k[len("stub-"):] not in by_id:
                 out.append(issue("warning", "verdicts.dead-pin", layout.VERDICTS, k,
                                  "no link value names it any more; ignored"))
+            continue
+        if k.startswith("date-"):                     # a missing date nobody could give: review/missing.py
+            if k[5:].rpartition(".")[0] not in by_id:
+                out.append(issue("warning", "verdicts.dead-pin", layout.VERDICTS, k, "no such record; ignored"))
+            continue
+        if k.startswith(vd.END):                      # an open end's answer: the relationship record it is about
+            if k[len(vd.END):] not in by_id:
+                out.append(issue("warning", "verdicts.dead-pin", layout.VERDICTS, k, f"no record '{k[len(vd.END):]}'; ignored"))
             continue
         if k.startswith("cap-"):
             rid = k[4:]
@@ -514,10 +569,10 @@ def build_issues(*, compile_issues, verdict_disagreements, verdicts, ledger, nod
                          f"also in {d['kept']}; the first record is kept, this one dropped"))
     if prefix_report:
         for c in prefix_report["collisions"]:
-            out.append(issue("warning", "prefixes.collision", layout.COLLECTIONS_MANIFEST, c["id"],
+            out.append(issue("warning", "prefixes.collision", layout.MANIFEST, c["id"],
                              f"collections {c['collections']} share a prefix and this id"))
         for f in prefix_report.get("fallbacks") or []:
-            out.append(issue("warning", "prefixes.archive-collision", layout.COLLECTIONS_MANIFEST,
+            out.append(issue("warning", "prefixes.archive-collision", layout.MANIFEST,
                              f"collections.{f['collection']}",
                              f"{f['collection']} shares {f['shared']} id(s) with a collection already under the "
                              f"archive's prefix; it uses its own prefix, '{f['prefix']}'"))

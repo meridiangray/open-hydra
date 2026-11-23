@@ -1,19 +1,12 @@
 exit 0
-merges   14
+merges   7
     row                      record                          record                         conflict   group
-    merge-00783b8a5bab5fa8   operations:ev-cousins           operations:ev-wayfarer
     merge-066d9939fe71d116   fairbank-condensed:re-lantern   operations:re-casa-tranquila              grp-f02b35b32e4f
-    merge-2e8c9a6a7e563ef2   operations:ev-boxcutter         operations:ev-casa-tranquila              grp-c4a89b43db05
     merge-3598fff283eb78c8   dce:p-hawthorne-dce             hawthorne:p-wal                           grp-61d982602391
     merge-3748255fe8342c41   operations:re-casa-tranquila    sess-96cfcd44:re-lantern                  grp-f02b35b32e4f
-    merge-57584e86d07f1bb0   operations:ev-boxcutter         operations:ev-wayfarer         date       grp-c4a89b43db05
-    merge-5bc6a18cdabb97c9   operations:ev-boxcutter         operations:ev-cousins          date       grp-c4a89b43db05
     merge-5da8c9fc07d8e6d9   hawthorne:re-wright             sess-96cfcd44:re-lantern                  grp-e204750ecfd1
     merge-769e331edc25fd7b   fairbank-condensed:re-lantern   hawthorne:re-wright                       grp-e204750ecfd1
     merge-94f635c0a0c838c2   hawthorne:re-wright             operations:re-casa-tranquila              grp-e204750ecfd1
-    merge-9a6ff3acbbfa175a   operations:ev-max               operations:ev-pool             date       grp-bd35718f67c3
-    merge-a43c30854f076b22   operations:ev-felina            operations:ev-pool             country    grp-bd35718f67c3
-    merge-e5b2cfffd3322250   operations:ev-tohajiilee        operations:ev-tomas            date
     merge-edfc1285293ae43d   hawthorne:org-hawthorne         hawthorne:p-wal                           grp-61d982602391
 
 references   3

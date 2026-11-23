@@ -24,3 +24,11 @@ namespaces:
   lei:           {label: LEI, url: "https://search.gleif.org/#/record/{key}", property: leiCode, unique: true, case: upper}
   imo:           {label: IMO number, property: imoNumber, unique: true}
   opensanctions: {label: OpenSanctions, url: "https://www.opensanctions.org/entities/{key}/"}
+  # geography (.hydra/schema/extensions/geo.yaml). `osm` names an OSM element as `way/123`, `node/…` or
+  # `relation/…` and belongs on Features only: OSM ids change when a way is split or redrawn, so never
+  # make it primary. It deliberately names no `property`: an Address's `osmId` is linked to the Feature
+  # holding that key by the geo build, never merged with it.
+  osm:           {label: OpenStreetMap, url: "https://www.openstreetmap.org/{key}", case: lower}
+  iso3166:       {label: ISO 3166, unique: true, case: upper}
+  geonames:      {label: GeoNames, url: "https://www.geonames.org/{key}", unique: true}
+  geoboundaries: {label: geoBoundaries, unique: true}     # a unit's shapeID in geoBoundaries (the register's regions, districts)

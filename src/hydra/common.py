@@ -8,10 +8,10 @@ MEDIA_PROPS = ("fileName",)       # FtM's own file field on a document, page or 
 
 # schema-class badges every node gets regardless of rules
 DEFAULT_HINTS = [
-    {"match": {"schema": "Company"},      "set": {"badge": "building"}},
-    {"match": {"schema": "Organization"}, "set": {"badge": "users"}},
-    {"match": {"schema": "PublicBody"},   "set": {"badge": "landmark"}},
-    {"match": {"schema": "Person"},       "set": {"badge": "user"}},
+    {"match": {"schema": "Company"},      "set": {"badges": ["building"]}},
+    {"match": {"schema": "Organization"}, "set": {"badges": ["users"]}},
+    {"match": {"schema": "PublicBody"},   "set": {"badges": ["landmark"]}},
+    {"match": {"schema": "Person"},       "set": {"badges": ["user"]}},
 ]
 
 

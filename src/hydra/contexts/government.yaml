@@ -1,0 +1,28 @@
+name: government
+title: Government
+use_when: >-
+  A document about bodies, their units, the posts in them and who held each post, with terms.
+keep:
+  - Bodies, their parents and their units.
+  - Posts and who held them, with the start and end of each term.
+  - Appointments and removals.
+drop:
+  - Policy content, speeches and opinion.
+gap_fill: Keep a dropped fact only when it dates a term or names the body a post belongs to.
+schemas: [PublicBody, Post, Occupancy, Membership, Directorship, Person, Organization]
+basis:
+  reported: The source says "is understood to" or attributes the claim to someone else.
+  estimated: The source gives a term as about, circa, or a range.
+dates: A term with no stated end stays open; never invent an end date.
+charts: [org, timeline]
+route: [enrich, label, close-out]
+collections:
+  - {name: bodies, holds: "ministries, agencies, units, with their parents"}
+  - {name: posts, holds: the offices in each body}
+  - {name: officeholders, holds: the people, with their terms}
+gate:
+  - Which bodies are in scope, and from which period?
+  - Are former holders in scope, or only the current ones?
+signals:
+  schemas: [PublicBody, Post, Occupancy]
+  words: [ministry, minister, appointed, department, agency, cabinet, council, governor, director]

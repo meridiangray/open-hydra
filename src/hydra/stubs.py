@@ -90,7 +90,7 @@ def fits(groups) -> str | None:
 def found(root) -> list[dict]:
     """The stubs of the last build: [{slug, name, links, fields, fits}], each a
     name some link values hold that no record has; most links first."""
-    schema.load(root=root)                        # `fits` reads the fields' ranges
+    schema.ensure_for(root)                           # `fits` reads the fields' ranges
     p = Path(root) / layout.LEDGER_JSONL
     rows = [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()] \
         if p.is_file() else []

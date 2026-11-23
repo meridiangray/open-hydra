@@ -1,0 +1,51 @@
+name: close-out
+title: Check, save and share what this session changed
+use_when: The work is done and the person wants it checked, saved as one named change, and perhaps published or copied out.
+guides: [rules]
+blocks:
+  C:
+    title: Close out
+    steps:
+      - code: C1
+        text: Check the records
+        tool: check_records
+        do: Call check and universe_build, then check_records on anything you wrote and have not checked.
+        done: Zero errors; every warning is explained in the result.
+        stop: An error you cannot fix from a kept source. Hand it to the person.
+      - code: C2
+        text: Check the pages
+        tool: wiki_readiness
+        do: Call wiki_readiness and compare it with the count you took at the start, if you took one.
+        done: Every change in the findings is explained in the result.
+      - code: C3
+        text: Summarise what changed
+        tool: history_log
+        do: Call history_log, then history_diff for the snapshots made in this session.
+        done: The entities, collections and sources added, changed or removed are listed in the result.
+      - code: C4
+        text: Save as one change
+        tool: save_changes
+        do: >-
+          save_changes(message) with a message that names what changed (the entities, the sources), not "updates".
+          Preview; confirm after the person agrees.
+        done: The change is saved under that message, or skipped with reason "the person will save later".
+      - code: C5
+        text: Publish
+        tool: publish
+        do: publish(collections=[...]) for what is ready. Show the preview; confirm only after the person agrees.
+        done: The published count is in the result, or skipped with reason "the person will publish later".
+      - code: C6
+        text: Make a copy
+        tool: pack
+        do: >-
+          Only when the person asks for a copy and names the folder. pack(out, folder) gives one .hydra file;
+          export(format, out, folder) gives FtM, CSV or GraphML. Preview; confirm after the person agrees.
+        done: The file's path is in the result, or skipped with reason "no copy asked".
+        stop: The person has not named a folder. Ask; never choose one.
+      - code: C7
+        text: Take it back, only if asked
+        tool: history_restore
+        do: >-
+          Only when the person says they want a change undone. history_log finds the snapshot; history_restore(ref)
+          previews. The decision to undo is always the person's: you never restore on your own judgement.
+        done: Restored with the person's yes, or skipped with reason "nothing to undo".

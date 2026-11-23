@@ -24,6 +24,7 @@ from collections import Counter
 from datetime import date
 
 from hydra import history
+from hydra.wiki import sourcebrowser
 from hydra.wiki import icons, readiness, views
 from hydra.wiki.views import year
 
@@ -37,24 +38,44 @@ MAINTENANCE = ("attention", "recent")                              # /maintenanc
 ASSETS = ("RealEstate", "Vessel", "Airplane", "Vehicle", "Asset", "Security")
 
 
+def _card(w, L, title: str) -> str:
+    """D6: wiki.yaml `header_card: {file, focus, title_over}`, the picture across the top of the welcome box, at 4:1."""
+    c = (w.conf or {}).get("header_card")
+    tick = w.brand_file(c.get("file") or "") if isinstance(c, dict) else ""
+    if not tick:
+        return ""
+    fx, fy = (list(c.get("focus") or [50, 50]) + [50, 50])[:2]
+    over = bool(c.get("title_over"))
+    return (f"<div class='hcard{' over' if over else ''}'><img src='{L.asset('brand/' + str(c['file']))}?v={tick}' alt='' "
+            f"style='object-position:{float(fx):g}% {float(fy):g}%'>" + (title if over else "") + "</div>" + ("" if over else title))
+
+
+def _description(w) -> str:
+    """hydra.yaml `description:` (the archive's long text), empty when there is none."""
+    from hydra.wiki import archiveconf
+    try:
+        return archiveconf.read(w.root)["description"].strip()
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
 def hero(w, L) -> str:
-    """The welcome: the archive's name, wiki.yaml `about:` when given, the figures, a search box."""
+    """The welcome: the archive's name, wiki.yaml `about:` when given, a search box."""
     shown = [w.pages[b] for b in w.listed]
     about = str((w.conf or {}).get("about") or "").strip()
-    sourced = sum(1 for p in shown if any(c["docs"] or c["urls"] for c in p["citations"]))
-    last = (changes(w, 1) or [None])[0]
-    day = e(views.long_date(last["time"][:10])) if last else ""
-    when = (f"<span>Updated <a href='{L.change(last['sid'])}'>{day}</a></span>"
-            if last and L.change(last["sid"]) else (f"<span>Updated {day}</span>" if last else ""))
-    return (f"<section class='hero front'><h1>Welcome to {e(w.report['title'])}</h1>"
+    desc = _description(w)
+    title = f"<h1>Welcome to {e(w.brand()[0])}</h1>"
+    card = _card(w, L, title)
+    return (f"<section class='hero front{' withcard' if card else ''}'>" + (card or title)
             + (f"<p class=about>{e(about)}</p>" if about else "")
-            + f"<p class=figures><span><b>{len(shown):,}</b> entries</span><span><b>{sourced:,}</b> with sources</span>{when}</p>"
-            f"<form action='{L.search()}' role=search><input name=q type=search placeholder='Search {len(shown):,} entries' "
+            + (f"<p class=desc>{e(desc)}</p>" if desc else "")
+            # V1 fix (owner rule: no count or status lines): no figures line; the search box still says how many
+            + f"<form action='{L.search()}' role=search><input name=q type=search placeholder='Search {len(shown):,} entries' "
             f"aria-label=Search></form></section>")
 
 
 def explore(w, L) -> str:
-    """Ways in, as a row of portals: each kind of thing the archive holds, and how many."""
+    """Ways in, as a row of portals: each kind of thing the archive holds (no counts; the Timeline shows its years)."""
     types = Counter(w.pages[b]["schema"] for b in w.listed)
     years = sorted(w.years) if w.years else []
     orgs = types.get("Company", 0) + types.get("PublicBody", 0) + types.get("Organization", 0)
@@ -70,9 +91,9 @@ def explore(w, L) -> str:
         ("users", f"{group_label}s", groups_n, "/groups" if not L.static else L.home()),
         ("calendar", "Timeline", f"{years[0]}–{years[-1]}" if years else "", L.years()),
     ]
-    show = lambda n: f"{n:,}" if isinstance(n, int) else e(str(n))
+    show = lambda n: "" if isinstance(n, int) else e(str(n))      # V1 fix: a way in, not an inventory: no counts (the Timeline keeps its years)
     items = "".join(f"<a class=portal href='{e(href)}'><span class=ic>{icons.svg(w.root, ic, 16)}</span>"
-                    f"<span class=pt>{e(title)}</span><b>{show(n)}</b></a>" for ic, title, n, href in portals if n)
+                    f"<span class=pt>{e(title)}</span>{('<b>' + show(n) + '</b>') if show(n) else ''}</a>" for ic, title, n, href in portals if n)
     return f"<nav class='wide portals' aria-label='Browse by kind'>{items}</nav>"
 
 
@@ -148,7 +169,7 @@ def featured(w, L) -> str:
     c = views.Ctx(w, L, p)
     img = f"<img src='{L.asset(views.image(p))}' alt=''>" if views.image(p) else ""
     life = c.life(p["body"])
-    return (f"<section class=panel><h2>Featured entry</h2><div class='feat'>{img}<div>"
+    return (f"<section class=panel><h2>Featured entity</h2><div class='feat'>{img}<div>"
             f"<h3><a href='{L.page(p['body'])}'>{e(w.title(p['body']))}</a>"
             f"{' <span class=meta>(' + e(life) + ')</span>' if life else ''}</h3>"
             f"<p>{_excerpt(w, L, p)}</p><p><a href='{L.page(p['body'])}'>Read more →</a></p></div></div></section>")
@@ -171,12 +192,12 @@ def current(w, L, limit: int = 12, latest: bool = False) -> str:
     rows.sort(key=(lambda r: (-since(r[2]), r[0])) if latest else None)
     items = "".join(
         f"<tr><td>{w.a(L, b)}</td><td>{w.a(L, t)}</td>"
-        f"<td class=meta>{since(t) or ''}</td></tr>" for _, b, t in rows[:limit])
+        f"<td class='meta yr'>{since(t) or ''}</td></tr>" for _, b, t in rows[:limit])
     more = (f"<p class=meta><a href='/current'>All {len(rows)} →</a></p>" if latest and not L.static
-            else f"<p class=meta>and {len(rows) - limit} more.</p>") if len(rows) > limit else ""
+            else "") if len(rows) > limit else ""
     return (f"<section class=panel id=current><h2>Officeholders"
             f" <span class=meta>({len(rows)})</span></h2>"
-            f"<table class=list><tr><th>Office</th><th>Holder</th><th>Since</th></tr>{items}</table>{more}</section>")
+            f"<table class=list><tr><th>Office</th><th>Holder</th><th class=yr>Since</th></tr>{items}</table>{more}</section>")
 
 
 def in_office(w, L) -> str:
@@ -220,7 +241,7 @@ def decades(w, L) -> str:
               "<span class=key><i class=dc-o></i>offices taken and left</span>")
     return (f"<section class='panel wide decades'><h2>Timeline</h2>"
             f"<svg viewBox='0 0 {W} {H}' width='100%' role=img aria-label='events by decade' class=decadesvg>"
-            f"{''.join(parts)}</svg><p class=meta>{legend} · each bar opens its busiest year; "
+            f"{''.join(parts)}</svg><p class=meta>{legend} · "
             f"<a href='{L.years()}'>all years</a></p></section>")
 
 
@@ -252,12 +273,13 @@ def changes(w, limit: int = 8) -> list[dict]:
 
 
 def new_entries(w, d: dict, limit: int = 6) -> list[str]:
-    """The listed pages a change added records to, in the order the records were added."""
+    """The listed pages a change added records to, in the order the records were added; kept sources (a
+    Wikipedia article, a Wikidata item the import cites) are background, not entries."""
     seen = []
     for c in d["collections"]:
         for rid in c["added"]:
             b = w.body_of_record(rid)
-            if b and b in w.listed and b not in seen:
+            if b and b in w.listed and b not in seen and not sourcebrowser.is_source(w.pages[b]):
                 seen.append(b)
             if len(seen) >= limit:
                 return seen
@@ -350,8 +372,7 @@ def attention(w, L) -> str:
         return ""
     items = "".join(f"<li class='lv-{e(f['level'])}'><b>{f['count']:,}</b> {e(f['what'])}"
                     f"<div class=meta>e.g. {e('; '.join(_short(x) for x in f['examples'][:2]))}</div></li>" for f in found)
-    return (f"<section class='panel quiet'><h2>Data quality</h2><ul class=attn>{items}</ul>"
-            f"<p class=meta>Full list: <code>hydra-ctl wiki &lt;dir&gt; check</code></p></section>")
+    return (f"<section class='panel quiet'><h2>Data quality</h2><ul class=attn>{items}</ul></section>")
 
 
 SECTIONS = {f.__name__: f for f in (domains, featured, current, decades, recent, attention, added, deals, groups,

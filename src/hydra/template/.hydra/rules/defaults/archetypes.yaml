@@ -1,0 +1,268 @@
+# The archetypes hydra ships: kinds of entry an archive tends to hold, each a set of signs an entry is measured
+# against (hydra/archetypes.py). An entry of a listed schema scores the weight of the signs it shows over the
+# weight of them all, 0-100%; at `fit` or above it fits, and the views' filters and the Review page offer it.
+# An archive's own .hydra/rules/archetypes.yaml, its universe backdrop's archetypes.yaml and the machine's
+# (config folder)/archetypes.yaml can add archetypes or replace one of these by its id.
+#
+#   <id>:
+#     label:   what a person reads
+#     icon:    an icon name (resources/icons/), else the schema's
+#     colour:  "#rrggbb", for its chip and its bullet
+#     schema:  [Schema, ...]     only entries of these (or a schema extending one) are measured
+#     fit:     60                the score at which an entry fits (default 60)
+#     signs:   each one of:
+#       {name: regex}                     the title or an alias matches (any case)
+#       {prop: field}                     the field holds a value; {prop: field, value: regex} a matching one
+#       {link: Edge}                      a link of that type ({link: [A, B]} either); `min: n` at least n;
+#                                         `to: <archetype>` the other side fits that archetype
+#       {key: namespace}                  the entry carries a key there (wikidata, imo, lei...)
+#       {wikidata: {P31: [Q..., ...]}}    its Wikidata item (from the archive's cache) states one of these;
+#                                         {wikidata: {P39: any}} states the property at all
+#     and `weight: n` (default 1)
+#
+#   An archetype may also say how its entries are drawn on the Atlas (+ Feature, hydra/geo/draw.py):
+#     geometry: point | line | polygon   what a person draws for it (left out: not drawn)
+#     multi:    true                     several of them at once (multipoint, multiline, multipolygon)
+#     osm:      {aeroway: aerodrome}     the OSM tag its drawn Features carry
+#     aspect:   seat                     the GeoLink role the drawing fills (a role of geo.yaml; default seat)
+#   The first schema listed is the one a new entry drawn for it gets.
+
+intelligence-service:
+  label: Intelligence or security service
+  icon: tabler-shield-lock
+  colour: "#5b6b8c"
+  schema: [PublicBody, Organization]
+  signs:
+    - {name: "intelligen|security|investigat|counterintelligen|secret service|espionage|reconnaissance", weight: 4}
+    - {prop: country}
+    - {link: [Employment, Membership]}
+
+intelligence-officer:
+  label: Intelligence officer
+  icon: tabler-shield-check
+  colour: "#5b6b8c"
+  schema: [Person]
+  signs:
+    - {link: [Employment, Membership], to: intelligence-service, weight: 4}
+    - {prop: position}
+    - {prop: nationality}
+
+diplomatic-mission:
+  label: Diplomatic mission
+  icon: tabler-flag
+  colour: "#7a5c9e"
+  schema: [PublicBody, Organization]
+  signs:
+    - {name: "embass|consulat|legation|high commission|permanent mission", weight: 4}
+    - {wikidata: {P31: [Q3917681, Q7843791]}, weight: 4}
+    - {link: GeoLink}
+    - {prop: country}
+
+military-body:
+  label: Military body
+  icon: tabler-shield-chevron
+  colour: "#6b6b47"
+  schema: [PublicBody, Organization]
+  signs:
+    - {name: "\\barmy\\b|\\bnavy\\b|naval|air force|marine corps|military|regiment|brigade|battalion|fleet|defen[cs]e force", weight: 4}
+    - {wikidata: {P31: [Q176799]}, weight: 3}
+    - {prop: country}
+
+government-body:
+  label: Government body
+  icon: tabler-building-arch
+  colour: "#3d6f66"
+  schema: [PublicBody]
+  signs:
+    - {name: "ministry|department|agency|bureau|office|council|commission|authority|directorate|administration", weight: 2}
+    - {wikidata: {P31: [Q327333]}, weight: 2}
+    - {prop: country, weight: 2}
+    - {prop: jurisdiction}
+    - {link: [Employment, Membership, Occupancy]}
+
+public-official:
+  label: Public official
+  icon: tabler-tie
+  colour: "#1b5e52"
+  schema: [Person]
+  signs:
+    - {link: Occupancy, weight: 3}
+    - {prop: position, weight: 2}
+    - {link: Employment, to: government-body}
+    - {prop: nationality}
+
+political-party:
+  label: Political party
+  icon: tabler-users-group
+  colour: "#a0522d"
+  schema: [Organization]
+  signs:
+    - {name: "\\bparty\\b|\\bpartei\\b|\\bparti\\b|\\bpartido\\b", weight: 3}
+    - {wikidata: {P31: [Q7278]}, weight: 3}
+    - {link: Membership}
+
+company:
+  label: Company
+  icon: tabler-building-skyscraper
+  colour: "#8a4a12"
+  schema: [Company, Organization]
+  signs:
+    - {prop: registrationNumber, weight: 2}
+    - {prop: incorporationDate}
+    - {prop: jurisdiction}
+    - {link: Ownership, weight: 2}
+    - {link: Directorship}
+    - {wikidata: {P31: [Q4830453, Q783794, Q891723, Q6881511]}, weight: 2}
+    - {name: "\\b(inc|ltd|llc|plc|gmbh|s\\.?a|ag|corp|co)\\b\\.?$|company|holding|group"}
+
+
+vessel:
+  label: Vessel
+  icon: tabler-ship
+  colour: "#2a6560"
+  schema: [Vessel]
+  signs:
+    - {prop: imoNumber, weight: 3}
+    - {key: imo, weight: 2}
+    - {prop: flag}
+    - {prop: buildDate}
+    - {link: Ownership}
+
+settlement:
+  label: City or town
+  icon: tabler-building-community
+  colour: "#6d3c14"
+  schema: [Place]
+  signs:
+    - {prop: placeType, value: "city|town|village|settlement|locality|municipality", weight: 3}
+    - {wikidata: {P31: [Q515, Q3957, Q532, Q1549591]}, weight: 3}
+    - {prop: geometry}
+    - {prop: country}
+
+airfield:
+  label: Airfield
+  icon: tabler-plane-departure
+  colour: "#3f6f8f"
+  schema: [RealEstate, Place]
+  geometry: polygon
+  osm: {aeroway: aerodrome}
+  aspect: base
+  signs:
+    - {name: "airfield|airport|air base|airbase|aerodrome|airstrip|\\bafb\\b", weight: 4}
+    - {wikidata: {P31: [Q1248784]}, weight: 3}
+    - {prop: country}
+
+military-base:
+  label: Military base
+  icon: tabler-building-fortress
+  colour: "#6b6b47"
+  schema: [RealEstate, Place]
+  geometry: polygon
+  osm: {military: base}
+  aspect: base
+  signs:
+    - {name: "military base|army base|naval base|air base|garrison|barracks|\\bfort\\b|cantonment|\\bcamp\\b", weight: 4}
+    - {wikidata: {P31: [Q245016]}, weight: 3}
+    - {prop: country}
+
+campus:
+  label: Campus
+  icon: tabler-school
+  colour: "#7a5c9e"
+  schema: [RealEstate, Place]
+  geometry: polygon
+  osm: {amenity: university}
+  aspect: boundary
+  signs:
+    - {name: "universit|campus|college|institute of technology|academy", weight: 4}
+    - {prop: country}
+
+embassy:
+  label: Embassy or consulate
+  icon: globe
+  colour: "#7a5c9e"
+  schema: [PublicBody, Organization]
+  geometry: point
+  osm: {office: diplomatic}
+  aspect: seat
+  signs:
+    - {name: "embass|consulat|legation|high commission", weight: 4}
+    - {wikidata: {P31: [Q3917681, Q7843791]}, weight: 3}
+    - {prop: country}
+
+palace:
+  label: Palace or residence
+  icon: tabler-building-castle
+  colour: "#a0522d"
+  schema: [RealEstate, Place]
+  geometry: polygon
+  osm: {historic: palace}
+  aspect: residence
+  signs:
+    - {name: "palace|\\bcastle\\b|chateau|residence|\\bvilla\\b|\\bmanor\\b|royal court", weight: 4}
+    - {wikidata: {P31: [Q16560]}, weight: 3}
+    - {prop: country}
+
+port:
+  label: Port
+  icon: tabler-anchor
+  colour: "#2a6560"
+  schema: [RealEstate, Place]
+  geometry: polygon
+  osm: {harbour: "yes"}
+  aspect: base
+  signs:
+    - {name: "\\bport\\b|harbou?r|\\bdock|seaport|marina|terminal", weight: 4}
+    - {wikidata: {P31: [Q44782]}, weight: 3}
+    - {prop: country}
+
+prison:
+  label: Prison
+  icon: tabler-lock
+  colour: "#5b6b8c"
+  schema: [RealEstate, Place]
+  geometry: polygon
+  osm: {amenity: prison}
+  aspect: boundary
+  signs:
+    - {name: "prison|penitentiary|jail|detention (centre|center|facility)|correctional|gaol", weight: 4}
+    - {wikidata: {P31: [Q40357]}, weight: 3}
+    - {prop: country}
+
+border-crossing:
+  label: Border crossing
+  icon: tabler-barrier-block
+  colour: "#8a4a12"
+  schema: [RealEstate, Place]
+  geometry: point
+  osm: {barrier: border_control}
+  aspect: location
+  signs:
+    - {name: "border crossing|border post|checkpoint|customs post|border control", weight: 4}
+    - {prop: country}
+
+pipeline:
+  label: Pipeline
+  icon: tabler-pipeline
+  colour: "#b2452b"
+  schema: [Asset, RealEstate]
+  geometry: line
+  multi: true
+  osm: {man_made: pipeline}
+  aspect: route
+  signs:
+    - {name: "pipeline|\\bpipe\\b|gas line|oil line", weight: 4}
+    - {prop: country}
+
+road:
+  label: Road or route
+  icon: tabler-road
+  colour: "#6d3c14"
+  schema: [Asset, RealEstate]
+  geometry: line
+  multi: true
+  osm: {highway: "*"}
+  aspect: route
+  signs:
+    - {name: "\\broad\\b|highway|motorway|\\broute\\b|\\bstreet\\b|expressway|\\bavenue\\b", weight: 4}
+    - {prop: country}

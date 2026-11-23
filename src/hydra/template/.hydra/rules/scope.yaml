@@ -24,5 +24,8 @@
 #   deals: true                        # a deal an in-scope entity takes part in
 # include: []                          # always in scope: an H, a key, a record id, a title, collection:<name>
 # exclude: []                          # never in scope
+# context: [Place, Feature]            # entry types listed only when a seed or include names them
+#                                      # (places and geometries: where things are, not what the
+#                                      # archive is about); the default, even with no seeds
 
 seeds: {}

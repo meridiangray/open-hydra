@@ -1,0 +1,48 @@
+name: label
+title: Attach parents, places, posts and tags to entries
+use_when: Entries exist and a kept source states where they are, what body they belong to, which post they hold, or the person wants tags and ranks set.
+guides: [rules, sources, labelling]
+authorize: [label]
+notes: >-
+  Labels are short tokens (guide("labelling") lists them). A fact (a parent body, a country, a post held)
+  needs a kept source that the entry's own records cite and that states it; a tag or rank needs none.
+  One value per aspect: a second place for the same aspect replaces the first. Nothing is written until
+  every label of every entry is ok.
+blocks:
+  L:
+    title: Label the entries
+    steps:
+      - code: L1
+        text: List the entries and what each is missing
+        tool: find_entities
+        do: >-
+          find_entities for each entry (its H is what you pass to label). For each, read_page and geo_aspects (places)
+          and note what is empty: parent body, seat, jurisdiction, country, post, tags.
+        done: Each entry has its H and the list of labels you expect to attach.
+        stop: A name matches two entries. Ask the person which.
+      - code: L2
+        text: Find the source for each fact
+        tool: sources
+        do: >-
+          sources(query) for each entry; read_source(source, find=[the fact's words]) in the kept source. A source not
+          kept yet: fetch_source(url) first. Keep the sentence that states each fact.
+        done: Each fact has a kept source id and its sentence; judgements (tags, ranks) are listed as needing none.
+        stop: No kept source states a fact. Leave that label out; never name a source that does not.
+      - code: L3
+        text: Preview the labels
+        tool: label
+        do: >-
+          label(entities, tokens, source) without confirm. Read each label's Wikidata code (wd) or
+          no_standard_code, and that every label is ok. Use roles the archive already uses for memberships.
+        done: Every label of every entry is ok in the preview; the preview is in the result.
+        stop: A label is not ok, or a second place would replace one that is right.
+      - code: L4
+        text: Write the labels
+        tool: label
+        do: Call label again with confirm=true when the person agrees, or when this task authorizes label.
+        done: The labels are written; the entries and count are in the result.
+      - code: L5
+        text: Read the pages back
+        tool: read_page
+        do: universe_build, then read_page for each entry and find each label in its section.
+        done: Every label shows where expected; any that does not went back to L3.

@@ -56,12 +56,17 @@ def archive_format(root) -> int | None:
     return got if isinstance(got, int) and not isinstance(got, bool) else None
 
 
-def _readable(root) -> Path:
-    """`root`, unless a newer hydra wrote it: its files would be read wrongly, and silently."""
+def _readable(root, read_only: bool = False) -> Path:
+    """`root`, unless a newer hydra wrote it (its files would be read wrongly, and silently) or an older one did
+    and the command writes: a format-2 archive opens for reading only, until `hydra-ctl upgrade` moves it on."""
     got = archive_format(root)
     if got is not None and got > layout.FORMAT_VERSION:
         raise SystemExit(f"hydra: {root} is archive format {got}; this hydra reads format "
                          f"{layout.FORMAT_VERSION} and older. Upgrade hydra to open it")
+    if got is not None and got < layout.FORMAT_VERSION and not read_only:
+        raise SystemExit(f"hydra: {root} is archive format {got}; this hydra writes format {layout.FORMAT_VERSION}. "
+                         f"It opens read-only until you run: hydra-ctl upgrade {root}  (it shows what changes, "
+                         f"then --confirm makes it one history step)")
     return Path(root)
 
 
@@ -111,6 +116,8 @@ def deactivate(start=None) -> Path:
 
 # ---- defaults: the template's config files, as an archive carries them -----
 
+GEO_TYPES = ("Feature", "Place", "GeoLink")      # the types .hydra/schema/extensions/geo.yaml adds
+
 # name -> the archive paths it covers, in the order a person reads them
 DEFAULTS = {
     "generic": (layout.DEFAULT_POSITIONS,),
@@ -119,8 +126,11 @@ DEFAULTS = {
     "direction": (layout.DIRECTION,),
     "collate": (layout.COLLATE,),
     "params": tuple(sorted(f"{layout.PARAMS_DIR}/{p.name}"
-                           for p in (TEMPLATE / layout.PARAMS_DIR).glob("*.param.yaml"))),
+                           for p in (TEMPLATE / layout.PARAMS_DIR).glob("*.param.yaml")
+                           if p.name.removesuffix(".param.yaml") not in GEO_TYPES)),
     "artifact": (layout.ARTIFACT,),
+    # places, geometries and geolinks: an archive made before them gets them with `defaults restore geo`
+    "geo": (layout.GEO_SCHEMA, layout.GEO, *(f"{layout.PARAMS_DIR}/{t}.param.yaml" for t in GEO_TYPES)),
     "keys": (layout.KEYS,),
     "kinship": (layout.KINSHIP,),
     "scope": (layout.SCOPE,),
@@ -222,15 +232,15 @@ def archive(path=None, *, read_only: bool = False, built: bool = True) -> Path:
     if path:
         if not is_archive(path):
             raise SystemExit(f"hydra: {path} is not an archive (no {layout.MANIFEST})")
-        return _readable(path)
+        return _readable(path, read_only)
     act = activated()
     if act:
         if not is_archive(act):
             raise SystemExit(f"hydra: the active archive {act} is gone or no longer an archive "
                              f"(no {layout.MANIFEST}); activate another, or deactivate")
-        return _readable(act)
+        return _readable(act, read_only)
     if is_archive(Path.cwd()):
-        return _readable(Path.cwd())
+        return _readable(Path.cwd(), read_only)
     raise SystemExit("hydra: no archive given, none active (activate <dir>), "
                      "and the current folder is not one")
 
@@ -242,7 +252,8 @@ def record_files(root) -> tuple[list[Path], list[Path]]:
     """(the collection files, the source entry files) a build reads."""
     root = Path(root)
     grab = lambda d: sorted(list(d.glob("*.json")) + list(d.glob("*.jsonld")))
-    return ([f for f in grab(root / layout.COLLECTIONS_DIR) if f.name != "manifest.json"],
+    return ([f for f in grab(root / layout.COLLECTIONS_DIR) if f.name != "manifest.json"],   # `manifest` is a reserved name: format 2's file, never a collection
+            
             grab(root / layout.SOURCE_ENTRIES))
 
 
@@ -251,6 +262,46 @@ def read_jsonl(path) -> list[dict]:
     path = Path(path)
     return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()] \
         if path.is_file() else []
+
+
+_KEPT: dict = {}
+_BUILT_DIRS = ((layout.PARSED_DIR.split("/")), (layout.UNIVERSE_PARSED.split("/")))     # the folders only a build writes
+
+
+def _built_root(path: Path) -> Path | None:
+    """The archive whose build wrote `path` (a file under .hydra/parsed/ or universe/.parsed/), else None."""
+    parts = path.parts
+    for d in _BUILT_DIRS:
+        n = len(d)
+        for i in range(len(parts) - n):
+            if list(parts[i:i + n]) == d:
+                return Path(*parts[:i]) if i else Path(".")
+    return None
+
+
+def read_jsonl_kept(path) -> list[dict]:
+    """`read_jsonl`, parsed once per version of the file (its size and time) and shared: the caller must not change what it
+    gets. For a big file several readers of one page read each in turn (pages.jsonl: the Review page reads it five times).
+    A file the build writes, of an archive a live wiki serves, is kept for the wiki's generation (gencache): not stat'ed."""
+    path = Path(path)
+    built = _built_root(path)
+    if built is not None:
+        from hydra import gencache
+        if gencache.generation(built) is not None:
+            return gencache.kept(built, "jsonl:" + path.as_posix(), lambda: read_jsonl(path))
+    try:
+        st = path.stat()
+    except OSError:
+        return []
+    key = (str(path), st.st_size, st.st_mtime_ns)
+    got = _KEPT.get(key)
+    if got is None:
+        for k in [k for k in list(_KEPT) if k[0] == key[0]]:
+            _KEPT.pop(k, None)                       # an older version of the same file
+        while len(_KEPT) >= 8:
+            _KEPT.pop(next(iter(_KEPT)), None)
+        got = _KEPT[key] = read_jsonl(path)
+    return got
 
 
 def declared_nodes(root) -> dict:

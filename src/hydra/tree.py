@@ -45,7 +45,8 @@ def _load(root: Path, read: str) -> tuple[dict, dict]:
     if not p.is_file():
         raise SystemExit(f"hydra: {p} not found; build the archive first")
     parsed = root / layout.PARSED_YAML
-    rules = (yaml.safe_load(parsed.read_text(encoding="utf-8")) or {}) if parsed.is_file() else {}
+    from hydra import yamlcache
+    rules = (yamlcache.load(parsed) or {}) if parsed.is_file() else {}     # parsed once per (size, mtime): the wiki asks per page
     return json.loads(p.read_text(encoding="utf-8")), rules
 
 
@@ -426,31 +427,30 @@ def render(tree: list[dict], ascii: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
-def record_mermaid(ir: dict, starts=None, also: dict | None = None, only: bool = False,
-                   vertical: bool = True, lateral: bool = True, direction: str = "TD",
-                   singletons: bool = False, label: str = "") -> str:
-    """The record tree as a Mermaid flowchart: what `record_tree` draws. Solid
-    `parent --> record` for each primary parent, labelled by its placement
-    record's role (`link` in a relationship chart, `only`); dotted for the rest:
-    `X -.-> record` for each other parent in `also`, and `a -.- b`, no arrowhead,
-    for each sideways link (`lateral`, or `sideways` in a relationship chart).
-    A link is drawn once, and only when both ends are drawn. Records left with no
-    line are a comment unless `singletons`."""
+EDGE_KINDS = {"-->": "parent", "-.->": "other", "-.-": "side"}   # a graph edge's kind, by its Mermaid arrow
+
+
+def record_graph(ir: dict, starts=None, also: dict | None = None, only: bool = False,
+                 vertical: bool = True, lateral: bool = True) -> dict:
+    """The record tree as a graph: what `record_mermaid` draws, as data.
+    {"nodes": [{id, caption, title, schema}] in drawing order, "edges": [{from,
+    to, label, kind, arrow, via}]}. `kind` is "parent" (solid, to a primary parent,
+    labelled by its placement record's role, or `link` in a relationship chart,
+    `only`), "other" (dotted arrow from each other parent in `also`) or "side"
+    (dotted, no arrowhead: each sideways link, `lateral`, or `sideways` in a
+    relationship chart). A link is listed once, and only when both ends are drawn.
+    `via` is the relationship's schema (Employment, Family...), "" when the build did not
+    say. `vertical`/`lateral` keep the parent edges / the other and side edges."""
     nodes = ir.get("nodes") or {}
     drawn = drawn_ids(ir, starts)
     here = set(drawn)
-    mids: dict[str, str] = {}
-    for i in drawn:                                   # Mermaid ids from the entity ids, unique
-        m = "".join(c if c.isalnum() else "_" for c in i.split(":", 1)[-1].lower()).strip("_")
-        m = m if m[:1].isalpha() and m != "end" else f"n_{m}"
-        k, base = 2, m
-        while m in mids.values():
-            m, k = f"{base}_{k}", k + 1
-        mids[i] = m
 
     def role_of(n, record):                           # the role, or Associate/Family's wording, on a record
         return next((r.get("role") or r.get("relationship") or "" for r in n.get("rels") or []
                      if r.get("record") == record and (r.get("role") or r.get("relationship"))), "")
+
+    def via_of(n, record):                            # the relationship's schema (Employment, Family...)
+        return next((r.get("via") or "" for r in n.get("rels") or [] if r.get("record") == record and r.get("via")), "")
 
     edges: list[tuple] = []
     placed: set = set()
@@ -464,46 +464,84 @@ def record_mermaid(ir: dict, starts=None, also: dict | None = None, only: bool =
             placed.update(recs)
             if only:
                 kind, _, role = (kn.get("link") or "").partition(": ")
-                loft = role or PREFER.get(kind, kind)
+                loft, via = role or PREFER.get(kind, kind), PREFER.get(kind, kind)
             else:
                 loft = next((role_of(kn, r) for r in recs if role_of(kn, r)), "")
-            edges.append((i, k, loft, "-->", vertical))
+                via = next((via_of(kn, r) for r in recs if via_of(kn, r)), "")
+            edges.append((i, k, loft, "-->", vertical, via))
     for i in drawn:
         for x in (also or {}).get(i) or []:           # other parents; labelled from the data only, never
             if x["at"] in here:                       # `why` (a review preference, not a fact)
-                edges.append((x["at"], i, x.get("role") or (x.get("via") if only else ""), "-.->", lateral))
+                edges.append((x["at"], i, x.get("role") or (x.get("via") if only else ""), "-.->", lateral, x.get("via") or ""))
     seen: set = set()
     for i in drawn:
         n = nodes[i]
         if only:
-            ties = [(x["at"], x.get("role") or "Family", (i, x["at"], x.get("role"))) for x in n.get("sideways") or []]
+            ties = [(x["at"], x.get("role") or "Family", (i, x["at"], x.get("role")), "Family") for x in n.get("sideways") or []]
         else:
-            ties = [(t["to"], t.get("relationship") or role_of(n, t.get("record")), t.get("record"))
+            ties = [(t["to"], t.get("relationship") or role_of(n, t.get("record")), t.get("record"),
+                     via_of(n, t.get("record")) or via_of(nodes.get(t["to"]) or {}, t.get("record")))
                     for t in n.get("lateral") or []
                     if not t.get("dup") and t.get("record") not in placed]   # dup: a proposed merge, not a link
-        for to, loft, key in ties:
+        for to, loft, key, via in ties:
             pair = frozenset((i, to))
             if to in here and to != i and (key, pair) not in seen:
                 seen.add((key, pair))
-                edges.append((i, to, loft, "-.-", lateral))
-    edges = [e for e in edges if e[4]]
+                edges.append((i, to, loft, "-.-", lateral, via))
+    return {"nodes": [{"id": i, "caption": nodes[i].get("caption") or i, "title": nodes[i].get("title") or "",
+                       "schema": nodes[i].get("schema") or ""} for i in drawn],
+            "edges": [{"from": a, "to": b, "label": loft, "kind": EDGE_KINDS[arrow], "arrow": arrow, "via": via}
+                      for a, b, loft, arrow, keep, via in edges if keep]}
 
-    def box(i):
-        n = nodes[i]
-        sub = f"<br/><i>{_mesc(n['title'])}</i>" if n.get("title") else ""   # the break itself unescaped
-        return f'    {mids[i]}["{_mesc(n.get("caption") or i)}{sub}"]'
 
-    linked = {x for a, b, *_ in edges for x in (a, b)}
+def record_mermaid(ir: dict, starts=None, also: dict | None = None, only: bool = False,
+                   vertical: bool = True, lateral: bool = True, direction: str = "TD",
+                   singletons: bool = False, label: str = "") -> str:
+    """The record tree as a Mermaid flowchart: `record_graph` written out. Solid
+    `parent --> record` for each primary parent; `X -.-> record` for each other
+    parent; `a -.- b`, no arrowhead, for each sideways link. Records left with no
+    line are a comment unless `singletons`."""
+    g = record_graph(ir, starts, also, only=only, vertical=vertical, lateral=lateral)
+    mids: dict[str, str] = {}
+    for n in g["nodes"]:                              # Mermaid ids from the entity ids, unique
+        i = n["id"]
+        m = "".join(c if c.isalnum() else "_" for c in i.split(":", 1)[-1].lower()).strip("_")
+        m = m if m[:1].isalpha() and m != "end" else f"n_{m}"
+        k, base = 2, m
+        while m in mids.values():
+            m, k = f"{base}_{k}", k + 1
+        mids[i] = m
+
+    def box(n):
+        sub = f"<br/><i>{_mesc(n['title'])}</i>" if n["title"] else ""   # the break itself unescaped
+        return f'    {mids[n["id"]]}["{_mesc(n["caption"])}{sub}"]'
+
+    linked = {x for e in g["edges"] for x in (e["from"], e["to"])}
     out = [f"flowchart {direction}"]
     if label:
         out.append(f"    %% record tree — {_mesc(label)} (GENERATED)")
-    out += [box(i) for i in drawn if i in linked or singletons]
-    out += [f"    {mids[a]} {arrow}" + (f'|"{_mesc(loft)}"|' if loft else "") + f" {mids[b]}"
-            for a, b, loft, arrow, _ in edges]
-    alone = [str(nodes[i].get("caption") or i) for i in drawn if i not in linked]
+    out += [box(n) for n in g["nodes"] if n["id"] in linked or singletons]
+    out += [f"    {mids[e['from']]} {e['arrow']}" + (f'|"{_mesc(e["label"])}"|' if e["label"] else "") + f" {mids[e['to']]}"
+            for e in g["edges"]]
+    alone = [str(n["caption"]) for n in g["nodes"] if n["id"] not in linked]
     if alone and not singletons:
         out.append("    %% no links: " + ", ".join(alone))
     return "\n".join(out) + "\n"
+
+
+def archive_graph(root, read: str = "declared") -> dict:
+    """`record_graph` of an archive's last build, every line: what `hydra-ctl tree
+    --format mermaid` draws, as data (the org chart's Links view reads it). Never
+    builds; an archive with no build gives an empty graph."""
+    root = Path(root)
+    if not (root / READS[read]).is_file():
+        return {"nodes": [], "edges": []}
+    ir, _ = _load(root, read)
+    schema.load(root=root)                            # infer_direction reads each edge's two ends from it
+    fam = root / layout.DIRECTION
+    direction = fold.load_direction(fam if fam.is_file() else None)
+    verdicts, _ = vd.load(root)
+    return record_graph(ir, None, also_under(ir, direction, verdicts))
 
 
 def main(argv: list[str] | None = None) -> int:

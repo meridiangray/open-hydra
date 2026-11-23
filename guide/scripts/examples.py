@@ -28,7 +28,7 @@ from pathlib import Path
 
 GUIDE = Path(__file__).resolve().parents[1]
 HYDRA_GIT = GUIDE.parent
-DEMO_DIR = HYDRA_GIT / "examples" / "demo"
+DEMO_DIR = HYDRA_GIT / "archive-demos" / "demo"
 DEMO = DEMO_DIR / "collections"
 OUT = GUIDE / "docs" / "examples"
 PAGE = GUIDE / "docs" / "commands" / "output.md"

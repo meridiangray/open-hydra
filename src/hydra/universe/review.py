@@ -107,6 +107,22 @@ def publish(root, bodies, *, by: str = "") -> int:
     return n
 
 
+def publish_one(root, body: str, by: str = "") -> str:
+    """Make an H permanent before something is stored under its body. A computed H derives its body from the
+    entry's primary key or first record, so it moves when the entry gains a key or an earlier record; a published
+    or decided one keeps its body. A no-op (the body returned unchanged) for an H already in the table, an H the
+    last build does not hold, or an archive with no universe build yet. -> the body."""
+    from pathlib import Path
+    from hydra import layout
+    if not hid.is_h(body):
+        return body
+    body = hid.body(body)
+    if body in table.load(root) or not (Path(root) / layout.UNIVERSE_PARSED / "canon.jsonl").is_file():
+        return body
+    publish(root, [body], by=by)
+    return body
+
+
 def publish_pinned(root, records, *, by: str = "") -> int:
     """An `upstream` H pin is a promise the H holds: a computed H a record pins becomes published,
     so the pin takes (the build resolves pins only to Hs in the table). Keys are not Hs: skipped.

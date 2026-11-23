@@ -2,12 +2,12 @@ exit 0
 demo                                                                       built   2026-01-01 00:00:00 UTC
 
 records    244                                                     review       automatic   open
-entities   227                                                     merges              17     14
+entities   227                                                     merges              17      7
 claims     914                                                     placements          40     20
 changed    .hydra/resources/.gitkeep                               references           0      3
-changed    .hydra/resources/icons/LICENSE-lucide.txt
-changed    .hydra/resources/icons/anchor.svg                       tree         nodes   roots   positioned
-changed    174 more                                                declared        79      19           18
+changed    .hydra/resources/icons/LICENSE-game-icons.txt
+changed    .hydra/resources/icons/LICENSE-lucide.txt               tree         nodes   roots   positioned
+changed    286 more                                                declared        79      19           18
                                                                    generic         79      19           18
 collection           records   claims   in others   citations
 hawthorne                 56      191           0           2      issues       count

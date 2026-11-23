@@ -178,6 +178,8 @@ def main(argv: list[str] | None = None, say=print) -> int:
         f.unlink()
     cdir.mkdir(parents=True, exist_ok=True)
     (cdir / f"{name}.json").write_text(text, encoding="utf-8")
+    from hydra import manifest
+    manifest.pin_prefix(root, name)                    # the ids this collection gets are fixed with its first write
     say(f"{style.verb('Imported')} {style.name(src.name)} as collection {style.name(name)}: "
         f"{n:,} {'record' if n == 1 else 'records'}"
         + "".join(f", {v} {k} left out" for k, v in skipped.items() if v))

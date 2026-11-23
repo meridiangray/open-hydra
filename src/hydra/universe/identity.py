@@ -24,6 +24,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from hydra import keys as hkeys
+from hydra.text import a as article
 from hydra.identity import types as htypes
 from hydra.universe import hid
 from hydra.universe import table as T
@@ -175,7 +176,7 @@ def assign(uid: str, members: list, rows: dict, labels=(), keyconf: dict | None 
             if compatible(sa, sb, I.anc):
                 uf.union(a, b, f"key {k}")
             else:
-                I.warnings.append(f"key {k} is on a {sa} ({a}) and a {sb} ({b}): kept apart")
+                I.warnings.append(f"key {k} is on {article(sa)} ({a}) and {article(sb)} ({b}): kept apart")
     # 4. the same identifier across members
     keyprops = set(hkeys.by_property(I.keyconf))
     seen_ids = defaultdict(list)

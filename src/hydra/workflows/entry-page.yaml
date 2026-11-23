@@ -1,0 +1,55 @@
+name: entry-page
+title: "Improve one entry's page: its prose, its picture, its logo"
+use_when: One entry's page is thin or plain and its kept sources say more, or the person gave you a picture or logo for it.
+guides: [rules, sources]
+blocks:
+  E:
+    title: "Entry: {subject}"
+    repeat: subject
+    steps:
+      - code: E1
+        text: See what the page has now
+        tool: explain_entity
+        do: Call explain_entity, read_page and article_sections for the entry.
+        done: The sections it has, which of them are imported (they carry `from`), and what the lead says are in the result.
+        stop: The entry is not found. Ask the person which one.
+      - code: E2
+        text: Read its kept sources
+        tool: read_source
+        do: >-
+          sources(query=the entry's name) lists what the archive keeps about it. read_source each one to the end,
+          or with find=[words] for the sentences you will use. Copy each sentence you will rely on, exactly.
+        done: Each source you will use is read; its id and the sentences are in the result.
+        stop: No kept source says more than the page already has. Leave the prose; fetch_source a new one only if the person wants.
+      - code: E3
+        text: Write or update a section
+        tool: set_article_section
+        do: >-
+          set_article_section(entity, heading, text) with plain Markdown. Say only what a source you read in E2
+          states, and cite it in the text as `[^source-id p.N]`. An imported section is read-only: never overwrite
+          it; tell the person it can be forked in the wiki, and write your own section under another heading.
+          Preview; confirm only after the person agrees.
+        done: Each section is written or skipped, with its heading and the sources it cites in the result.
+        stop: A sentence has no source. Leave it out.
+      - code: E4
+        text: Tidy the order
+        tool: move_article_section
+        do: >-
+          move_article_section or remove_article_section only for a section the person asked you to move or
+          drop. Preview; confirm after the person agrees.
+        done: The sections read in the order the person wants, or skipped with reason "nothing to tidy".
+      - code: E5
+        text: Link the picture or logo
+        tool: link_image
+        do: >-
+          Only an image the person gave you or the archive already holds; never download one. link_image(image, kind, entity):
+          kind `logo` for a company's or body's logo, `portrait` for a photo of a person or thing, `thumb` only for
+          icons. For any image that is not the archive's own, give credit {author, licence, url}. A picture is never
+          a record field. Preview; confirm after the person agrees.
+        done: The image is linked with its kind and credit, or skipped with reason "none given".
+        stop: You do not know who made the image or under what licence. Ask the person before linking it.
+      - code: E6
+        text: Read the page again
+        tool: read_page
+        do: Call universe_build, then read_page for the entry and wiki_readiness.
+        done: The sections, the picture and each citation show as written, and no new finding appears for the entry.

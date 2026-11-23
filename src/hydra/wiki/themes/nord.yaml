@@ -1,0 +1,43 @@
+# Nord (Arctic Ice Studio's palette), as a hydra theme file: an example of the format (wiki/themes.py).
+label: Nord
+base: tide
+radius: 8px
+light:
+  bg: "#eceff4"
+  ink: "#2e3440"
+  muted: "#4c566a"
+  line: "#d8dee9"
+  soft: "#e5e9f0"
+  panel: "#f4f6f9"
+  head: "#e5e9f0"
+  headink: "#2e3440"
+  link: "#5e81ac"
+  visited: "#b48ead"
+  accent: "#d08770"
+  accent2: "#ebcb8b"
+  red: "#bf616a"
+  chip: "#e5e9f0"
+  input: "#f4f6f9"
+  tint: "#d8dee9"
+  th: "#e5e9f0"
+dark:
+  bg: "#2e3440"
+  ink: "#eceff4"
+  muted: "#d8dee9"
+  line: "#434c5e"
+  soft: "#3b4252"
+  panel: "#3b4252"
+  head: "#2b303b"
+  headink: "#eceff4"
+  link: "#88c0d0"
+  visited: "#b48ead"
+  accent: "#d08770"
+  accent2: "#ebcb8b"
+  red: "#bf616a"
+  chip: "#434c5e"
+  input: "#3b4252"
+  tint: "#434c5e"
+  th: "#3b4252"
+map:
+  dark: {background: "#272c36", earth: "#2e3440", water: "#3b4252", buildings: "#3b4252", boundaries: "#4c566a",
+         city_label: "#e5e9f0", city_label_halo: "#2e3440"}

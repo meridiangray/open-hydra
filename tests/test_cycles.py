@@ -35,7 +35,7 @@ def test_unconstrained_thing_edges_are_not_pathways():
 def test_cyclic_sccs():
     m = _map()
     assert sorted(m["sccs"]) == sorted([
-        ["CourtCase"], ["RealEstate"],
+        ["CourtCase"], ["RealEstate"], ["Place"],              # Place.parent: a place within a place (geo.yaml)
         ["Email", "Folder", "Message", "Package", "Workbook"],
         ["Company", "Contract", "LegalEntity", "License", "Organization",
          "Person", "Position", "Project", "PublicBody"]])

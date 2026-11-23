@@ -44,7 +44,7 @@ def _newer_than_build(root: Path, built: str) -> list[str]:
         return []
     from hydra import freshness                   # the files a build reads, as `build` decides staleness
     return sorted(rel for rel, p in freshness.input_files(root).items()
-                  if not rel.startswith(layout.PARSED_DIR + "/") and rel != layout.COLLECTIONS_MANIFEST
+                  if not rel.startswith(layout.PARSED_DIR + "/")
                   and p.is_file() and p.stat().st_mtime > when + 1)
 
 

@@ -50,6 +50,9 @@ def conf_doc(root) -> dict:
     u = Path(root) / layout.UNIVERSE_WIKI
     if u.is_file():
         conf = _merge(conf, yamlcache.load(u) or {})
+    from hydra.wiki import badges
+    if rules := badges.archive_rules(root):         # .hydra/rules/badges.yaml: under wiki.yaml `badge_rules:`
+        conf["_archive_badge_rules"] = rules
     return conf
 
 

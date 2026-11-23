@@ -44,14 +44,26 @@ def code(value) -> str:
     return cc if re.fullmatch(r"[a-z]{2}", cc) and cc != "xx" else ""       # circle-flags' "xx" is an unknown-country placeholder
 
 
+_FOUND: dict = {}                # (flag folders, style, cc) -> (path or None, when): a page draws the same flags hundreds of times
+
+
 def file_for(style: str, cc: str) -> Path | None:
     if style not in STYLES or not re.fullmatch(r"[a-z]{2}", cc or "") or cc == "xx":
         return None
+    import time
+    from hydra import gencache
+    key = (os.environ.get("HYDRA_FLAGS_DIR"), str(flagdata.DIR), style, cc)
+    hit = _FOUND.get(key)
+    if hit and hit[2] == gencache.stamp() and (hit[0] is not None or time.monotonic() - hit[1] < 30):
+        return hit[0]                                  # kept until a wiki reloads; a missing flag is looked for again (a fetch may add it)
+    got = None
     for root in _roots():
         f = root / style / f"{cc}.svg"
         if f.is_file():
-            return f
-    return None
+            got = f
+            break
+    _FOUND[key] = (got, time.monotonic(), gencache.stamp())
+    return got
 
 
 def img(value) -> str:

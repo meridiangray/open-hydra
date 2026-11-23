@@ -109,7 +109,7 @@ def test_init_build_todo_check(tmp_path, capsys):
     capsys.readouterr()
     assert cli.main(["todo", str(arch), "--format", "json"]) == 0
     todo = json.loads(capsys.readouterr().out)
-    assert len(todo["merges"]) == 14 and todo["merges"][0]["id"].startswith("merge-")
+    assert len(todo["merges"]) == 7 and todo["merges"][0]["id"].startswith("merge-")
     assert cli.main(["todo", str(arch), "--list", "references"]) == 0
     assert "ref-" in capsys.readouterr().out
     assert cli.main(["check", str(arch)]) == 0                      # no errors
@@ -322,8 +322,16 @@ def test_review_answers_a_group_undoes_and_rebuilds_once(tmp_path, capsys):
     merges = _todo(arch, capsys)["merges"]
     group = next(r["row"]["group"] for r in merges if r["row"].get("group"))
     none = str(sum(1 for r in merges if r["row"].get("group") == group) + 1)   # "none of these" is the last number
+    before, seen = 0, set()                       # questions asked before the group's: a group is one question
+    for r in merges:
+        g = r["row"].get("group")
+        if g == group:
+            break
+        if g is None or g not in seen:
+            before += 1
+            seen.add(g)
     # skip until the first group question, then pick 1, undo, pick none, quit
-    out = _review(arch, ["", "", "1", "u", none, "q"], "--only", "merges")
+    out = _review(arch, [""] * before + ["1", "u", none, "q"], "--only", "merges")
     v = _verdicts(arch)
     assert "Rebuilt " in out and "undone" in out
     answered = {k: x for k, x in v.items() if k.startswith("merge-")}
@@ -442,8 +450,10 @@ def test_tags_set_refuses_to_orphan_decisions_and_rekey_keeps_them(tmp_path, cap
     capsys.readouterr()
     assert cli.main(["collections", "prefix", str(arch), "hawthorne", "hb"]) == 1
     assert "--rekey" in capsys.readouterr().out
-    assert json.loads((arch / layout.COLLECTIONS_MANIFEST).read_text())["collections"]["hawthorne"]["prefix"] == "hawthorne"
+    assert json.loads((arch / layout.COLLECTIONS_LIST).read_text())["hawthorne"]["prefix"] == "hawthorne"      # refused: unchanged
+    assert "hb" not in (arch / layout.MANIFEST).read_text(encoding="utf-8")
     assert cli.main(["collections", "prefix", str(arch), "hawthorne", "hb", "--rekey"]) == 0
+    assert yaml.safe_load((arch / layout.MANIFEST).read_text(encoding="utf-8"))["collections"]["hawthorne"]["prefix"] == "hb"
     assert "3 of 3 rewritten decisions found their rows" in capsys.readouterr().out
     doc = yaml.safe_load((arch / layout.VERDICTS).read_text(encoding="utf-8"))
     hb = rid.replace("hawthorne:", "hb:", 1)
@@ -620,7 +630,7 @@ def test_details_reads_a_folder_or_a_pack_without_building_or_unpacking(tmp_path
     live = json.loads(capsys.readouterr().out)
     assert live["records"] == 244 and live["entities"] < 244          # merging joined some
     assert live["schemas"]["Person"]["records"] >= live["schemas"]["Person"]["entities"] > 0
-    assert live["open"]["merges"] == 14 and live["newer_than_build"] == []
+    assert live["open"]["merges"] == 7 and live["newer_than_build"] == []
     from hydra.cli import pack as pack_mod
     monkeypatch.setattr(pack_mod, "unpack", lambda *a, **k: pytest.fail("details must not unpack"))
     assert cli.main(["details", str(pack_file), "--format", "json"]) == 0

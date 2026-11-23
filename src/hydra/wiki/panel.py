@@ -98,4 +98,4 @@ def render(w, pieces: list[tuple[str, str]], page: dict) -> tuple[str, str]:
         panes.append(f"<div class=pane id='{pid}' role=region aria-label='{e(label)}'>{body}</div>")
     # the buttons sit right under the lead (beside the infobox, using its space); the open view spreads below it
     return (f"<section class=xpanel aria-label='More about this entry'><div class=tabbar>{''.join(buttons)}</div>"
-            f"<div class=panes>{''.join(panes)}</div></section><script>{assets.script('panel.js')}</script>", "".join(rest))
+            f"<div class=panes>{''.join(panes)}</div></section>{assets.tag('panel.js')}", "".join(rest))

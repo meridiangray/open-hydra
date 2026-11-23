@@ -95,3 +95,27 @@ def test_reset_removes_stubs(arch, capsys):
     from hydra.cli import reset
     assert reset.main([str(arch), "--only", "stubs", "--no-build"], ask=lambda _p: "", say=lambda *_: None) == 0
     assert not stubs.decided(vd.load(arch)[0])
+
+
+def test_stub_two_namesakes(arch, capsys):
+    """A stub merges on its own only when one record has its exact name: with
+    two namesakes (born 1900 and 1925) every row is proposed and nothing
+    merges, so the stub never bridges two people into one."""
+    _out(capsys, "stubs", "graduate", str(arch), "Gretchen Schwartz")
+    later = arch / layout.COLLECTIONS_DIR / "later.json"
+    one = {"id": "g1", "schema": "Person", "properties": {"name": ["Gretchen Schwartz"], "birthDate": ["1900"]}}
+    later.write_text(json.dumps([one]), encoding="utf-8")
+    cli.main(["build", str(arch)])
+    nodes = json.loads((arch / layout.PARSED_DIR / "declared.json").read_text(encoding="utf-8"))["nodes"]
+    assert "stub:gretchen-schwartz" in nodes["later:g1"].get("referents", [])          # one namesake: merged
+
+    two = {"id": "g2", "schema": "Person", "properties": {"name": ["Gretchen Schwartz"], "birthDate": ["1925"]}}
+    later.write_text(json.dumps([one, two]), encoding="utf-8")
+    cli.main(["build", str(arch)])
+    nodes = json.loads((arch / layout.PARSED_DIR / "declared.json").read_text(encoding="utf-8"))["nodes"]
+    assert {"later:g1", "later:g2", "stub:gretchen-schwartz"} <= set(nodes)
+    assert all(len(nodes[n].get("referents") or [n]) == 1 for n in ("later:g1", "later:g2"))
+    rows = [json.loads(line) for line in
+            (arch / layout.PARSED_DIR / "identical.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    stub_rows = [r for r in rows if "stub:gretchen-schwartz" in (r["a"], r["b"])]
+    assert len(stub_rows) == 2 and all(r["status"] == "proposed" for r in stub_rows)

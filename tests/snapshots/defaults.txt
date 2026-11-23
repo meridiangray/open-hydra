@@ -6,6 +6,7 @@ direction  default
 collate    default
 params     default
 artifact   default
+geo        default
 keys       default
 kinship    default
 scope      default

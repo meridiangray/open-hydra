@@ -1,10 +1,10 @@
 """pack / unpack: an archive as one portable `.hydra` file (a zip).
 
-    hydra-ctl pack [<dir>] [-o FILE.hydra] [--no-parsed] [--no-history] [--force]
+    hydra-ctl pack [<dir>] [-o FILE.hydra] [--no-parsed] [--no-history] [--without-packages] [--with-ui] [--force]
     hydra-ctl unpack FILE.hydra [<dir>]
 
 `pack` stores everything the archive is made of: `hydra.yaml`, `collections/`,
-`session/`, `.hydra/` (sources, rules with your decisions, schema,
+`.hydra/` (sources, rules with your decisions, schema,
 resources, history, and the last build in `.hydra/parsed/`) and the universe
 layer `universe/` when there is one, so the pack can be read at once. `--no-parsed`
 leaves the builds out for a smaller file (`.hydra/parsed/` and `universe/.parsed/`);
@@ -13,6 +13,10 @@ that needs it. `--no-history` leaves out `.hydra/history/`: a copy to share
 without its past. `hydra-pack.json` names the layers the pack carries
 (`archive`, and `universe` with a universe layer) and each embedded member's
 SHA-256; the pack format stays 1 either way, so any hydra unpacks it.
+`pack` first vendors the packages the lock names (`package vendor`), so `.hydra/packages/vendor/` holds them and the
+pack opens complete on another machine; `--without-packages` leaves that out. A reader's own choices
+(`.hydra/ui/`) stay out unless `--with-ui`. A file that looks like a secret (`secretfiles.py`: keys, `.env`,
+`credentials.json`...) is refused, with its name.
 Backups (`*.bak`), `__pycache__` and activation markers never go in; neither do
 symbolic links. The same archive always packs to the same bytes (sorted entries,
 fixed timestamps). `hydra-pack.json` inside lists every file with its SHA-256.
@@ -35,7 +39,7 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
-from hydra import layout, resources
+from hydra import layout, resources, secretfiles
 from hydra.cli import style
 
 PACK_INDEX = "hydra-pack.json"
@@ -43,10 +47,10 @@ PACK_FORMAT = 1
 SUFFIX = ".hydra"
 _EPOCH = (1980, 1, 1, 0, 0, 0)                 # zip's earliest date: packs do not depend on mtimes
 _SKIP_DIRS = {"__pycache__"}
-_SKIP_FILES = re.compile(r"(\.bak$|^\.hydra-activate$|^\.DS_Store$)")
+_SKIP_FILES = re.compile(r"(\.bak$|^write\.lock$|^\.hydra-activate$|^\.DS_Store$)")
 
 
-def _files(root: Path, with_parsed: bool, with_history: bool = True) -> tuple[list[str], list[str]]:
+def _files(root: Path, with_parsed: bool, with_history: bool = True, with_ui: bool = False) -> tuple[list[str], list[str]]:
     """-> (archive-relative posix paths to pack, sorted; symbolic links skipped)."""
     out, links = [], []
     left_out = [f"{layout.CACHE_DIR}/"]
@@ -54,6 +58,8 @@ def _files(root: Path, with_parsed: bool, with_history: bool = True) -> tuple[li
         left_out += [layout.PARSED_DIR + "/", layout.UNIVERSE_PARSED + "/"]
     if not with_history:
         left_out.append(layout.HISTORY_DIR + "/")
+    if not with_ui:
+        left_out.append(layout.UI_DIR + "/")
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root)
         parts = rel.parts
@@ -78,12 +84,18 @@ def _name(root: Path) -> str:
 
 
 def pack(root, out=None, with_parsed: bool = True, force: bool = False,
-         with_history: bool = True) -> tuple[Path, int, list[str]]:
+         with_history: bool = True, with_packages: bool = True, with_ui: bool = False) -> tuple[Path, int, list[str]]:
     """-> (the .hydra written, files packed, symbolic links skipped)."""
     root = Path(root)
     if not resources.is_archive(root):
         raise SystemExit(f"hydra: {root} is not an archive (no {layout.MANIFEST})")
     name = _name(root)
+    if with_packages:
+        from hydra import packages
+        try:
+            packages.vendor(root)
+        except packages.PackageError as exc:
+            raise SystemExit(f"hydra: {exc} (or pack with --without-packages)")
     out = Path(out) if out else Path.cwd() / (re.sub(r"[^\w.-]+", "-", name).strip("-.") + SUFFIX)
     if out.suffix != SUFFIX:
         out = out.with_name(out.name + SUFFIX)
@@ -91,7 +103,8 @@ def pack(root, out=None, with_parsed: bool = True, force: bool = False,
         raise SystemExit(f"hydra: {out} exists; --force replaces it")
     out_abs = out.resolve()
     with_parsed = with_parsed and (root / layout.BUILD_YAML).is_file()     # never built: nothing to carry
-    files, links = _files(root, with_parsed, with_history)
+    files, links = _files(root, with_parsed, with_history, with_ui)
+    secretfiles.refuse(files, "a pack")
     files = [f for f in files if (root / f).resolve() != out_abs]       # never pack the pack itself
     index = {"format": PACK_FORMAT, "name": name, "parsed": with_parsed, "files": {}}
     members_dir = layout.UNIVERSE_MEMBERS + "/"
@@ -180,11 +193,14 @@ def main(argv: list[str] | None = None, say=print) -> int:
     ap.add_argument("-o", "--out", help="the .hydra to write (default: <archive name>.hydra here)")
     ap.add_argument("--no-parsed", action="store_true", help="leave out .hydra/parsed/ (the last build)")
     ap.add_argument("--no-history", action="store_true", help="leave out .hydra/history/ (the snapshots)")
+    ap.add_argument("--without-packages", action="store_true", help="do not vendor the locked packages into the pack")
+    ap.add_argument("--with-ui", action="store_true", help="carry .hydra/ui/ (this archive's reader settings and favorites)")
     ap.add_argument("--force", action="store_true", help="replace an existing file")
     a = ap.parse_args(argv)
     root = resources.archive(a.dir)
     built = (root / layout.BUILD_YAML).is_file()
-    out, n, links = pack(root, a.out, not a.no_parsed, a.force, with_history=not a.no_history)
+    out, n, links = pack(root, a.out, not a.no_parsed, a.force, with_history=not a.no_history,
+                         with_packages=not a.without_packages, with_ui=a.with_ui)
     say(f"{style.verb('Packed')} {style.name(root.name)} into {style.path(out)}")
     for line in style.across(["size", "build"], [f"{out.stat().st_size / 1024:,.0f} KB",
                                                  "left out" if a.no_parsed else "included" if built else "never built"]):

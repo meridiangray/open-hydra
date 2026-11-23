@@ -1,0 +1,41 @@
+name: resource
+title: Replace Wikipedia citations with the sources behind them
+use_when: Records rest on Wikipedia alone and you will cite the primary or news sources Wikipedia itself cites.
+guides: [rules, sources]
+blocks:
+  W:
+    title: Re-source the records
+    steps:
+      - code: W1
+        text: Take the baseline
+        tool: source_report
+        do: Call source_report.
+        done: The W-factor (the share of citations resting on Wikipedia alone) and the entries to start with are in the result.
+      - code: W2
+        text: Find what Wikipedia cites
+        tool: wikipedia_footnotes
+        do: For each record to re-source, wikipedia_footnotes(url, quote) gives the references attached to that sentence.
+        done: 'Each record has a candidate source, or "no reference: search for one".'
+      - code: W3
+        text: Read the better source
+        tool: read_source
+        do: fetch_source(url), then read_source(source, find=[words of the fact]). Keep the source's own sentence.
+        done: Each fact's sentence in the new source is in the result.
+        stop: The page refuses. Skip it, or ask the person for a saved copy.
+      - code: W4
+        text: Swap the source
+        tool: swap_source
+        do: swap_source(collection, record, source, quote) to preview, then confirm=true after the person agrees.
+        done: Each swap is written.
+      - code: W5
+        text: Say no more than the new source
+        tool: amend_records
+        do: >-
+          Read the check swap_source returns: the new source is often vaguer ("in the 1990s", "more than
+          £120m"). Then blank or caveat the field with amend_records. Never keep a figure only Wikipedia gives.
+        done: Every record says only what its new source states.
+      - code: W6
+        text: Compare with the baseline
+        tool: source_report
+        do: Call universe_build, then source_report.
+        done: The W-factor before and after is in the result.

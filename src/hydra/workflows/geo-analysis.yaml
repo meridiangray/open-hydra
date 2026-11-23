@@ -1,0 +1,51 @@
+name: geo-analysis
+title: Answer where-questions from what the archive holds
+use_when: The person asks how many entries are in a country or region, which are inside an area, or how two entries connect.
+guides: [rules, geo-drawing]
+notes: >-
+  This workflow reads and reports; it writes nothing. A count is only of entries that have a place:
+  entries with none are not in it, and the answer says how many those are. Never place an entry to make an
+  answer come out.
+blocks:
+  A:
+    title: Answer the question
+    steps:
+      - code: A1
+        text: Know what is placed
+        tool: geo_report
+        do: Call geo_report(include_entities=true).
+        done: The counts placed, known only by a country, and unplaced are in the result.
+      - code: A2
+        text: See the contexts
+        tool: geo_contexts
+        do: >-
+          Call geo_contexts(); a context is a reference layer the answer can group (geo_summarize by="context:<name>") or limit by (geo_query within={"context": <name>}).
+        done: The contexts you will use are named, or the result says none are installed.
+        stop: The context you need is not installed. Installing one is the person's decision (guide("packages")).
+      - code: A3
+        text: Count by country, region or context
+        tool: geo_summarize
+        do: >-
+          geo_summarize(by="country", "admin1" or "context:<name>", with schema, tag or as_of when the question
+          has them). Put the filters you used and the number with no place in the result.
+        done: The counts are in the result with their filters.
+      - code: A4
+        text: List what is inside a shape
+        tool: geo_query
+        do: >-
+          geo_query(within=...) for a register place, or for an area the person drew or named as GeoJSON in
+          {"geometry": ...}. Points are [longitude, latitude]. Read each entry returned.
+        done: The entries inside are listed, each with the place that put it there; or skipped with reason "no area asked".
+      - code: A5
+        text: Show how two entries connect
+        tool: paths
+        do: >-
+          paths(a, b, max_hops=4) for each pair asked. Read every hop: say what each link is and which source
+          states it. neighbors(entity, depth) answers "who is near".
+        done: Each path or "no path within the hops" is in the result; or skipped with reason "no connection asked".
+      - code: A6
+        text: Report the answer
+        do: >-
+          Give the person the answer, the filters, the entries counted and the number that have no place. Name
+          the entries whose place is only a country.
+        done: The answer is in the result with what it leaves out.

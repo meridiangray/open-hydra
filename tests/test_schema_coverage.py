@@ -112,3 +112,155 @@ def test_every_schema_used_in_demo_corpus_has_param_coverage_or_is_flagged():
     have_params = {Path(p).stem.split(".param")[0] for p in PARAM_FILES}
     missing = used - have_params
     assert not missing, f"schemas used in demo/ with no param file: {sorted(missing)}"
+
+
+# ---- the archive format's spec (format 3 plan, steps 1-2) ----------------------------------------------------------
+# `hydra/template/.hydra/schema/archive/` holds one JSON Schema per authored file and `files.yaml`, which names every
+# file an archive may hold. These tests walk the template and the demo archives and fail on any file, `hydra.yaml` /
+# `wiki.yaml` key or record-level key the spec does not name: a feature cannot land without its spec line.
+import fnmatch  # noqa: E402
+import re  # noqa: E402
+
+import pytest  # noqa: E402
+
+from hydra import archivespec as spec  # noqa: E402
+
+def archives(demos):
+    """The template and a session copy of each demo (the tests never read the owner's `archive-demos/`)."""
+    return {"template": TEMPLATE, **{p.name: p for p in sorted(demos.iterdir()) if p.is_dir()}}
+
+# Format 3 has no exceptions: `collections/manifest.json`, `.hydra/wiki.yaml` and `session/` went with
+# `hydra-ctl upgrade`, so a file the spec does not name is a failure, whichever archive holds it.
+FORMAT_2_EXCEPTIONS: tuple = ()
+# Demo archives carry exports of their own beside the archive (not format).
+DEMO_ONLY = ("*.mmd",)
+
+
+def _files(root: Path):
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and "__pycache__" not in p.parts and not p.name.endswith((".bak", ".part")):
+            yield p, p.relative_to(root).as_posix()
+
+
+def _excepted(rel: str, name: str) -> bool:
+    if any(spec._glob(g).match(rel) for g in FORMAT_2_EXCEPTIONS):
+        return True
+    return name != "template" and any(fnmatch.fnmatch(rel, g) for g in DEMO_ONLY)
+
+
+def test_every_file_of_the_template_and_the_demos_is_named_by_the_spec(demos):
+    unnamed = [f"{name}: {rel}" for name, root in archives(demos).items() for _, rel in _files(root)
+               if not _excepted(rel, name) and spec.lookup(rel) is None]
+    assert not unnamed, "files the spec (archive/files.yaml) does not name:\n" + "\n".join(unnamed)
+
+
+def test_every_authored_document_satisfies_its_schema(demos):
+    """hydra.yaml and wiki.yaml keys, record envelopes, citations, canon rows, verdicts, universe manifests...: every
+    key must be named, every value must have its shape."""
+    bad, checked = [], 0
+    for name, root in archives(demos).items():
+        for p, rel in _files(root):
+            entry = None if _excepted(rel, name) else spec.lookup(rel)
+            if not entry or not entry.get("schema"):
+                continue
+            try:
+                docs = spec.read(entry, p)
+            except (ValueError, yaml.YAMLError) as e:
+                bad.append(f"{name}: {rel}: does not parse: {e}")
+                continue
+            for label, doc in docs:
+                checked += 1
+                for pr in spec.validate(doc, entry["schema"])[:5]:
+                    bad.append(f"{name}: {rel} {label} {spec.where(pr.path)}: {pr.message}")
+    assert checked > 1000, "the walk found almost nothing to check"
+    assert not bad, f"{len(bad)} problems against the spec:\n" + "\n".join(bad[:40])
+
+
+def test_the_spec_names_no_schema_that_is_missing_or_unused():
+    d = spec.spec_dir()
+    used = {f["schema"] for f in spec.catalogue() if f.get("schema")}
+    have = {p.name for p in d.glob("*.schema.yaml")}
+    assert used <= have, f"files.yaml names schemas that are not there: {sorted(used - have)}"
+    refs = {m for p in have for m in re.findall(r"\$ref: ([\w.-]+\.schema\.yaml)", (d / p).read_text(encoding="utf-8"))}
+    assert have <= used | refs, f"schemas no file uses: {sorted(have - used - refs)}"
+
+
+def test_hydra_and_wiki_yaml_name_every_key_the_code_reads():
+    """The lists that were kept by hand: MANIFEST_KEYS in lint, the wiki's `Read so far` docstring."""
+    assert set(spec.properties("hydra")) == {"name", "prefix", "format", "ftm", "subject", "search", "same_name", "history",
+                                              "author", "description", "tasks", "collections", "collection_groups", "defaults_off"}
+    assert {"title", "theme", "header_card", "badge_rules", "define", "radial", "map", "landing", "panel"} <= set(spec.properties("wiki"))
+    assert len(spec.properties("wiki")) >= 25
+
+
+def test_a_key_the_spec_does_not_name_is_found():
+    got = spec.validate({"name": "x", "colour": "red", "collections": {"a": {"views": {"org": {"focuss": "x"}}, "wiki": {"nope": 1}}}}, "hydra")
+    assert {spec.where(p.path) for p in got} >= {"colour", "collections.a.views.org.focuss", "collections.a.wiki.nope"}
+    rec = spec.validate({"id": "a", "schema": "Person", "properties": {"name": ["A"]}, "image": "x.png"}, "record")
+    assert [p.path for p in rec] == [("image",)]                    # a record does not name its own picture
+
+
+def test_the_validator_agrees_with_jsonschema(demos):
+    """The validator is ours (no dependency); where `jsonschema` is installed it must say the same on every document
+    of the walk and on a set of known mistakes."""
+    js = pytest.importorskip("jsonschema")
+    referencing = pytest.importorskip("referencing")
+    from referencing.jsonschema import DRAFT202012
+    d = spec.spec_dir()
+    schemas = {p.name: yaml.safe_load(p.read_text(encoding="utf-8")) for p in d.glob("*.schema.yaml")}
+    reg = referencing.Registry().with_resources((s["$id"], DRAFT202012.create_resource(s)) for s in schemas.values())
+    for s in schemas.values():
+        js.Draft202012Validator.check_schema(s)
+
+    def theirs(doc, name):
+        return not list(js.Draft202012Validator(schemas[name], registry=reg).iter_errors(doc))
+
+    mistakes = [
+        ("hydra.schema.yaml", {"name": "x", "colour": "red"}), ("hydra.schema.yaml", {"format": "two"}),
+        ("hydra.schema.yaml", {"format": True}), ("hydra.schema.yaml", {"search": "name"}),
+        ("hydra.schema.yaml", {"defaults_off": ["direction"]}), ("hydra.schema.yaml", {"prefix": "Main"}),
+        ("hydra.schema.yaml", {"prefix": "session"}), ("hydra.schema.yaml", {"history": "maybe"}),
+        ("hydra.schema.yaml", {"collections": {"a": {"views": {"org": {"depth": 0}}}}}),
+        ("hydra.schema.yaml", {"collections": {"a": {"views": {"org": [{"focus": "x"}, {"within": "world"}]}}}}),
+        ("hydra.schema.yaml", {"collection_groups": {"g": {"title": "T"}}}),
+        ("wiki.schema.yaml", {"flags": "oval"}), ("wiki.schema.yaml", {"radial": {"depth": 4}}),
+        ("wiki.schema.yaml", {"identifiers": {"x": {"label": "X", "url": "no-id"}}}),
+        ("wiki.schema.yaml", {"roles": {"boss": "Boss"}}), ("record.schema.yaml", {"id": "a", "schema": "Person"}),
+        ("record.schema.yaml", {"id": "a", "schema": "Person", "properties": {"name": "A"}}),
+        ("verdicts.schema.yaml", {"merge-abc": "confirmed"}), ("verdicts.schema.yaml", {"colour-x": "red"}),
+        ("verdicts.schema.yaml", {"merge-0123456789abcdef": "maybe"}),
+    ]
+    fine = [
+        ("hydra.schema.yaml", {"name": "x", "history": True, "format": 2, "collections": {"a": {"title": "A", "views": {"org": True, "map": [{"focus": "H-d0-7k2m9q4xbz3t", "depth": 3}]}}}}),
+        ("wiki.schema.yaml", {"title": {"text": "T", "sub": "S"}, "flags": "none", "derived_badges": {"max": 6}}),
+        ("verdicts.schema.yaml", {"merge-0123456789abcdef": {"status": "rejected", "basis": "x"}, "cap-a:b": "Name"}),
+        ("record.schema.yaml", {"id": "a", "schema": "Person", "properties": {"name": ["A"]}, "_meta": {"approx": {"birthDate": "circa"}}}),
+    ]
+    for name, doc in mistakes:
+        assert not theirs(doc, name), f"jsonschema accepts {doc} as {name}: the sample is not a mistake"
+        assert spec.validate(doc, name), f"we accept {doc} as {name}"
+    for name, doc in fine:
+        assert theirs(doc, name) and not spec.validate(doc, name), (name, doc, spec.validate(doc, name))
+    for name, root in archives(demos).items():
+        for p, rel in _files(root):
+            entry = None if _excepted(rel, name) else spec.lookup(rel)
+            if entry and entry.get("schema"):
+                for label, doc in spec.read(entry, p)[:200]:
+                    assert theirs(doc, entry["schema"]) == (not spec.validate(doc, entry["schema"])), (name, rel, label)
+
+
+def test_the_vendored_spec_is_the_published_one():
+    """open-hydra-schema/archive/ is where the spec is published (sync.py); a copy that differs has drifted."""
+    pub = ROOT.parent / "open-hydra-schema" / "archive"
+    if not pub.is_dir():
+        pytest.skip("open-hydra-schema is not beside this repository")
+    mine = {p.name: p.read_bytes().replace(b"\r\n", b"\n") for p in spec.spec_dir().iterdir() if p.is_file()}
+    theirs = {p.name: p.read_bytes().replace(b"\r\n", b"\n") for p in pub.iterdir() if p.suffix == ".yaml"}
+    assert mine == theirs, "run open-hydra-schema/sync.py"
+
+
+def test_the_spec_folder_is_not_read_as_types():
+    """`.hydra/schema/archive/` holds JSON Schemas; schema.py must not take their `properties:` for a type."""
+    _load()
+    assert not {"properties", "$defs", "title", "description"} & set(schema.SCHEMA)
+    assert all(not p.startswith(".hydra/schema/archive/") for p in schema.config_files(TEMPLATE))

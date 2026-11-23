@@ -1,0 +1,19 @@
+# .hydra/rules/casts.yaml — graduating: a value already in an entry becomes a typed entity.
+#
+# One rule per verb (the id is the button's label). A rule says which fields to read (`Schema.prop`, a type and
+# its subtypes), the schema the value becomes (`to`), where to look it up (`lookup`, in order: archive, universe,
+# register, keys, archetypes) and the link the entry gets (`link`). A cast is offered only when a rule exists for
+# the field AND the lookup returns something: a bare name is never made an entity. An archive's own
+# .hydra/rules/casts.yaml replaces this file.
+
+locate:    {from: [Person.birthPlace, Person.deathPlace, Event.location], to: Place,
+            lookup: [archive, universe, register], link: {GeoLink: {birthPlace: born, deathPlace: died, default: held}},
+            tip: "a place written as text, to a Place"}
+appoint:   {from: [Person.position], to: Position, lookup: [archive, universe], link: Occupancy,
+            tip: "a post written as text, to a Position the entry holds"}
+affiliate: {from: [Person.employer], to: Organization, lookup: [archive, universe], link: Employment,
+            tip: "an employer written as text, to an Organization"}
+identify:  {from: [LegalEntity.registrationNumber, LegalEntity.leiCode, Vessel.imoNumber], to: key,
+            lookup: [keys], link: null, tip: "an identifier written as text, to a key the entry holds"}
+classify:  {from: archetype, to: archetype, lookup: [archetypes], link: null,
+            tip: "a fit to an archetype, awaiting yes or no"}

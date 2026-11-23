@@ -37,7 +37,15 @@ hydra = [
     "template/**/*", "template/**/.gitkeep",
     "template/.hydra/**/*", "template/.hydra/**/.gitkeep",   # glob skips dot-folders unless named
     "recipes/*.yaml",
+    "guides/*.md", "guides/**/*.md",
+    "workflows/*.yaml",
+    "contexts/*.yaml",
+    "props.yaml",                                            # the themes of properties (props.py)
     "wiki/assets/*",
+    "desktop_chrome.js",                                     # the desktop window bar's extras (Save)
+    "geo/*.json",                                            # country label points (Natural Earth)
+    "registry/*",                                            # the built-in Bazaar registry (index.yaml and .hydrapkg)
+    "geo/*.json.gz",                                         # register layers packed at wheel build (adm0)
 ]
 
 [tool.pytest.ini_options]
@@ -46,4 +54,4 @@ pythonpath = ["src", "tests"]
 
 [tool.uv]
 # rebuild on `uv tool install .` when the code or template changes, not only pyproject.toml
-cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }, { file = "src/hydra/template/**/*" }, { file = "src/hydra/template/.hydra/**/*" }, { file = "src/hydra/recipes/*.yaml" }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }, { file = "src/hydra/template/**/*" }, { file = "src/hydra/template/.hydra/**/*" }, { file = "src/hydra/recipes/*.yaml" }, { file = "src/hydra/guides/**/*.md" }, { file = "src/hydra/workflows/*.yaml" }, { file = "src/hydra/contexts/*.yaml" }]

@@ -19,6 +19,7 @@ GROUPS = {
         "wikidata": ("hydra.cli.wikidata", "Read Wikidata items into the archive by its map; find what the map misses"),
         "build": ("hydra.cli.build", "Compile collections/ into .hydra/parsed/"),
         "check": ("hydra.cli.check", "Find problems in the archive's files, without building"),
+        "citepages": ("hydra.cli.citepages", "Move a source's PDF pages from a citation's `pages` to `pdfPages` (previews first)"),
     },
     "Explore": {
         "details": ("hydra.cli.details", "Summary: records, types, tree, open questions"),
@@ -27,6 +28,7 @@ GROUPS = {
         "claims": ("hydra.claims", "Show where each value of an entity came from"),
         "sources": ("hydra.sources", "List the sources, and which entities cite each"),
         "node": ("hydra.cli.node", "Find the nodes closest to a value"),
+        "geo": ("hydra.cli.geo", "Where entities are: locate, query, measure; site one, choose its primary place"),
     },
     "Decide": {
         "todo": ("hydra.cli.todo", "List what the last build needs a person to decide"),
@@ -34,6 +36,7 @@ GROUPS = {
         "answer": ("hydra.cli.answer", "Record one decision, then rebuild"),
         "reset": ("hydra.cli.reset", "Remove decisions (backs them up first)"),
         "stubs": ("hydra.cli.stubs", "List names that link to no record; graduate one into an entity"),
+        "archetypes": ("hydra.cli.archetypes", "Kinds of entry and how well each entry fits one; add a sign; say yes or no"),
     },
     "Universe": {
         "universe": ("hydra.cli.universe", "Canonical ids (Hs) across this archive and its members"),
@@ -43,6 +46,7 @@ GROUPS = {
         "history": ("hydra.cli.history", "Snapshots and branches of the authored files: log, diff, restore, merge"),
     },
     "Share": {
+        "package": ("hydra.cli.package", "Build, install and share packages of geo layers, icons, archetypes and themes"),
         "pack": ("hydra.cli.pack", "Pack an archive into one portable .hydra file"),
         "unpack": ("hydra.cli.pack:unpack_main", "Unpack a .hydra file into a folder"),
         "export": ("hydra.cli.export", "Export the archive as FtM JSON lines (standard or hydra's), CSV or GraphML"),
@@ -51,26 +55,39 @@ GROUPS = {
         "collections": ("hydra.cli.collections", "List collections and their id prefixes; change one"),
         "defaults": ("hydra.cli.defaults", "Check, switch off, or restore the default config files"),
         "hints": ("hydra.cli.hints", "List the image and badge rules; link an image file by one"),
+        "env": ("hydra.cli.env", "List, set or remove the API keys this machine keeps for the chat's models"),
+        "upgrade": ("hydra.cli.upgrade", "Move an archive to the current format (previews first)"),
+    },
+    "Workflow": {
+        "guide": ("hydra.cli.guide", "Read workflow, modeling, and view guides"),
+        "task": ("hydra.cli.task", "Manage tracked workflow tasks, checklists, sign-offs, and claims"),
+        "view": ("hydra.cli.view", "Check view readiness and configure per-collection views"),
     },
 }
 COMMANDS = {name: entry for group in GROUPS.values() for name, entry in group.items()}
 SHOWN = {"node": "node find"}
 ALIASES = {"position": "positions"}
-READ_ONLY = {"check", "details", "tree", "positions", "todo", "node", "claims", "sources", "export"}   # commands that write no archive file
+READ_ONLY = {"check", "details", "tree", "positions", "todo", "node", "claims", "sources", "export", "guide", "env"}   # commands that write no archive file (env keeps keys in this machine's keystore)
 
 
 # commands that may write authored files: a snapshot follows each that succeeds (none when nothing changed)
 SNAPSHOT_AFTER = {"init", "import", "wikidata", "build", "answer", "review", "reset", "stubs", "hints", "collections",
-                  "defaults", "universe", "wiki"}
+                  "defaults", "universe", "wiki", "geo", "archetypes", "citepages"}
 
 # the subcommand a multi-verb command was run with decides whether it writes:
 # these never do (everything else of these commands may)
-READ_SUBS = {"universe": {"status", "review", "show"}, "wikidata": {"unread", "prop"},
+READ_SUBS = {"universe": {"status", "review", "show"}, "wikidata": {"unread", "prop", "properties"}, "archetypes": {"list", "score"},
              "wiki": {"serve", "check", "edges", "sections", "badges"},
-             "collections": set(), "defaults": set(), "stubs": set(), "hints": set()}
+             "collections": set(), "defaults": set(), "stubs": set(), "hints": set(),
+             "package": {"build", "list", "verify", "search", "index"},
+             "geo": {"list", "check", "locate", "query", "measure", "basemap"},
+             "task": {"workflows", "list", "show", "verify", "status", "log"},
+             "view": {"config", "check"}}
 # and these always do (a `collections` list or bare `defaults` does not)
-WRITE_SUBS = {"collections": {"prefix"}, "defaults": {"off", "on", "restore"},
-              "stubs": {"graduate", "drop"}, "hints": {"set"}}
+WRITE_SUBS = {"collections": {"prefix"}, "defaults": {"off", "on", "restore"}, "archetypes": {"decide", "sign"},
+              "stubs": {"graduate", "drop"}, "hints": {"set"}, "geo": {"site", "primary"},
+              "task": {"new", "checkout", "step", "add", "release", "close", "unlock"},
+              "view": {"set"}}
 
 
 def _sub(args: list[str]) -> str:
@@ -83,6 +100,8 @@ def _writes(args: list[str]) -> bool:
     """Does this invocation write authored files? The command's subcommand says
     (`universe status` reads, `universe merge` writes; `wiki site` writes only with --publish)."""
     cmd, sub = args[0], _sub(args)
+    if cmd == "citepages":
+        return "--confirm" in args
     if cmd == "wiki":
         return sub not in READ_SUBS["wiki"] and (sub != "site" or "--publish" in args)
     if cmd in WRITE_SUBS:
@@ -98,6 +117,18 @@ def _snapshot_after(args: list[str]) -> None:
     except SystemExit:                    # a .hydra file, or no archive here: nothing of ours was written
         return
     history.auto(root, history.plain_command("hydra-ctl " + " ".join(args))[:200])
+
+
+def _write_lock(args: list[str]):
+    """The archive's write lock for a writing command; nothing when no archive is named yet (`init`, `unpack`)."""
+    import contextlib
+    from hydra import resources, writelock
+    where = next((x for x in args[1:3] if not x.startswith("-") and resources.names_archive(x)), None)
+    try:
+        root = resources.archive(where)
+    except SystemExit:
+        return contextlib.nullcontext()
+    return writelock.hold(root)
 
 
 def usage() -> str:
@@ -147,11 +178,15 @@ def main(argv: list[str] | None = None) -> int:
             from hydra import yamlcache
             with yamlcache.frozen():              # changes nothing: each file is looked at once
                 return run_it(args[1:])
-        rc = run_it(args[1:])
-        if not rc and args[0] in SNAPSHOT_AFTER:
-            _snapshot_after(args)
+        with _write_lock(args):                   # one writer at a time per archive
+            rc = run_it(args[1:])
+            if not rc and args[0] in SNAPSHOT_AFTER:
+                _snapshot_after(args)
         return rc
     except Exception as e:                        # any command that builds an archive with no records
+        from hydra import writelock
+        if isinstance(e, writelock.Busy):
+            raise SystemExit(f"hydra: busy: {e.payload['why']}. {e.payload['do']}") from None
         from hydra.build import NothingToBuild
         if isinstance(e, NothingToBuild):
             raise SystemExit(f"hydra: {e}") from None

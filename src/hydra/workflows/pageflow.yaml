@@ -1,0 +1,94 @@
+name: pageflow
+title: Build an archive one page at a time, with a driver and a small model
+use_when: >-
+  A long document is read page by page by a driver program that calls a small model with no tools and makes every
+  hydra call itself. The task's steps are the driver's passes, so its checklist and the driver's state are one list.
+guides: [rules, sources, identity, fields]
+authorize: [create_archive, collection_create, set_collection_views, set_collection_group, task_new, save, cite, label,
+            amend_records]
+notes: >-
+  The driver ticks each step only after the step's own check passed, with counts and record ids as evidence. A person
+  never works these steps by hand; read them to know what the driver did and in what order.
+blocks:
+  P:
+    title: The page flow
+    steps:
+      - code: P0
+        text: Preflight
+        tool: guide
+        do: >-
+          Check, and stop on the first failure: hydra and hydra-mcp import from the shared source and the server
+          answers guide(); the model answers a one-line JSON prompt; the source is readable with a text layer; the
+          archive path is new (or the run resumes its own archive); no live write lock and no task held by another;
+          every configured path is a Linux path; the prompt templates name no waiting and no Windows path.
+        done: All seven checks passed; each is in the result.
+        stop: Any check fails. Fix the environment, never the check.
+      - code: P1
+        text: Set up the archive
+        tool: collection_create
+        do: >-
+          From the run's config: create_archive, one collection_create per collection, set_collection_views,
+          set_collection_group, this task; then the schema card from describe_schema, frozen for the run.
+        done: The archive, its collections, views, group and this task exist; the card lists the schemas the model may emit.
+      - code: P2
+        text: Triage every page
+        tool: source_profile
+        do: >-
+          For each page, from hydra's own page text: outside the run's pages is out of scope; under the word floor
+          is empty; over the redaction ceiling is redacted; the rest is to do. The floors come from the config.
+        done: Every page has a status with its numbers; the triage table is in the run folder.
+      - code: P3
+        text: "Pass A: mentions"
+        tool: recipe
+        do: >-
+          The model reads one page and its edges and lists who and what it names, each with one full sentence copied
+          from the page. Checked: the answer's shape, every quote a whole sentence word for word on the page, and the
+          names recipe's names on the page all mentioned or dropped with a reason. One repair, then escalation.
+        done: Every content page has its mentions, or is escalated with the checks that failed.
+      - code: P4
+        text: "Pass B: the roster"
+        tool: save
+        do: >-
+          An exact full name of one kind in one source is one entity. Short forms, surnames alone, variants and
+          initials go to one call with every mention in view: same as one entity, new, or a question. Nothing is
+          merged on a guess. The entities are checked, saved, cited and read back.
+        done: Every entity is saved and cited; the identity questions are listed.
+        stop: An entity hydra refuses. It is listed and links to nothing.
+      - code: P5
+        text: "Pass C: facts"
+        tool: check_records
+        do: >-
+          Per page, the model writes the events and payments the page states, linking only to roster ids, each with
+          its sentence, dates at the sentence's precision and a basis when the sentence hedges. Checked as in P3,
+          plus links, date precision and check_records.
+        done: Every content page has its facts, or is escalated with the checks that failed.
+      - code: P6
+        text: "Pass T: ties"
+        tool: check_records
+        do: >-
+          Every pair of roster entities named in one sentence is a question the model must answer: a tie and its
+          direction, or none. The answers become relationship records, checked as in P5. Rejected pairs are kept.
+        done: Every pair is answered; the ties pass the checks.
+      - code: P7
+        text: Save, cite and place
+        tool: cite
+        do: >-
+          Every ten pages, one writer: per collection check_records, save, cite each record with its sentence, and
+          read the count back. An event the page places gets its place through label.
+        done: Each flush's counts match what was saved; nothing partly saved is ticked.
+        stop: A flush fails. Its records are written aside and its pages go back to do.
+      - code: P8
+        text: "Pass I: islands"
+        tool: check_records
+        do: >-
+          Each entity with no tie and no event gets one more question per page it appears on. Answers are checked
+          and saved as in P7. What is still an island is listed for a person.
+        done: The islands left are listed by name with their pages.
+      - code: P9
+        text: Close
+        tool: task_verify
+        do: >-
+          wiki_readiness against the baseline, view_check per collection and view, open_questions, stubs, the audit
+          recipes, the richness targets beside the demo's, the outside-id candidates; then the report, made from the
+          driver's state and these checks, never written by a model.
+        done: The report exists with every figure; the task is closed, or released with the reason the run stopped.

@@ -1,54 +1,10 @@
 review   demo
 
   kind     rows   questions
-  merges     14           7
-  total      14           7
+  merges      7           3
+  total       7           3
 
-[1/7] Merge
-  Cousins' appeal on Hal Sharpe   and   Wayfarer 515 meeting schedule
-
-  operations:ev-cousins   Event
-     country     us
-     date        2009
-     involved    Harold R. Sharpe
-                 Marcel Sandoval
-                 Leland Sandoval
-                 Martin Eastwood
-     location    Alderton, NM
-     name        Cousins' appeal on Hal Sharpe
-     organizer   Jonas Boyd
-     summary     Summary of Cousins' appeal on Hal Sharpe. Mentions Hal, Marcel, Leland.
-
-  operations:ev-wayfarer   Event
-     country   = us
-     date      = 2009
-     involved    Douglas Marlowe
-     location  = Alderton, NM
-     name        Wayfarer 515 meeting schedule
-     summary     Summary of Wayfarer 515 meeting schedule. Mentions Douglas Marlowe, Joan, ALD, Douglas Marlowe.
-
-  [all fields]   fields in both   conflicting fields      Tab / Shift+Tab
-Which is better?
-  1  one entity     
-  2  two entities   
-  ? not sure   u undo   q quit
-
-[2/7] Merge · conflicting: date
-  To'hajiilee session   and   Junkyard session — Tomas Sandoval kept
-
-  operations:ev-tohajiilee   Event
-     date        2010
-
-  operations:ev-tomas   Event
-     date      ≠ 2008
-
-  all fields   fields in both   [conflicting fields]      Tab / Shift+Tab
-Which is better?
-  1  one entity     
-  2  two entities   
-  ? not sure   u undo   q quit
-
-[3/7] Merge · 2 candidates
+[1/3] Merge · 2 candidates
   Casa Tranquila nursing home
 
   ┌─ Merge with ────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -77,31 +33,7 @@ Which is better?
   3  none of these                
   ? not sure   u undo   q quit
 
-[4/7] Merge · 3 candidates · conflicting: date
-  Glen Bowman moved; Vernon kept
-
-  ┌─ Merge with ────────────────────┐
-  │ operations:ev-boxcutter   Event │
-  │    date        2010             │
-  └─────────────────────────────────┘
-
-  1  operations:ev-casa-tranquila   Event
-
-  2  operations:ev-wayfarer   Event
-     date      ≠ 2009
-
-  3  operations:ev-cousins   Event
-     date      ≠ 2009
-
-  all fields   fields in both   [conflicting fields]      Tab / Shift+Tab
-Which is better?
-  1  the same as Casa Tranquila exhibit          operations:ev-casa-tranquila
-  2  the same as Wayfarer 515 meeting schedule   operations:ev-wayfarer
-  3  the same as Cousins' appeal on Hal Sharpe   operations:ev-cousins
-  4  none of these                               
-  ? not sure   u undo   q quit
-
-[5/7] Merge · 2 candidates
+[2/3] Merge · 2 candidates
   Wallace Hollis Wright
 
   ┌─ Merge with ────────────────────────────────────────────────────────────┐
@@ -138,7 +70,7 @@ Which is better?
   3  none of these                        
   ? not sure   u undo   q quit
 
-[6/7] Merge · 3 candidates
+[3/3] Merge · 3 candidates
   Wright residence — 308 North Arbor Lane
 
   ┌─ Merge with ──────────────────────────────────────────────┐
@@ -171,28 +103,6 @@ Which is better?
   2  the same as Lantern Bright                fairbank-condensed:re-lantern
   3  the same as Casa Tranquila nursing home   operations:re-casa-tranquila
   4  none of these                             
-  ? not sure   u undo   q quit
-
-[7/7] Merge · 2 candidates · conflicting: country, date
-  Consortium leadership merged at the homestead
-
-  ┌─ Merge with ───────────────┐
-  │ operations:ev-pool   Event │
-  │    country     mx          │
-  │    date        2010        │
-  └────────────────────────────┘
-
-  1  operations:ev-max   Event
-     date      ≠ 1989
-
-  2  operations:ev-felina   Event
-     country   ≠ us
-
-  all fields   fields in both   [conflicting fields]      Tab / Shift+Tab
-Which is better?
-  1  the same as Maximino Arden excused at the homestead              operations:ev-max
-  2  the same as Weston compound merger — Wallace Wright's last act   operations:ev-felina
-  3  none of these                                                    
   ? not sure   u undo   q quit
 
   answered   0

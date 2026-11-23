@@ -56,7 +56,8 @@ def demo(tmp_path_factory):
     arch = tmp / "demo"
     cli.main(["init", str(arch)])
     for f in sorted(t.DEMO.glob("*.json")):
-        (arch / layout.COLLECTIONS_DIR / f.name).write_bytes(f.read_bytes())
+        if f.name != "manifest.json":                      # format 2's file: not part of an archive any more
+            (arch / layout.COLLECTIONS_DIR / f.name).write_bytes(f.read_bytes())
     summary = build.build_archive(arch, now=NOW)
     return tmp, arch, summary
 
@@ -113,6 +114,15 @@ def test_review_session(kind, demo, monkeypatch):
     _check(f"review-{kind}", _scrub("\n".join(map(str, out)), tmp) + "\n")
 
 
+def _unstamped(p: Path) -> bytes:
+    """A build file's bytes; build.yaml without the lines naming the code that made it (G13: they move with every edit
+    of hydra and every release). Its build_id stays: a hash of what the build wrote, so it is pinned with the rest."""
+    if p.name != "build.yaml":
+        return p.read_bytes()
+    return b"".join(x for x in p.read_bytes().splitlines(keepends=True)
+                    if not x.startswith((b"hydra_version:", b"code_stamp:")))
+
+
 def test_build_line_and_files(demo):
     """The line a build ends with, and a hash of every file the build wrote."""
     tmp, arch, summary = demo
@@ -122,7 +132,7 @@ def test_build_line_and_files(demo):
     finally:
         del os.environ["NO_COLOR"]
     parsed = arch / layout.PARSED_DIR
-    rows = [f"{hashlib.sha256(p.read_bytes()).hexdigest()[:16]}  {p.name}"
+    rows = [f"{hashlib.sha256(_unstamped(p)).hexdigest()[:16]}  {p.name}"
             for p in sorted(parsed.iterdir()) if p.is_file()]
     _check("build-files", line + "\n" + "\n".join(rows) + "\n")
 

@@ -17,6 +17,7 @@ quoted). Context entries (scope.yaml) are not counted.
 """
 from __future__ import annotations
 
+import re
 import urllib.parse
 from collections import Counter, defaultdict
 
@@ -35,8 +36,31 @@ def origin(url: str) -> str:
     return ".".join(parts[-3:]) if len(parts) > 2 and len(parts[-2]) <= 3 else ".".join(parts[-2:]) or "unknown"
 
 
+def family(publisher: str = "", url: str = "") -> str:
+    """The one name a source family is grouped under on the Sources page: any *.wikipedia.org URL, or a publisher
+    of "Wikipedia" / "English Wikipedia" / "en.wikipedia.org", is "Wikipedia" ("Wikipedia (fr)" for another language);
+    otherwise the publisher as written, else the URL's origin, else ""."""
+    pub = str(publisher or "").strip()
+    host = urllib.parse.urlsplit(str(url or "")).hostname or ""
+    for text in (host, pub):
+        m = re.fullmatch(r"(?:(?:([a-z-]+)\.)?(?:m\.)?wikipedia\.org|(?:([a-z]+) )?wikipedia)", text.strip().lower())
+        if m:
+            lang = m.group(1) or ""
+            if not lang and m.group(2):
+                lang = {"english": "en"}.get(m.group(2), "")
+            return "Wikipedia" if lang in ("", "en", "www") else f"Wikipedia ({lang})"
+    if re.fullmatch(r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+", pub.lower()):   # a publisher written as a host: same form as a URL's
+        return origin("https://" + pub.lower())
+    return pub or (origin(url) if url else "")
+
+
 def is_wiki(o: str) -> bool:
     return o in WIKI
+
+
+def is_wikidata(o: str) -> bool:
+    """Wikidata alone: structured data, apart from the loose text of Wikipedia (is_wiki still counts both)."""
+    return o == "wikidata.org"
 
 
 def _origins(c: dict, pages: dict) -> list[str]:

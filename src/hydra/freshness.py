@@ -24,7 +24,7 @@ def input_files(root) -> dict[str, Path]:
     root = Path(root)
     out = dict(schema.config_files(root))
     for rel in (layout.MANIFEST, layout.POSITIONS, layout.HINTS, layout.DEFAULT_POSITIONS, layout.DIRECTION,
-                layout.CANON, layout.UNIVERSE_VERDICTS, layout.UNIVERSE_WIKI, "wiki.yaml"):
+                layout.CANON, layout.UNIVERSE_VERDICTS, layout.UNIVERSE_WIKI, "wiki.yaml", ".hydra/packages/lock.yaml"):
         out[rel] = root / rel
     for f in sorted((root / layout.RULES_DIR).glob("*.yaml")):     # keys/kinship/scope/standards/vocabularies/...
         out[f.relative_to(root).as_posix()] = f
@@ -57,17 +57,69 @@ def _stamps(paths) -> list:
         return list(ex.map(one, paths))
 
 
+NOT_BUILD = ("wiki",)                             # top folders of the package a build never runs: the live wiki's code and assets
+NOT_BUILD_FILES = ("desktop",)                    # top files likewise: desktop*.py, desktop_chrome.js (the window and its proxy)
+
+
 def _code_stamp() -> list:
-    """The hydra version and the stamps of its own files (code and template), so a
-    new install or an edited working tree builds again."""
+    """The hydra version and the stamps of the files a build runs or reads (code and template), so a new install or an
+    edited working tree builds again. The wiki (hydra/wiki/: its Python, scripts, styles, fonts) and the desktop window
+    are left out: a build imports none of them (it writes pages.jsonl; the wiki draws pages from it on each request), so
+    an edit there needs no rebuild of any archive."""
     if not _CODE:
         from hydra import __version__
-        pkg = Path(__file__).resolve().parent
-        files = sorted(Path(d) / n for d, dirs, names in os.walk(pkg)
-                       if "__pycache__" not in d and "/cache" not in d.replace(os.sep, "/")
-                       for n in names)
-        _CODE.append([__version__, _stamps(files)])
+        _CODE.append([__version__, _stamps(_code_files())])
     return _CODE[0]
+
+
+def _code_files() -> list[Path]:
+    pkg = Path(__file__).resolve().parent
+    skip = {str(pkg / d) for d in NOT_BUILD}
+    return sorted(Path(d) / n for d, dirs, names in os.walk(pkg)
+                  if "__pycache__" not in d and "/cache" not in d.replace(os.sep, "/")
+                  and not any(d == s or d.startswith(s + os.sep) for s in skip)
+                  for n in names if not (d == str(pkg) and n.startswith(NOT_BUILD_FILES)))
+
+
+_CODE_ID: list = []                               # this process's build-code id, once
+
+
+def code_id() -> str:
+    """The build-code stamp a build writes in build.yaml (G13): a hash of the hydra version and of the content of the
+    files `_code_stamp` watches (their paths and bytes, not their times), so the same code gives the same id on any
+    machine and a pack built by other code is known as such. Once per process (~80 ms)."""
+    if not _CODE_ID:
+        import hashlib
+        from hydra import __version__
+        pkg = Path(__file__).resolve().parent
+        h = hashlib.blake2b(digest_size=12)
+        h.update(str(__version__).encode() + b"\0")
+        for f in _code_files():
+            try:
+                h.update(f.relative_to(pkg).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+            except OSError:
+                pass
+        _CODE_ID.append(h.hexdigest())
+    return _CODE_ID[0]
+
+
+def stamp() -> dict:
+    """What every build output records about the code that made it."""
+    from hydra import __version__
+    return {"hydra_version": str(__version__), "code_stamp": code_id()}
+
+
+def built_by_this_code(root) -> bool:
+    """Was the archive's last build (its build.yaml) made by this hydra and this build code? False for a build that
+    names none (made before G13) or other code: such a build is rebuilt on open, never misread."""
+    f = Path(root) / layout.BUILD_YAML
+    try:
+        text = f.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    import re
+    got = re.search(r"^code_stamp: *'?([0-9a-f]+)'?\s*$", text, re.M)
+    return bool(got) and got.group(1) == code_id()
 
 
 def fingerprint(root) -> list:

@@ -8,13 +8,16 @@ decide each pair with `match.decide()`:
     a match, but a distinct field differs  proposed, never auto
     nothing matched                     no row, whatever differs
     identifier or resolved-entity match auto
-    exact name                          auto, unless both records are scope-
-                                        bearing; then shared organization
+    exact name                          proposed: a name is no proof
+    exact name, one side a stub, or     auto, unless both records are scope-
+      the type says `same_name: merge`  bearing; then shared organization
                                         scope decides (scope.py)
+    a stub two or more entities share   proposed, every row (match.guard_stubs):
+      the exact name with               a stub never bridges two namesakes
     soft exact (address, date) only     proposed, or auto if neither is named
     word-subset name                    proposed
 
-Verdicts are applied (basis-aware, verdicts.py), groups and cascades assigned
+Verdicts are applied (basis-aware, verdicts.py), stub rows guarded, groups and cascades assigned
 (review.py), kinds guarded, then auto/confirmed rows are unioned and merged
 records built: the survivor is the most specific schema, then the richer
 record, and keeps its own id. After the waves, `crosswave.reconcile()` and
@@ -235,6 +238,7 @@ def _merge(records: list[dict], schema_names: list[str],
         pending = [e for e in this_pass if e.get("scope_pending")]
         if pending:
             base_rows = [e for e in this_pass if not e.get("scope_pending")]
+            match.guard_stubs(base_rows, by_id)
             match.guard_kinds(base_rows, by_id)
             review.assign_groups(base_rows)
             review.cascade(base_rows)
@@ -255,6 +259,7 @@ def _merge(records: list[dict], schema_names: list[str],
                 e["basis"] = review.scope_basis(e["basis"], sa_, sb_)
                 e["scope_pending"] = False
                 vd.apply(e, verdicts.get(e["id"]))
+        match.guard_stubs(this_pass, by_id)
         match.guard_kinds(this_pass, by_id)
         review.assign_groups(this_pass)
         review.cascade(this_pass)

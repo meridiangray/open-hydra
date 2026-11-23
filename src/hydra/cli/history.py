@@ -3,6 +3,9 @@
     hydra-ctl history [<dir>] status
     hydra-ctl history [<dir>] snapshot -m MESSAGE
     hydra-ctl history [<dir>] log [REF] [-n N]
+    hydra-ctl history [<dir>] save -m MESSAGE [--description D] [--sign]   a named change; the steps since the last save fold under it
+    hydra-ctl history [<dir>] pending               the steps and entities since the last save
+    hydra-ctl history [<dir>] export --git DIR      the saves as git commits (needs git)
     hydra-ctl history [<dir>] diff [A] [B]          A default HEAD, B default the working files
     hydra-ctl history [<dir>] branch [NAME [--at REF] | --delete NAME]
     hydra-ctl history [<dir>] switch BRANCH | -c NEW
@@ -45,6 +48,10 @@ def _ap() -> argparse.ArgumentParser:
     sub.add_parser("status")
     s = sub.add_parser("snapshot"); s.add_argument("-m", "--message", required=True)
     s = sub.add_parser("log"); s.add_argument("ref", nargs="?"); s.add_argument("-n", type=int, default=30)
+    s = sub.add_parser("save"); s.add_argument("-m", "--message", required=True); s.add_argument("--description", default="")
+    s.add_argument("--sign", action="store_true", help="sign it with this machine's key (desktop.json `signing:`)")
+    sub.add_parser("pending")
+    s = sub.add_parser("export"); s.add_argument("--git", required=True, metavar="DIR")
     s = sub.add_parser("diff"); s.add_argument("a", nargs="?", default="HEAD"); s.add_argument("b", nargs="?")
     s = sub.add_parser("branch"); s.add_argument("name", nargs="?"); s.add_argument("--at")
     s.add_argument("--delete", metavar="NAME")
@@ -72,7 +79,7 @@ def _split(argv):
 
 
 _SUBS = {"status", "snapshot", "log", "diff", "branch", "switch", "restore", "merge", "compare", "tag", "gc",
-         "describe", "squash", "relabel"}
+         "describe", "squash", "relabel", "save", "pending", "export"}
 
 
 def _count(d: dict, what: str) -> str:
@@ -100,12 +107,30 @@ def main(argv: list[str] | None = None, say=print) -> int:
     elif a.cmd == "snapshot":
         sid = H.snapshot(root, a.message)
         say(f"{style.verb('Snapshot')} {sid[:12]}" if sid else "nothing changed since the last snapshot")
+    elif a.cmd == "save":
+        sid = H.save(root, a.message, a.description, sign=True if a.sign else None)
+        say(f"{style.verb('Saved')} {sid[:12]}" + (style.aside(" (signed)") if a.sign else ""))
+    elif a.cmd == "pending":
+        res = H.since_last_save(root)
+        if js:
+            return out(res) or 0
+        say(f"{style.plural(len(res['steps']), 'step')} since the last save" + (f": {res['summary']}" if res["summary"] else ""))
+        for e in res["entities"]:
+            say(f"  {e['change']:8} {e['collection']}: {e['name']}")
+        for sid in res["sources"]:
+            say(f"  source   {sid}")
+    elif a.cmd == "export":
+        n = H.export_git(root, a.git)
+        say(f"{style.verb('Exported')} {style.plural(n, 'save')} to {a.git}")
     elif a.cmd == "log":
         rows = H.log(root, a.ref, a.n)
         if js:
-            return out([{k: v for k, v in r.items() if k != "files"} for r in rows]) or 0
+            return out([{**{k: v for k, v in r.items() if k != "files"}, **({"verified": H.verify(r)} if H.is_save(r) else {})}
+                        for r in rows]) or 0
         for r in rows:
             mark = style.aside(" (auto)") if r.get("auto") else ""
+            if H.is_save(r):
+                mark = style.aside(f" (save, {H.verify(r)})")
             merge = style.aside(f" merge of {', '.join(p[:8] for p in r['parents'])}") if len(r["parents"]) > 1 else ""
             say(f"{style.accent(r['id'][:12])} {r['time']} {r['author']}: {r['message']}{mark}{merge}")
         if not rows:

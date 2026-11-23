@@ -1,6 +1,7 @@
 """wiki: read the universe as a wiki.
 
-    hydra-ctl wiki [<dir> | FILE.hydra] serve [--port 8080] [--host 127.0.0.1] [--theme shore|dune|tide|tan|light]
+    hydra-ctl wiki [<dir> | FILE.hydra] serve [--port 8080] [--host 127.0.0.1] [--theme NAME|FILE]
+    hydra-ctl wiki [<dir>] themes                         every theme there is: hydra's, theme files, installed VS Code ones
     hydra-ctl wiki [<dir>] site -o DIR [--states c,p,d] [--publish]
     hydra-ctl wiki [<dir>] check [--format text|json]     what keeps the pages from being complete
     hydra-ctl wiki [<dir>] edges                          what the pages hold, and what draws each relationship
@@ -41,17 +42,18 @@ def _pages(root, say):
 
 def main(argv: list[str] | None = None, say=print) -> int:
     argv = list(argv or [])
-    where = argv.pop(0) if argv and argv[0] not in ("serve", "site", "check", "edges", "sections", "badges", "define", "undefine") and resources.names_archive(argv[0]) else None
+    where = argv.pop(0) if argv and argv[0] not in ("serve", "site", "check", "edges", "sections", "badges", "define", "undefine", "themes") and resources.names_archive(argv[0]) else None
     ap = argparse.ArgumentParser(prog="hydra-ctl wiki", description="Read the universe as a wiki.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("serve"); s.add_argument("--port", type=int, default=8080); s.add_argument("--host", default="127.0.0.1")
-    s.add_argument("--theme", choices=tuple(site.THEMES), default=None,
-                   help="default: wiki.yaml theme.base, else " + site.DEFAULT_THEME)
+    s.add_argument("--theme", default=None,
+                   help="a theme: hydra's (" + ", ".join(site.THEMES) + "), a theme file's or an installed VS Code theme's name (hydra-ctl wiki themes lists them), or a path to a .yaml/.json theme file; default: wiki.yaml theme.base, else " + site.DEFAULT_THEME)
     s = sub.add_parser("site"); s.add_argument("-o", "--out", required=True)
     s.add_argument("--states", default="c,p,d"); s.add_argument("--publish", action="store_true")
-    s.add_argument("--theme", choices=tuple(site.THEMES), default=None,
-                   help="default: wiki.yaml theme.base, else " + site.DEFAULT_THEME)
+    s.add_argument("--theme", default=None,
+                   help="a theme: hydra's (" + ", ".join(site.THEMES) + "), a theme file's or an installed VS Code theme's name (hydra-ctl wiki themes lists them), or a path to a .yaml/.json theme file; default: wiki.yaml theme.base, else " + site.DEFAULT_THEME)
     s = sub.add_parser("check"); s.add_argument("--format", choices=("text", "json"), default="text")
+    sub.add_parser("themes")
     sub.add_parser("edges")
     sub.add_parser("badges")
     sub.add_parser("sections")
@@ -84,6 +86,21 @@ def main(argv: list[str] | None = None, say=print) -> int:
         if not found:
             say("nothing missing: every page has what its records can give it")
         return 0
+    if a.cmd == "themes":
+        from hydra.wiki import themes
+        try:
+            root = resources.archive(where, read_only=True, built=False)
+        except SystemExit:
+            root = None
+        for r in themes.listing(root):
+            say(f"{r['name']:<36} {r['kind']:<8} {r['mode'] or 'light+dark':<11} {r['label']}" + (f"  ({r['from']})" if r['from'] else ""))
+        return 0
+    if getattr(a, "theme", None):                    # an unknown theme stops here, not halfway through a build
+        from hydra.wiki import themes
+        try:
+            themes.load(a.theme, resources.archive(where, read_only=True, built=False))
+        except themes.ThemeError as exc:
+            raise SystemExit(f"hydra: {exc}") from None
     if a.cmd == "serve":
         root = resources.archive(where, read_only=True, built=False)
         _pages(root, say)

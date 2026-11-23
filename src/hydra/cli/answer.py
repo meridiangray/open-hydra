@@ -11,6 +11,12 @@
     cap-<id>  <name> | clear                one of that node's own names; written as
                                             cap-H-<body> when the node has an H, so the
                                             pin holds whichever record names it later
+    end-<record id>  holds | unknown | <YYYY[-MM[-DD]]>@<kind>:<id> | clear
+                                            where an open-ended post stopped (review/cutoffs.py): a
+                                            judgement, kept with its evidence, built as an inferred end
+    geo-H-<body>  <place,place…> | auto | clear
+                                            the places an entity is drawn by first (H, key,
+                                            record id or title of each); auto: geo.yaml's order
 
 The id must be in the last build (`todo --list` shows them). Only that key's line
 in verdicts.yaml is written or removed; the rest of the file, comments
@@ -48,6 +54,22 @@ def value_for(root: Path, key: str, choice: str):
         if choice not in names:
             raise SystemExit(f"hydra: '{choice}' is not one of its names: {names}")
         return choice
+    if key.startswith("geo-"):
+        from hydra.geo import bind
+        from hydra.geo.query import GeoError
+        try:
+            return bind.choice_value(root, key, choice)
+        except GeoError as e:
+            raise SystemExit(f"hydra: {e}") from None
+    if key.startswith("end-"):
+        from hydra.review import cutoffs
+        try:
+            value = cutoffs.choice_value(choice)
+        except ValueError as e:
+            raise SystemExit(f"hydra: {e}") from None
+        if key not in {x["key"] for x in cutoffs.links(root)}:
+            raise SystemExit(f"hydra: '{key}' is not an Occupancy, Employment or Membership with a start and no stated end")
+        return value
     row = _rows(root).get(key)
     if row is None:
         raise SystemExit(f"hydra: no row '{key}' in the last build (see `todo --list`)")
@@ -147,4 +169,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{style.verb('Recorded')} {line}" if line else f"{style.verb('Cleared')} {a.id}")
     if not a.no_build:
         print(build.report(root, build.build_archive(root), verb="Rebuilt"))
+        if key.startswith("geo-"):                  # where an entity is drawn is worked out with the pages
+            from hydra.universe import build as ubuild
+            ubuild.build(root)
     return 0

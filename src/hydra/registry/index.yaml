@@ -1,0 +1,236 @@
+packages:
+- name: example/symbols
+  version: 1.0.0
+  sha256: 4971fb914b1bec3a748a40eca72f5b5b3579acac727ca5c63daebfdc85fc63af
+  description: 'Five Lucide icons (anchor, award, book-open, crown, shield) and badge
+    rules: an anchor on vessels, a crown on people titled king, queen or emperor.'
+  licence:
+  - ISC
+  attribution: Lucide icons (ISC)
+  depends: []
+  provides:
+  - symbology
+  path: example-symbols-1.0.0.hydrapkg
+  size: 3799
+  summary: Five icons and badge rules that mark vessels and titled people.
+  publisher: Hydra
+  tags:
+  - badges
+  - icons
+  category: symbology
+- name: hydra/archetypes
+  version: 1.0.1
+  sha256: 53653798438e038790b7f5ef41f110c545fb80cb921c1c4e6d1b1043ff2a3677
+  description: The 20 kinds of entry hydra measures an archive against, each with
+    its icon, colour and signs.
+  licence:
+  - MIT
+  attribution: Hydra
+  depends: []
+  provides:
+  - archetypes
+  path: hydra-archetypes-1.0.1.hydrapkg
+  size: 3323
+  summary: 'The 20 archetypes Hydra ships: services, missions, bodies and the people
+    around them.'
+  publisher: Hydra
+  tags:
+  - archetypes
+  - classification
+  category: archetypes
+- name: hydra/context-kurdistan
+  version: 2023.12.1
+  sha256: 73334b17fad584a8941def7155f4f1336edce5f6bad463f11dd997a5b2fa2bcc
+  description: The governorates (Al-Sulaimaniyah, Dohuk, Erbil) and 20 districts of
+    the Kurdistan Region of Iraq, cut from geoBoundaries. Installed, they sit on the
+    Atlas as a quiet context layer and answer geo_resolve and geo_query for this archive.
+  licence:
+  - CC-BY-3.0-IGO
+  - CC0-1.0
+  attribution: 'geoBoundaries (William & Mary geoLab), release gbOpen 9469f09: districts
+    from the Iraq Central Statistics Office and OCHA Iraq (CC BY 3.0 IGO), governorates
+    dissolved from them, with names and codes from Wikimedia Commons (CC0 1.0).'
+  depends: []
+  provides:
+  - geo
+  path: hydra-context-kurdistan-2023.12.1.hydrapkg
+  size: 17138
+  summary: 'Kurdistan Region subnational geometries: governorates and districts.'
+  publisher: Hydra
+  tags:
+  - atlas
+  - boundaries
+  - iraq
+  - kurdistan
+  category: geographic-context
+- name: hydra/icons-lucide
+  version: 1.0.0
+  sha256: 1f8443a8ab5596c5d57ff5ce122e91550413ef26b44e00b63ffbebc54e4e2eec
+  description: The 55 Lucide icons Hydra ships, as a set an archive can name and carry.
+  licence:
+  - ISC
+  attribution: Lucide icons (ISC)
+  depends: []
+  provides:
+  - symbology
+  path: hydra-icons-lucide-1.0.0.hydrapkg
+  size: 24110
+  summary: 'Lucide line icons: the ones Hydra draws its chips, badges and archetypes
+    with.'
+  publisher: Hydra
+  tags:
+  - icons
+  - lucide
+  category: icons
+- name: hydra/theme-dune
+  version: 1.0.0
+  sha256: d1fe4e9eb544a441cd2bb674d3e7c673fccc0bda6f8f8948cd3ab7a0b9c5d822
+  description: 'Sand ground, forest-green links and a clay accent: the wiki''s own
+    look. With a dark mode.'
+  licence:
+  - AGPL-3.0-only
+  attribution: Hydra
+  depends: []
+  provides:
+  - themes
+  path: hydra-theme-dune-1.0.0.hydrapkg
+  size: 986
+  summary: 'Sand ground, forest-green links and a clay accent: the wiki''s own look.'
+  publisher: Hydra
+  tags:
+  - colour
+  - light and dark
+  category: theme
+- name: hydra/theme-light
+  version: 1.0.0
+  sha256: 7b18bbd112aeab4bf1a842968837b10c2f80247db14e0c8ab92f3cc910d1686d
+  description: Plain white, black text and blue links, as an encyclopedia page.
+  licence:
+  - AGPL-3.0-only
+  attribution: Hydra
+  depends: []
+  provides:
+  - themes
+  path: hydra-theme-light-1.0.0.hydrapkg
+  size: 788
+  summary: Plain white, black text and blue links, as an encyclopedia page.
+  publisher: Hydra
+  tags:
+  - colour
+  - light
+  category: theme
+- name: hydra/theme-nord
+  version: 1.0.0
+  sha256: ed06a91c7583ba9bc39e4aea929ee64a9355f70320336c1ecb22983c0e3f63ec
+  description: Nord's arctic blues over a light snow ground, with its dark mode.
+  licence:
+  - MIT
+  attribution: Nord palette by Arctic Ice Studio (MIT)
+  depends: []
+  provides:
+  - themes
+  path: hydra-theme-nord-1.0.0.hydrapkg
+  size: 927
+  summary: Nord's arctic blues over a light snow ground, with its dark mode.
+  publisher: Hydra
+  tags:
+  - colour
+  - light and dark
+  category: theme
+  featured: true
+- name: hydra/theme-shore
+  version: 1.0.0
+  sha256: c758ee30af5196315ad861c3f2b93380b04f1871198b290a889974341ed63906
+  description: Warm paper white, teal links, a terracotta accent; rounded corners.
+    With a dark mode.
+  licence:
+  - AGPL-3.0-only
+  attribution: Hydra
+  depends: []
+  provides:
+  - themes
+  path: hydra-theme-shore-1.0.0.hydrapkg
+  size: 974
+  summary: Warm paper white, teal links, a terracotta accent; rounded corners.
+  publisher: Hydra
+  tags:
+  - colour
+  - light and dark
+  category: theme
+- name: hydra/theme-solarized
+  version: 1.0.0
+  sha256: 4c2d8ddae234b2ca0ea4224472bbb86eedc48207b67db58b3fd8e0e9e434db52
+  description: Solarized's cream ground and cyan-blue links, with its dark mode.
+  licence:
+  - MIT
+  attribution: Solarized palette by Ethan Schoonover (MIT)
+  depends: []
+  provides:
+  - themes
+  path: hydra-theme-solarized-1.0.0.hydrapkg
+  size: 1128
+  summary: Solarized's cream ground and cyan-blue links, with its dark mode.
+  publisher: Hydra
+  tags:
+  - colour
+  - light and dark
+  category: theme
+- name: hydra/theme-tan
+  version: 1.0.0
+  sha256: 916278696308d3263fac8e9938e37be40e2d03312fa0da100c89546483ced72c
+  description: Parchment ground, brown links and a classic square layout.
+  licence:
+  - AGPL-3.0-only
+  attribution: Hydra
+  depends: []
+  provides:
+  - themes
+  path: hydra-theme-tan-1.0.0.hydrapkg
+  size: 789
+  summary: Parchment ground, brown links and a classic square layout.
+  publisher: Hydra
+  tags:
+  - colour
+  - light
+  category: theme
+- name: hydra/theme-tide
+  version: 1.0.0
+  sha256: 2579853dfec9a0d8eaf24c6040e1c45ce675c231bb23f223e0bbbf401ea3d1b4
+  description: Pale grey-blue ground with teal links; tighter corners. With a dark
+    mode.
+  licence:
+  - AGPL-3.0-only
+  attribution: Hydra
+  depends: []
+  provides:
+  - themes
+  path: hydra-theme-tide-1.0.0.hydrapkg
+  size: 942
+  summary: Pale grey-blue ground with teal links; tighter corners.
+  publisher: Hydra
+  tags:
+  - colour
+  - light and dark
+  category: theme
+- name: hydra/timeline-dossier
+  version: 1.0.0
+  sha256: fb1d72f59c752e23ce060a861ec6c6ba61bf4e8308747992d8977555ec20e244
+  description: 'Holdings as solid bars with a diamond start, directorships hatched,
+    diplomatic posts as a line; events marked by what they were: a sale, a purchase,
+    a contract, a share transfer, an arrest.'
+  licence:
+  - MIT
+  attribution: Hydra
+  depends: []
+  provides:
+  - timeline
+  path: hydra-timeline-dossier-1.0.0.hydrapkg
+  size: 1478
+  summary: 'Dossier: the Timeline in the colours and marks of holdings, offices and
+    deals.'
+  publisher: Hydra
+  tags:
+  - timeline
+  - deals
+  - offices
+  category: timeline

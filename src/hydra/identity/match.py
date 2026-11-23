@@ -204,6 +204,10 @@ def decide(rec_a: dict, rec_b: dict, pcs: dict, resolved: dict):
     conflict, match_hows, _clashes = compare_detail(rec_a, rec_b, pcs[sp], resolved)
     if not match_hows:
         return None             # shared a candidate word, agreed on nothing: not a pair
+    if all(h == "soft-overlap:date" for h in match_hows) and \
+            _named(rec_a, pcs[rec_a["schema"]]) and _named(rec_b, pcs[rec_b["schema"]]):
+        return None             # a year or month that merely contains the other's date is no evidence: one event dated
+                                # "1985" overlapped every 1985 event (Pollard run: 18 such questions, all noise)
     if conflict:
         status, criteria = "proposed", "distinct field conflict"
     elif is_hard(match_hows):
@@ -259,6 +263,55 @@ def most_specific(schemas) -> str | None:
 
 def chain_ok(schemas) -> bool:
     return most_specific(schemas) is not None
+
+
+def guard_stubs(rows: list[dict], by_id: dict) -> None:
+    """A stub (a bare name standing in for a record) merges on its own only
+    when exactly one entity has its exact name. With two or more namesakes the
+    name is no proof of which one it means, and merging the stub with each
+    would merge the namesakes with one another: every auto row of that stub
+    drops to `proposed`. Namesakes already joined by an auto or confirmed row
+    count as one. A person's `confirmed` row is kept."""
+    parent: dict[str, str] = {}
+
+    def find(x: str) -> str:
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    namesakes: dict[str, set[str]] = {}
+    for e in rows:
+        a, b = by_id.get(e["a"]) or {}, by_id.get(e["b"]) or {}
+        if a.get("_stub") == b.get("_stub"):
+            if not a.get("_stub") and e["status"] in ("auto", "confirmed"):
+                parent[find(e["a"])] = find(e["b"])
+            continue
+        stub, other = (a, b) if a.get("_stub") else (b, a)
+        if _exact_name(stub, other):
+            namesakes.setdefault(stub["id"], set()).add(other["id"])
+    for sid, others in namesakes.items():
+        groups = {find(o) for o in others}
+        if len(groups) < 2:
+            continue
+        for e in rows:
+            if sid in (e["a"], e["b"]) and e["status"] == "auto":
+                e["status"] = "proposed"
+                e["criteria"] = f"same name, {len(groups)} records have it: a name is no proof"
+
+
+def _exact_name(rec_a: dict, rec_b: dict) -> bool:
+    """Do two records share a name exactly (any name field, nicknames aside)?"""
+    def names(r):
+        props = r.get("properties") or {}
+        return [v for p in ("name", "alias") for v in props.get(p) or []]
+    for x in names(rec_a):
+        for y in names(rec_b):
+            cmp = types.compare_name(x, y)
+            if cmp.signal is types.Signal.MATCH and cmp.how == "exact":
+                return True
+    return False
 
 
 def guard_kinds(rows: list[dict], by_id: dict) -> None:

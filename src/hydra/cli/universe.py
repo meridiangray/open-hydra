@@ -14,6 +14,8 @@
     hydra-ctl universe [<dir>] publish H [H ...] | --all  something outside points at them now
     hydra-ctl universe [<dir>] caption H [TEXT]           a universe caption pin (no TEXT: removed)
     hydra-ctl universe [<dir>] show H                     one H as the last build sees it
+    hydra-ctl universe [<dir>] backdrop [--init]          the reference files the universe is drawn against:
+                                                          themes, archetypes, icons, geometry (--init: make the folders)
 
 An H is `H-<state><flags>-<12 characters>`: state c computed (nothing promised:
 a build derived it), p published, d decided; flags 8 redirected, 4 stale
@@ -37,7 +39,7 @@ from hydra.universe import build as ubuild
 from hydra.universe import layer, members, review
 
 SUBS = {"init", "status", "embed", "link", "refresh", "remove", "build", "review", "merge", "reject", "split",
-        "publish", "caption", "show"}
+        "publish", "caption", "show", "backdrop"}
 
 
 def _ap() -> argparse.ArgumentParser:
@@ -59,6 +61,7 @@ def _ap() -> argparse.ArgumentParser:
     s = sub.add_parser("publish"); s.add_argument("hs", nargs="*"); s.add_argument("--all", action="store_true")
     s = sub.add_parser("caption"); s.add_argument("h"); s.add_argument("text", nargs="?")
     s = sub.add_parser("show"); s.add_argument("h")
+    s = sub.add_parser("backdrop"); s.add_argument("--init", action="store_true")
     return ap
 
 
@@ -87,11 +90,26 @@ def main(argv: list[str] | None = None, say=print) -> int:
     where, rest = _split_argv(argv)
     a = _ap().parse_args(rest)
     js = a.format == "json"
-    read_only = a.cmd in ("status", "review", "show")
+    read_only = a.cmd in ("status", "review", "show") or (a.cmd == "backdrop" and not a.init)
     root = resources.archive(where, read_only=read_only, built=False)
 
     if a.cmd == "init":
         say(f"{style.verb('Added')} a universe layer: {style.path(layer.init(root, a.title))}")
+        return 0
+    if a.cmd == "backdrop":
+        from hydra.universe import backdrop
+        if a.init:
+            say(f"{style.verb('Made')} {style.path(backdrop.init(root))}")
+        r = backdrop.report(root)
+        if js:
+            say(json.dumps(r, indent=1, ensure_ascii=False))
+            return 0
+        say(f"{style.path(r['path'])}" + ("" if r["exists"] else "  (none yet: --init makes it)"))
+        for name, d in r["datasets"].items():
+            say(f"  dataset {name}: " + ", ".join(f"{k} {v}" for k, v in (d or {}).items()))
+        for kind, files in r["files"].items():
+            if files:
+                say(f"  {kind}: {', '.join(files)}")
         return 0
     layer.read_manifest(root)                       # every other command needs the layer
     if a.cmd == "status":

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Docs manager</title>
+<style>
+:root{--bg:#f6ede7;--panel:#fffaf7;--ink:#22201d;--quiet:#74675f;--line:#e6d2c6;--accent:#1b5e52;--warn:#9a5b13;--bad:#a2342b;--ok:#1b5e52;--serif:Georgia,serif;--sans:'Segoe UI',system-ui,sans-serif;--mono:Consolas,monospace}
+@media(prefers-color-scheme:dark){:root{--bg:#141618;--panel:#1a1d20;--ink:#ece8e3;--quiet:#9a9fa3;--line:#2c3135;--accent:#84c7bb;--warn:#d9a45b;--bad:#e58a82;--ok:#84c7bb}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);height:100vh;display:grid;grid-template-columns:19rem minmax(0,1fr) 20rem;grid-template-rows:auto minmax(0,1fr)}
+header{grid-column:1/-1;display:flex;gap:1rem;align-items:center;padding:.6rem 1rem;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font:normal 1.25rem var(--serif);margin:0}
+.bar{flex:1;max-width:28rem;height:.6rem;border-radius:.3rem;background:var(--line);display:flex;overflow:hidden}
+.bar i{display:block;height:100%}.bar .v{background:var(--ok)}.bar .r{background:#c9a34a}.bar .f{background:var(--bad)}
+.sum{color:var(--quiet);font-size:.85rem}
+button{font:inherit;padding:.3rem .7rem;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+nav{overflow:auto;border-right:1px solid var(--line);padding:.5rem 0}
+nav h3{margin:.8rem 1rem .2rem;font:600 .72rem var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--quiet)}
+nav a{display:block;padding:.3rem 1rem;color:var(--ink);text-decoration:none;cursor:pointer;border-left:3px solid transparent}
+nav a:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}nav a.on{border-left-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+nav a small{display:block;color:var(--quiet);font-size:.75rem}
+main{overflow:auto;padding:1rem 1.5rem 4rem}
+.sec{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:0 0 .7rem;max-width:62rem}
+.sec>.top{display:flex;gap:.6rem;align-items:center;padding:.5rem .8rem;cursor:pointer}
+.sec .t{flex:1;min-width:0;font-family:var(--serif);font-size:1.02rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill{font-size:.72rem;padding:.1rem .5rem;border-radius:1rem;border:1px solid var(--line);color:var(--quiet);white-space:nowrap}
+.pill.verified{color:var(--ok);border-color:var(--ok)}.pill.review{color:var(--warn);border-color:var(--warn)}.pill.flag{color:var(--bad);border-color:var(--bad)}
+.body{display:none;border-top:1px solid var(--line);padding:.8rem}.sec.open .body{display:block}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}@media(max-width:1100px){.cols{grid-template-columns:1fr}}
+textarea{width:100%;min-height:14rem;resize:vertical;font:13px/1.5 var(--mono);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:.6rem}
+iframe{width:100%;min-height:14rem;border:1px solid var(--line);border-radius:6px;background:#fff}
+.meta{display:grid;grid-template-columns:auto 1fr;gap:.4rem .8rem;margin-top:.7rem;align-items:center;font-size:.88rem}
+.meta input{width:100%;font:inherit;padding:.25rem .5rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem;align-items:center}
+.err{color:var(--bad);font-size:.88rem}.quiet{color:var(--quiet);font-size:.85rem}
+pre.log{white-space:pre-wrap;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.7rem;max-width:62rem;font:12px/1.4 var(--mono)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem;max-width:62rem;margin-bottom:.8rem}
+.card h2{font:normal 1.2rem var(--serif);margin:0 0 .5rem}
+aside{overflow:auto;border-left:1px solid var(--line);padding:.8rem 1rem;display:flex;flex-direction:column;gap:.6rem}
+aside h2{font:normal 1.1rem var(--serif);margin:0;display:flex;justify-content:space-between;align-items:baseline}
+aside input#todoIn{width:100%;font:inherit;padding:.45rem .6rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.scope{display:flex;gap:.8rem;font-size:.82rem;color:var(--quiet)}.scope label{cursor:pointer}
+.todo{display:flex;gap:.5rem;align-items:flex-start;padding:.4rem .5rem;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.todo.done span.tx{text-decoration:line-through;color:var(--quiet)}
+.todo .tx{flex:1;min-width:0;overflow-wrap:anywhere;cursor:text}.todo small{display:block;color:var(--quiet);font-size:.72rem;cursor:pointer}
+.todo button.x{border:0;background:none;color:var(--quiet);padding:0 .2rem}.todo input[type=checkbox]{margin-top:.25rem}
+@media(max-width:1000px){body{grid-template-columns:15rem minmax(0,1fr)}aside{display:none}}
+</style></head><body>
+<header><h1>Docs manager</h1><div class="bar" id="bar" title="verified / review / needs attention"></div><span class="sum" id="sum"></span>
+<button onclick="home()">Overview</button></header>
+<nav id="nav"></nav><main id="main"></main>
+<aside><h2>To do <span class=quiet id=todoCount></span></h2>
+<input id=todoIn placeholder="Add a note, press Enter" maxlength=500 autocomplete=off>
+<div class=scope><label><input type=radio name=sc value=all checked> All</label><label><input type=radio name=sc value=page> This page</label><label><input type=checkbox id=showDone checked> Done</label></div>
+<div id=todoList></div></aside>
+<script>
+const TOKEN="__TOKEN__";
+const $=(s,e=document)=>e.querySelector(s), esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const get=async u=>{const r=await fetch(u);const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j};
+const post=async(u,d)=>{const r=await fetch(u,{method:'POST',headers:{'X-Docs-Token':TOKEN,'Content-Type':'application/json'},body:JSON.stringify(d)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j};
+let OV=null, PAGE=null;
+async function refresh(){
+  OV=await get('/api/overview');
+  const t=OV.total, n=t.draft+t.review+t.verified+t.flagged||1;
+  $('#bar').innerHTML=`<i class=v style="width:${t.verified/n*100}%"></i><i class=r style="width:${t.review/n*100}%"></i><i class=f style="width:${t.flagged/n*100}%"></i>`;
+  $('#sum').textContent=`${t.verified}/${n} verified · ${t.review} in review · ${t.flagged} need attention`;
+  let h='',sec=null;
+  for(const p of OV.pages){
+    if(p.section!==sec){sec=p.section;h+=`<h3>${esc(sec||'Pages')}</h3>`}
+    const c=p.counts;
+    h+=`<a data-p="${esc(p.page)}" class="${p.page===PAGE?'on':''}" onclick="openPage('${esc(p.page)}')">${esc(p.title)}<small>${esc(p.page)} · ${c.verified}/${p.sections} verified${c.flagged?` · <b style="color:var(--bad)">${c.flagged} flagged</b>`:''}</small></a>`;
+  }
+  $('#nav').innerHTML=h;
+}
+async function home(){
+  PAGE=null; await refresh();
+  const ex=OV.examples, orph=OV.orphans;
+  $('#main').innerHTML=`
+  <div class=card><h2>Checks</h2>
+   <div class=row><button id=bEx>Check example outputs</button><button id=bBuild>mkdocs build --strict</button><button id=bCov>Command coverage</button></div>
+   <p class=quiet>Examples last checked: ${ex.checked_at?esc(ex.checked_at):'never'}${ex.changed.length?` · ${ex.changed.length} changed: ${esc(ex.changed.join(', '))}`:ex.checked_at?' · all current':''}</p>
+   <pre class=log id=log hidden></pre><div id=cov></div></div>
+  ${orph.length?`<div class=card><h2>Orphaned records</h2><p class=quiet>Progress records whose section no longer exists:</p><p>${orph.map(esc).join('<br>')}</p><button id=bPrune>Remove them</button></div>`:''}
+  <div class=card><h2>How tracking works</h2><p class=quiet>Mark a section <b>verified</b> after checking it against the code. It shows <b>edited</b> if its text changes afterwards, and <b>stale</b> if a code file you linked to it, or an example it embeds, changes. Progress is kept in <code>guide/docs-status.yaml</code>, not in the pages.</p></div>`;
+  $('#bEx').onclick=()=>job('/api/check/examples'); $('#bBuild').onclick=()=>job('/api/check/build');
+  $('#bCov').onclick=async()=>{const c=await get('/api/coverage');$('#cov').innerHTML=c.error?`<p class=err>${esc(c.error)}</p>`:`<p>${c.commands.length-c.undocumented.length}/${c.commands.length} commands mentioned in the docs.</p>${c.undocumented.length?`<p class=err>Not mentioned: ${c.undocumented.map(esc).join(', ')}</p>`:''}`};
+  if($('#bPrune'))$('#bPrune').onclick=async()=>{await post('/api/prune',{});home()};
+}
+async function job(url){
+  const log=$('#log');log.hidden=false;log.textContent='Running…';
+  try{await post(url,{})}catch(e){log.textContent=e.message;return}
+  const t=setInterval(async()=>{const j=await get('/api/job');
+    if(!j.running){clearInterval(t);log.textContent=(j.code===0?'OK\n':'Exit code '+j.code+'\n')+j.log;refresh();if(j.name==='examples')setTimeout(()=>PAGE||home(),0)}},1500);
+}
+async function openPage(p){
+  PAGE=p; await refresh();
+  const d=await get('/api/page?page='+encodeURIComponent(p));
+  $('#main').innerHTML=d.sections.map((s,i)=>secHtml(s,i)).join('');
+  d.sections.forEach((s,i)=>wire(s,i));
+}
+function pill(s){return s.flags.length?s.flags.map(f=>`<span class="pill flag">${esc(f)}</span>`).join(''):`<span class="pill ${s.status}">${s.status}</span>`}
+function secHtml(s,i){return `<div class=sec id=s${i}><div class=top onclick="this.parentNode.classList.toggle('open')"><span class=t style="padding-left:${Math.max(0,s.level-1)*0.9}rem">${esc(s.title)}</span>${pill(s)}<span class=quiet>${s.lines} lines</span></div><div class=body></div></div>`}
+function wire(s,i){
+  const box=$('#s'+i), body=$('.body',box);
+  body.innerHTML=`<div class=cols><div><textarea spellcheck=true>${esc(s.text)}</textarea></div><div><iframe sandbox></iframe></div></div>
+   <div class=meta><label>Code described</label><input class=code placeholder="src/hydra/cli/importer.py, src/hydra/importmap.py" value="${esc(s.code.join(', '))}">
+   <label>Note</label><input class=note value="${esc(s.note)}"></div>
+   ${s.snippets.length?`<p class=quiet>Embeds examples: ${s.snippets.map(esc).join(', ')}</p>`:''}
+   <div class=row><button class=primary data-a=save>Save text</button>
+    <button data-a=draft>Draft</button><button data-a=review>In review</button><button data-a=verified>Mark verified</button>
+    <span class=err></span><span class=quiet></span></div>`;
+  const ta=$('textarea',body), fr=$('iframe',body), err=$('.err',body), msg=$('.quiet:last-child',body);
+  let hash=s.hash, tm;
+  const prev=async()=>{try{const r=await post('/api/preview',{text:ta.value});fr.srcdoc=`<style>body{font:14px/1.5 system-ui;margin:.6rem;color:#222}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:2px 6px}pre{background:#f4f4f4;padding:.5rem;overflow:auto}code{background:#f4f4f4}</style>`+r.html}catch(e){fr.srcdoc=esc(e.message)}};
+  ta.oninput=()=>{clearTimeout(tm);tm=setTimeout(prev,300)};
+  box._prev=prev;
+  $('.top',box).addEventListener('click',()=>{if(!fr.srcdoc)prev()});
+  const meta=()=>({code:$('.code',body).value.split(',').map(x=>x.trim()).filter(Boolean),note:$('.note',body).value});
+  body.onclick=async ev=>{
+    const a=ev.target.dataset.a; if(!a)return; err.textContent='';msg.textContent='';
+    try{
+      if(a==='save'){const r=await post('/api/save',{page:PAGE,id:s.id,hash,text:ta.value});msg.textContent='Saved';await openPageKeep(i)}
+      else{ if(a==='verified'&&ta.value!==s.text){err.textContent='Save the text first.';return}
+        await post('/api/status',{page:PAGE,id:s.id,status:a,...meta()});msg.textContent='Updated';await openPageKeep(i)}
+    }catch(e){err.textContent=e.message}
+  };
+}
+async function openPageKeep(i){const y=$('#main').scrollTop;const open=[...document.querySelectorAll('.sec.open')].map(e=>e.id);
+  await openPage(PAGE);open.forEach(id=>{const e=document.getElementById(id);if(e){e.classList.add('open');e._prev()}});$('#main').scrollTop=y}
+let TODOS=[];
+const when=t=>t?new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'}):'';
+function renderTodos(){
+  const scope=document.querySelector('input[name=sc]:checked').value, showDone=$('#showDone').checked;
+  const open=TODOS.filter(t=>!t.done).length; $('#todoCount').textContent=`${open} open`;
+  const rows=TODOS.filter(t=>(scope==='all'||t.page===PAGE)&&(showDone||!t.done)).sort((a,b)=>a.done-b.done||b.created.localeCompare(a.created));
+  $('#todoList').innerHTML=rows.length?rows.map(t=>`<div class="todo ${t.done?'done':''}" data-id=${t.id}><input type=checkbox ${t.done?'checked':''}><div class=tx><span class=tx>${esc(t.text)}</span><small data-go="${esc(t.page||'')}">${t.page?esc(t.page)+' · ':''}${t.done?'done '+when(t.done_at):when(t.created)}</small></div><button class=x title=Delete>×</button></div>`).join(''):'<p class=quiet>Nothing here yet.</p>';
+}
+async function loadTodos(){TODOS=(await get('/api/todos')).todos;renderTodos()}
+async function todo(op,d){try{TODOS=(await post('/api/todo/'+op,d)).todos;renderTodos()}catch(e){alert(e.message)}}
+$('#todoIn').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.value.trim()){todo('add',{text:e.target.value,page:PAGE});e.target.value=''}});
+$('#todoList').addEventListener('click',e=>{
+  const row=e.target.closest('.todo');if(!row)return;const id=row.dataset.id;
+  if(e.target.type==='checkbox')todo('toggle',{id});
+  else if(e.target.classList.contains('x'))todo('delete',{id});
+  else if(e.target.dataset.go)openPage(e.target.dataset.go);
+});
+$('#todoList').addEventListener('dblclick',e=>{
+  const row=e.target.closest('.todo');if(!row||!e.target.classList.contains('tx'))return;
+  const t=TODOS.find(x=>x.id===row.dataset.id),v=prompt('Edit note',t.text);if(v!==null)todo('edit',{id:t.id,text:v});
+});
+document.querySelectorAll('input[name=sc],#showDone').forEach(e=>e.addEventListener('change',renderTodos));
+const _open=openPage, _home=home;
+openPage=async p=>{await _open(p);renderTodos()}; home=async()=>{await _home();renderTodos()};
+loadTodos(); home();
+</script></body></html>

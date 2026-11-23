@@ -26,7 +26,7 @@ from pathlib import Path
 
 import yaml
 
-from hydra import layout, resources
+from hydra import layout, manifest, resources
 from hydra.cli import style
 
 ACTIONS = ("off", "on", "restore")
@@ -49,18 +49,8 @@ def _args(argv):
 
 
 def set_off(root, off: set[str]) -> None:
-    """Write `defaults_off:` in hydra.yaml (removed when empty), touching only that line."""
-    m = Path(root) / layout.MANIFEST
-    lines = [l for l in m.read_text(encoding="utf-8").split("\n")
-             if not re.match(rf"^{resources.OFF_KEY}\s*:", l)]
-    while lines and lines[-1] == "":
-        lines.pop()
-    if off:
-        lines.append(f"{resources.OFF_KEY}: [{', '.join(n for n in resources.SWITCHABLE if n in off)}]")
-    text = "\n".join(lines) + "\n"
-    if resources.defaults_off_doc(yaml.safe_load(text) or {}) != off:
-        raise SystemExit(f"hydra: could not write {resources.OFF_KEY} to {m} safely; file left unchanged")
-    m.write_text(text, encoding="utf-8")
+    """Write `defaults_off:` in hydra.yaml (removed when empty): a manifest key like any other."""
+    manifest.set_defaults_off(root, off)
 
 
 def status(root, say) -> int:

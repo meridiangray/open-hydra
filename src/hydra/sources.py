@@ -61,7 +61,7 @@ def catalog(root) -> dict[str, dict]:
     (its index), and its title is "<document title> p.<n>"."""
     props: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
     meta: dict[str, tuple] = {}
-    for r in resources.read_jsonl(Path(root) / layout.CLAIMS_JSONL):
+    for r in resources.read_jsonl_kept(Path(root) / layout.CLAIMS_JSONL):
         props[r["entity"]][r["prop"]].append(r["value"])
         meta.setdefault(r["entity"], (r.get("schema") or "", r.get("collection") or ""))
     first = lambda e, k: ((props.get(e) or {}).get(k) or [""])[0]
@@ -104,7 +104,7 @@ def report(root, entity_ids=None, source_ids=None) -> dict:
     them."""
     nodes, docs = resources.declared_nodes(root), catalog(root)
     via: dict[tuple, set] = defaultdict(set)          # (source, entity) -> the records citing it
-    for r in resources.read_jsonl(Path(root) / layout.CLAIMS_JSONL):
+    for r in resources.read_jsonl_kept(Path(root) / layout.CLAIMS_JSONL):
         if r["prop"] == WORD and r.get("record") and r["value"] in docs:
             via[(r["value"], r["entity"])].add(r["record"])
     ids = [i for i in (entity_ids if entity_ids is not None else sorted(nodes)) if i in nodes]

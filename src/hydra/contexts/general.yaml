@@ -1,0 +1,26 @@
+name: general
+title: General
+use_when: >-
+  The cautious default: no more specific brief fits, or an agent works with no one to confirm a choice.
+keep:
+  - Facts the source states, about the people and bodies that act in it.
+  - Each fact at the precision the source gives.
+drop:
+  - What the source does not state.
+  - Outside lookups and background the source does not carry.
+gap_fill: Keep nothing the source does not state; raise it as a question for the person.
+schemas: [Person, Organization, Event, Membership, Employment, UnknownLink]
+basis:
+  estimated: The source says about, some, roughly, or gives a range.
+  reported: The source attributes the claim to someone else.
+dates: Keep each date at the precision the source gives; never fill out a day or month.
+charts: []
+route: [enrich, close-out]
+collections:
+  - {name: actors, holds: the people and bodies the source names}
+  - {name: events, holds: what happened, with its date and place}
+gate:
+  - Which part of the document is in scope: all of it, or a section?
+signals:
+  schemas: []
+  words: []

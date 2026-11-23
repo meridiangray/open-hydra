@@ -21,7 +21,7 @@ from hydra.cli import style
 from hydra.cli.answer import set_verdict
 
 KINDS = {"merges": ("merge-",), "placements": ("place-",), "references": ("ref-",), "captions": ("cap-",),
-         "stubs": ("stub-",)}
+         "stubs": ("stub-",), "primaries": ("geo-",), "ends": ("end-",), "dates": ("date-",)}
 
 
 def main(argv: list[str] | None = None, ask=input, say=print) -> int:

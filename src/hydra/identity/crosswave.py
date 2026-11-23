@@ -62,6 +62,7 @@ def reconcile(passes, indices: dict, survivors: dict, verdicts: dict,
     # forks are found and grouped on the rules' own verdicts, THEN a human's
     # verdict is applied, so an explicit confirm picks a branch of the fork
     # instead of tripping the kind guard
+    match.guard_stubs(rows, final)
     match.guard_kinds(rows, final)
     review.assign_groups(rows)
     for row in rows:
