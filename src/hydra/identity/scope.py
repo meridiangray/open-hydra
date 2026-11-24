@@ -23,21 +23,21 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from hydra import schema
+from hydra.schema import loader as schema
 from hydra.identity import match, order, types
+from hydra.structure.direction import infer_direction
 
 
 def scope_families(fam: dict, schema_names: list[str]) -> list[dict]:
     """Vertical edge schemas whose parent end ranges ONLY over Organization
     descendants (Membership, Directorship, Employment): the relations that
     mean "attached to an organization"."""
-    from hydra.structure import fold as fold_mod
     out = []
     for sname in sorted(schema_names):
         sc = schema.SCHEMA[sname]
         if sc.get("abstract") or not sc.get("edge"):
             continue
-        d = fold_mod.infer_direction(sname, fam)
+        d = infer_direction(sname, fam)
         if d["kind"] != "vertical":
             continue
         props = schema.resolve(sname)["props"]

@@ -5,8 +5,8 @@ import json
 import pytest
 import yaml
 
-from hydra import packages as P
-from hydra.wiki import bazaar
+from hydra.machine import packages as P
+from hydra.wiki.look import bazaar
 
 THEME = """label: Tint map
 base: dune
@@ -87,7 +87,6 @@ def test_the_built_in_registry_has_geographic_contexts_and_no_map_styles():
 
 
 def test_an_installed_context_is_this_archives_only_and_answers_resolve_and_query(env):
-    from hydra import layout
     from hydra.geo import bind, query
     tmp, root = env
     P.install("hydra/context-kurdistan", root=root, registries=[str(P.BUILTIN)])

@@ -3,9 +3,11 @@ import shutil
 
 import pytest
 
-from hydra import archetypes, enrichlog, layout, suggest
+from hydra.shape import archetypes
+from hydra.enrich import enrichlog, suggest
 from hydra.review import verdicts as vd
-from hydra.wiki import reviewqueue, suggestview
+from hydra.wiki.pages import reviewqueue
+from hydra.wiki.labels import suggestview
 from test_suggest import body, case, of, register  # noqa: F401  (the fixtures)
 
 

@@ -5,8 +5,8 @@ import pytest
 import yaml
 
 from _template import copy_template  # noqa: E402
-from hydra import collectionops as ops  # noqa: E402
-from hydra import collections_io, history, layout, manifest, resources  # noqa: E402
+from hydra.records import collectionops as ops  # noqa: E402
+from hydra.archive import collections_io, history, layout, manifest, resources  # noqa: E402
 
 
 def rec(i, name, schema="Person", **props):
@@ -58,7 +58,7 @@ def test_nothing_is_written_without_confirm(arch):
 
 
 def test_rename_keeps_ids_views_groups_and_prefix(arch):
-    from hydra import build
+    from hydra.build import run as build
     build.build_archive(arch)
     was = built_ids(arch)
     out = ops.rename(arch, "people", "folk", confirm=True, who="t")
@@ -133,7 +133,7 @@ def test_move_refuses_the_whole_batch_when_one_cannot_go(arch):
 
 
 def test_move_round_trip_loses_nothing(arch):
-    from hydra import build
+    from hydra.build import run as build
     build.build_archive(arch)
     was = built_ids(arch)
     ops.move(arch, ["ann", "bob"], "orgs", confirm=True)

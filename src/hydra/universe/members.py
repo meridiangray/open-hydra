@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from hydra import layout
+from hydra.archive import layout, packer, packfile
 from hydra.universe import layer
 
 
@@ -29,16 +29,15 @@ def _rel(path: Path, base: Path) -> str:
 
 
 def embed(root, archive, name: str) -> Path:
-    from hydra.cli import pack as hpack
     doc = layer.read_manifest(root)
     _check_name(doc, name)
-    dest = Path(root) / layout.UNIVERSE_MEMBERS / f"{name}{hpack.SUFFIX}"
+    dest = Path(root) / layout.UNIVERSE_MEMBERS / f"{name}{packfile.SUFFIX}"
     dest.parent.mkdir(parents=True, exist_ok=True)
     archive = Path(archive)
     if archive.is_file():
         dest.write_bytes(archive.read_bytes())
     else:                                # its own history and builds stay home: the snapshot is its data
-        hpack.pack(archive, dest, with_parsed=False, force=True, with_history=False)
+        packer.pack(archive, dest, with_parsed=False, force=True, with_history=False)
     doc["members"][name] = {"pack": f"members/{dest.name}"}
     layer.write_manifest(root, doc)
     return dest

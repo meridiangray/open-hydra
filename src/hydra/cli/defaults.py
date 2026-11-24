@@ -18,15 +18,13 @@ every changed file beside it (`<file>.<time>.bak`), then waits: Enter
 proceeds, anything else cancels (`--yes` skips the wait). It does not rebuild."""
 from __future__ import annotations
 
-import re
 import shutil
 import sys
 from datetime import datetime
-from pathlib import Path
 
-import yaml
 
-from hydra import layout, manifest, resources
+from hydra.archive import manifest, resources
+from hydra.build.run import open_archive
 from hydra.cli import style
 
 ACTIONS = ("off", "on", "restore")
@@ -105,7 +103,7 @@ def main(argv: list[str] | None = None, ask=input, say=print) -> int:
         say(USAGE)
         return 0
     action, d, names, flags = _args(argv)
-    root = resources.archive(d, read_only=not action)
+    root = open_archive(d, read_only=not action)
     if not action:
         return status(root, say)
     if action in ("off", "on"):

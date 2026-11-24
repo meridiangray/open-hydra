@@ -5,10 +5,12 @@ import shutil
 
 import pytest
 
-from hydra import archetypes, articles, suggest
+from hydra.shape import archetypes
+from hydra.enrich import suggest
+from hydra.records import articles
 from hydra.cli import main as cli
 from hydra.geo import bind
-from hydra.universe import build as ubuild, table, review
+from hydra.universe import table, review
 
 from test_suggest import P, case, register  # noqa: F401  (fixtures)
 

@@ -2,11 +2,11 @@
 the default schema is the package's, an archive without upstream FTM types is
 layered over it file by file, and a cached result is dropped when a file changes."""
 import os
-import shutil
 from pathlib import Path
 
 
-from hydra import resources, schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
+from hydra.archive import resources  # noqa: E402
 from hydra.identity import classify  # noqa: E402
 from _template import copy_template  # noqa: E402
 from _paths import TEMPLATE as TEMPLATE_DIR  # noqa: E402

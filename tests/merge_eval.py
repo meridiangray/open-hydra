@@ -20,7 +20,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 sys.path.insert(0, str(HERE))
 
 from _template import copy_template  # noqa: E402
-from hydra import build  # noqa: E402
+from hydra.build import run as build  # noqa: E402
 
 CORPUS = HERE / "corpus2"
 

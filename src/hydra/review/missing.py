@@ -8,7 +8,7 @@ Each is one question, `date-<record id>.<property>`. The answer is a date and th
     cards(root)                the open questions, as the Review page's "Dates" cards
     set_date(root, rec, prop, date, state)
                                write one date onto a record of this archive, as one history step; with no source it
-                               needs a state (hydra.labels.STATES, or "approximate" = `_meta.approx: circa`), kept in
+                               needs a state (hydra.sources.provenance.STATES, or "approximate" = `_meta.approx: circa`), kept in
                                `_meta.basis` like every other unsourced value (the New entity and quick-change path)
 """
 from __future__ import annotations
@@ -16,7 +16,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from hydra import collectionops as ops, collections_io, dates, labels, layout, resources, schema
+from hydra.records import collectionops as ops
+from hydra.sources import provenance
+from hydra.schema import dates, loader as schema, wdprops
+from hydra.archive import collections_io, layout, resources
 from hydra.review import verdicts as vd
 
 KEY = "date-"
@@ -24,7 +27,7 @@ RULES = (("Person", "deathDate", "birthDate", "When was {who} born?"),
          ("Organization", "dissolutionDate", "incorporationDate", "When was {who} founded?"))
 LINK = {"Occupancy": "When did {who} start in {post}?", "Employment": "When did {who} start at {post}?",
         "Membership": "When did {who} join {post}?"}
-STATES = tuple(labels.STATES) + ("approximate",)
+STATES = tuple(provenance.STATES) + ("approximate",)
 _DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 
 
@@ -137,7 +140,6 @@ def set_date(root, rec_id: str, prop: str, date: str, state: str) -> str:
         rec.setdefault("_meta", {}).setdefault("approx", {})[prop] = "circa"
     else:
         rec.setdefault("_meta", {}).setdefault("basis", {})[prop] = state
-    from hydra import wdprops
     wdprops.stamp(rec, prop, rec.get("schema"), root)
     kind = rec.get("schema") or ""
     label = schema.resolve(kind)["props"][prop]["label"] if kind in schema.SCHEMA and prop in schema.resolve(kind)["props"] else prop

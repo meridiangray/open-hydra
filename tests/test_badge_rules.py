@@ -4,8 +4,10 @@ import re
 import pytest
 import yaml
 
-from hydra import layout
-from hydra.wiki import badges, site, symbology, views
+from hydra.archive import layout
+from hydra.wiki import site
+from hydra.wiki.views import methods as views
+from hydra.wiki.look import badges, symbology
 from test_wiki import dynasty
 
 OLD = {   # the regexes the built-in rules were written as, before they became `when:`

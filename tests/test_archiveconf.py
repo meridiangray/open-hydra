@@ -8,9 +8,9 @@ import urllib.request
 
 import pytest
 
-from hydra import history, layout
-from hydra.universe import build
-from hydra.wiki import archiveconf as ac, site
+from hydra.archive import history, layout
+from hydra.wiki import site
+from hydra.wiki.pages import archiveconf as ac
 
 from test_wiki import dynasty
 
@@ -157,7 +157,8 @@ def test_front_page_welcome_uses_the_wiki_header(root):
     ac.set_header(root, "Testa Wiki", "")
     ac.rebuild(root)
     w = site.Wiki(root)
-    from hydra.wiki import landing, site as _s
+    from hydra.wiki import site as _s
+    from hydra.wiki.pages import landing
     assert "Welcome to Testa Wiki" in landing.hero(w, _s.Links(static=False))
 
 
@@ -231,7 +232,7 @@ def test_save_button_script_finds_its_status_line_outside_the_form(root):
     the click handler threw before it posted. The line must exist outside the form, and the script must look it up
     page-wide."""
     import re
-    from hydra.wiki import assets
+    from hydra.wiki.look import assets
     w = site.Wiki(root)
     page = w.render_archive_settings(site.Links(static=False))
     main = page[page.index("class=ac-main"):page.index("class=ac-col")]
@@ -243,8 +244,8 @@ def test_save_button_script_finds_its_status_line_outside_the_form(root):
 
 def test_description_is_stored_in_hydra_yaml_and_shown_on_the_front_page(root):
     import yaml
-    from hydra import layout
-    from hydra.wiki import landing
+    from hydra.archive import layout
+    from hydra.wiki.pages import landing
     text = "First paragraph.\n\nSecond <b>one</b>."
     ac.save(root, {"description": text})
     assert yaml.safe_load((root / layout.MANIFEST).read_text(encoding="utf-8"))["description"] == text
@@ -267,7 +268,7 @@ def test_archive_page_has_steppers_align_buttons_collections_and_no_theme_or_vie
     assert "data-step=0.05" in page and "data-step=0.005" in page and "data-d=1" in page and "data-d=-1" in page
     assert page.count("class=ac-al ") == 3 and "data-v=right" in page and "aria-pressed=true" in page.split("data-v=right")[1][:120]
     assert "<h2>Title</h2>" in page and "<h2>Collections</h2>" in page and "class=ac-colls" in page
-    from hydra.wiki import assets
+    from hydra.wiki.look import assets
     js = assets.script("archiveconf.js")
     assert "'theme'" not in js and "wheel" in js
 

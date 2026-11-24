@@ -23,9 +23,11 @@ import shutil
 import sys
 from pathlib import Path
 
-from hydra import layout, resources
-from hydra.ingest import default_prefix, valid_prefix
-from hydra.cli import style
+from hydra.archive import layout, resources
+from hydra.build.run import ensure_built
+from hydra.records.ingest import default_prefix, valid_prefix
+from hydra.cli import pack as pack_cli, style
+from hydra.universe import layer
 
 
 def create(dest, name: str = "", prefix: str = "", universe: bool = True) -> Path:
@@ -44,7 +46,6 @@ def create(dest, name: str = "", prefix: str = "", universe: bool = True) -> Pat
                   text, count=1)
     manifest.write_text(text, encoding="utf-8")
     if universe:
-        from hydra.universe import layer
         layer.init(dest)
     return dest
 
@@ -78,11 +79,10 @@ def main(argv: list[str] | None = None, say=print, ask=None) -> int:
     if resources.is_pack(a.dir):
         if a.name or a.prefix:
             raise SystemExit("hydra: a .hydra carries its own name and prefix; --name and --prefix are for a new archive")
-        from hydra.cli.pack import unpack
-        dest, index = unpack(a.dir)
+        dest, index = pack_cli.unpack(a.dir)
         say(f"{style.verb('Opened')} {a.dir} into {style.path(dest)} {style.aside('(%d files)' % len(index['files']))}")
         if not index.get("parsed"):
-            resources.ensure_built(dest)
+            ensure_built(dest)
         return 0
     if resources.is_archive(a.dir):
         raise SystemExit(f"hydra: {a.dir} is already an archive "

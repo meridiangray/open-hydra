@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from hydra import schema
+from hydra.schema import loader as schema
 
 DATATYPE_FITS = {                        # Wikidata datatype -> the FtM field types it can fill
     "time": {"date"}, "quantity": {"number"}, "external-id": {"identifier"}, "url": {"url"},

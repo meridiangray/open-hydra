@@ -90,3 +90,23 @@ def usage(text: str):
     """A command used wrongly: its usage on stderr, exit status 2 (as argparse does)."""
     print(text, file=sys.stderr)
     raise SystemExit(2)
+
+
+def tree(model: list[dict], ascii: bool = False) -> str:
+    """The record tree model as text: box-drawing, or `|-- \-- |` with ascii."""
+    tee, ell, vert = ("|-- ", "\-- ", "|   ") if ascii else ("├── ", "└── ", "│   ")
+    lines: list[str] = []
+
+    def rec(n, prefix, conn):
+        lines.append(aside(prefix + conn) + styled(n["_parts"] + ([(" ^", "aside")] if n.get("dup") else [])))
+        inner = prefix if not conn else prefix + ("    " if conn == ell else vert)
+        for a in n.get("also") or []:                 # names only: never expanded, so never a loop
+            lines.append(aside(f"{inner}{vert[0] if n.get('children') else ' '} {a}"))
+        for i, c in enumerate(n.get("children") or []):
+            rec(c, inner, ell if i == len(n["children"]) - 1 else tee)
+
+    for k, r in enumerate(model):
+        if k and "group" in r and r["group"] != model[k - 1].get("group"):
+            lines.append("")                          # a blank line between unconnected groups
+        rec(r, "", "")
+    return "\n".join(lines) + "\n"

@@ -4,12 +4,10 @@ classify.py, order.py and index.py compose correctly, and the named
 acceptance bar from the original outline: "Wallace Wright" must never
 silently resolve to "Wallace Wright Jr."
 """
-import glob
 import json
-from pathlib import Path
 
 
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import merge as m  # noqa: E402
 
 from _paths import HYDRA as ROOT  # noqa: E402

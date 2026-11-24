@@ -29,7 +29,7 @@ from functools import partial
 
 from pathlib import Path
 
-from hydra import schema
+from hydra.schema import loader as schema
 from hydra.identity import (
     classify, crosswave, index as index_mod, match, order, scope as scope_mod, similar,
 )

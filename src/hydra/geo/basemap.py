@@ -44,6 +44,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from hydra.geo import pmtiles
+from hydra.archive.safepath import safe_join
 
 BUILDS = "https://build-metadata.protomaps.dev/builds.json"
 REMOTE = "https://build.protomaps.com/{key}"
@@ -229,7 +230,6 @@ class Store:
 
     # ---- fonts and sprites --------------------------------------------------------------------------
     def asset(self, path: str, fetch: bool = True) -> tuple[bytes, str] | None:
-        from hydra.safepath import safe_join
         parts = [p for p in path.split("/") if p]
         if not parts or parts[0] not in ("fonts", "sprites") or any(p in (".", "..") for p in parts):
             return None

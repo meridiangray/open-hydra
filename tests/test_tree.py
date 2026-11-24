@@ -5,7 +5,9 @@ import re
 
 import test_fold as t  # noqa: E402
 from _template import copy_template  # noqa: E402
-from hydra import build, layout, tree  # noqa: E402
+from hydra.structure import tree  # noqa: E402
+from hydra.build import run as build  # noqa: E402
+from hydra.archive import layout  # noqa: E402
 from hydra.cli import positions  # noqa: E402
 
 
@@ -46,7 +48,7 @@ def test_an_unbuilt_archive_says_so(tmp_path):
 
 
 def test_a_type_or_a_search_picks_where_the_record_tree_starts(tmp_path, capsys):
-    from hydra import schema
+    from hydra.schema import loader as schema
     root = _built(tmp_path)
     ir, _ = tree._load(root, "declared")
     nodes = ir["nodes"]
@@ -67,7 +69,7 @@ def test_a_type_or_a_search_picks_where_the_record_tree_starts(tmp_path, capsys)
 
 def _accounting(root):
     """(every parent the build's placement step found per record, what the tree shows per record)."""
-    from hydra import schema
+    from hydra.schema import loader as schema
     from hydra.review import verdicts as vd
     from hydra.structure import fold
     cap = {}
@@ -94,7 +96,7 @@ def test_the_tree_accounts_for_every_parent_the_build_found(tmp_path):
 def test_every_left_out_parent_says_why(tmp_path):
     """Synthetic: one record with parents in two separate periods, one with a parent
     you rejected, and two organizations that are members of each other (a loop)."""
-    from hydra import schema
+    from hydra.schema import loader as schema
     from hydra.review import ids
     from hydra.structure import fold
     root = copy_template(tmp_path / "w")
@@ -171,7 +173,7 @@ def test_prefer_skips_rejected_parents_and_loops_and_reads_family_words():
     nodes["k"]["rels"].append({"at": "m", "via": "Family", "label": "person", "record": "f3"})
     ir = {"nodes": nodes, "roots": ["a", "c", "d", "p", "k", "s", "m"], "report": {}}
     fam = {"above": ["owner", "organization"], "lateral": [], "dual": [], "governing": [], "edge_positions": {}, "exclude": []}
-    from hydra import schema
+    from hydra.schema import loader as schema
     schema.ensure()
     v = tree.prefer(ir, "ownership", fam)
     assert set(v["nodes"]) == {"a", "b", "d"}                # only records with an ownership link
@@ -244,7 +246,7 @@ def test_only_draws_every_link_of_the_kinds_named_exactly_once(tmp_path):
 
 
 def test_the_first_relationship_named_wins():
-    from hydra import schema
+    from hydra.schema import loader as schema
     schema.ensure()
     fam = {"above": ["employer"], "lateral": [], "dual": [], "governing": [], "edge_positions": {}, "exclude": []}
     nodes = {"mum": {"caption": "Mum", "pid": None, "kids": [], "rels": [{"at": "kid", "via": "Family", "label": "person", "record": "f"}]},

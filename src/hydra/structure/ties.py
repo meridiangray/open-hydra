@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from functools import partial
 
-from hydra import dates, schema
+from hydra.schema import dates, loader as schema
 from hydra.identity import match, merge as merge_mod
 from hydra.review import ids, ledger as review, verdicts as vd
 

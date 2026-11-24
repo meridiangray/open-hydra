@@ -35,10 +35,14 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from hydra import layout, resources, schema
+from hydra.build import run as build
+from hydra.records import importmap
+from hydra.schema import loader as schema
+from hydra.archive import layout, resources, manifest
 from hydra.cli import style
 from hydra.cli.export import FORMATS, NAME_PROPS
-from hydra.ingest import FTM_RENAMES, parse_records, raw_records
+from hydra.records.ingest import FTM_RENAMES, parse_records, raw_records
+from hydra.universe import review
 
 DERIVED = ("placedUnder", "sameAs")              # edges a build makes, not data
 ENDINGS = (".jsonl", ".json", ".jsonld", ".ftm", ".hydra-ftm", ".csv", ".graphml", "-graph")
@@ -168,7 +172,6 @@ def main(argv: list[str] | None = None, say=print) -> int:
     mapped = None
     if a.map:
         import yaml
-        from hydra import importmap
         schema.load(root=root)
         spec = yaml.safe_load(Path(a.map).read_text(encoding="utf-8")) or {}
         recs, mapped = importmap.apply(raw_records(text), spec)
@@ -178,7 +181,6 @@ def main(argv: list[str] | None = None, say=print) -> int:
         f.unlink()
     cdir.mkdir(parents=True, exist_ok=True)
     (cdir / f"{name}.json").write_text(text, encoding="utf-8")
-    from hydra import manifest
     manifest.pin_prefix(root, name)                    # the ids this collection gets are fixed with its first write
     say(f"{style.verb('Imported')} {style.name(src.name)} as collection {style.name(name)}: "
         f"{n:,} {'record' if n == 1 else 'records'}"
@@ -188,9 +190,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
             ex = "; ".join(str(x) for x in mapped["examples"].get(what, [])[:2])
             say(f"  {count:5} {what}" + style.aside(f"  e.g. {ex}" if ex else ""))
     if not a.no_build:
-        from hydra import build
         say(build.report(root, build.build_archive(root), verb="Rebuilt"))
-    from hydra.universe import review
     pinned = review.publish_pinned(root, raw_records(text), by="import")
     if pinned:
         say(f"  {pinned:5} computed Hs the records pin published, so the pins hold")

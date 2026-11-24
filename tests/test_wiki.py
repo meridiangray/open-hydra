@@ -8,8 +8,9 @@ import urllib.request
 import pytest
 
 from hydra.cli import init as hinit
-from hydra.universe import build, layer
-from hydra.wiki import site, views
+from hydra.universe import build
+from hydra.wiki import site
+from hydra.wiki.views import methods as views
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
 
@@ -59,7 +60,7 @@ def test_heading_fonts_follow_sidebar_font_by_default():
 
 
 def test_browse_categories_show_labels_before_counts(tmp_path):
-    from hydra.wiki import landing
+    from hydra.wiki.pages import landing
 
     w = site.Wiki(dynasty(tmp_path))
     L = site.Links(static=False)
@@ -75,7 +76,7 @@ def test_browse_categories_show_labels_before_counts(tmp_path):
 def test_landing_section_labels(tmp_path, monkeypatch):
     from datetime import date
     from types import SimpleNamespace
-    from hydra.wiki import landing
+    from hydra.wiki.pages import landing
 
     root = dynasty(tmp_path)
     (root / "collections" / "current.json").write_text(json.dumps([
@@ -95,7 +96,7 @@ def test_landing_section_labels(tmp_path, monkeypatch):
 
 
 def test_utility_pages_have_clear_tables_and_empty_states(tmp_path, monkeypatch):
-    from hydra.wiki import landing
+    from hydra.wiki.pages import landing
 
     w, L = site.Wiki(dynasty(tmp_path)), site.Links(static=False)
     assert "cl-group" in w.render_collections(L) and "cl-item" in w.render_collections(L)
@@ -139,7 +140,7 @@ def test_source_browser_deduplicates_records_and_links_saved_documents(tmp_path)
 
 
 def test_source_browser_escapes_evidence_and_supports_static_links(tmp_path):
-    from hydra.wiki import sourcebrowser
+    from hydra.wiki.pages import sourcebrowser
 
     w = site.Wiki(dynasty(tmp_path))
     page = next(p for p in w.pages.values() if p["citations"])
@@ -238,7 +239,7 @@ def test_server_addresses(tmp_path):
 
 
 def test_rule_snapshots_are_loaded_once_per_wiki(tmp_path, monkeypatch):
-    from hydra import keys, kinship, vocab
+    from hydra.schema import keys, kinship, vocab
 
     root = dynasty(tmp_path)
     calls = {"kin": 0, "keys": 0, "vocab": 0}
@@ -269,7 +270,7 @@ def test_rule_snapshots_are_loaded_once_per_wiki(tmp_path, monkeypatch):
 
 
 def test_schema_is_prepared_before_serving(tmp_path, monkeypatch):
-    from hydra import schema
+    from hydra.schema import loader as schema
 
     root = dynasty(tmp_path)
     schema.SCHEMA.clear()
@@ -339,7 +340,7 @@ def test_collection_wiki_overrides_resolve_per_page(tmp_path):
 
 
 def test_radial_view_draws_the_tree_and_every_other_link(tmp_path):
-    from hydra.wiki import radial
+    from hydra.wiki.views import radial
     root = dynasty(tmp_path)
     w = site.Wiki(root)
     m = radial.model(w, site.Links(static=False))
@@ -371,7 +372,7 @@ def test_radial_view_draws_the_tree_and_every_other_link(tmp_path):
 
 
 def test_org_chart_cards_bodies_with_their_posts_and_holders(tmp_path):
-    from hydra.wiki import org
+    from hydra.wiki.views import org
     root = dynasty(tmp_path)
     w = site.Wiki(root)
     L = site.Links(static=False)
@@ -409,7 +410,7 @@ def test_age_is_one_number_when_both_days_are_stated(tmp_path):
 
 # D19: the lead and footnote markers
 def test_marked_gives_one_marker_per_run_of_the_same_sources():
-    from hydra.wiki import views
+    from hydra.wiki.views import methods as views
 
     class C:
         sup = staticmethod(lambda ns: "".join(f"<sup>[{n}]</sup>" for n in ns))
@@ -438,7 +439,7 @@ def test_only_a_wikidata_import_description_is_kept_off_the_lead(tmp_path):
 
 def test_sources_page_groups_by_outlet_and_never_leaks_markup(tmp_path):
     """The Sources page (sourcespage.py): every source has an outlet and a kind; a quote cannot close the data block."""
-    from hydra.wiki import sourcespage
+    from hydra.wiki.pages import sourcespage
     w = site.Wiki(dynasty(tmp_path))
     L = site.Links(static=False)
     page = next(p for p in w.pages.values() if p["citations"])

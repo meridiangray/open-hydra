@@ -2,7 +2,8 @@
 import json
 
 from _paths import HYDRA  # noqa: F401
-from hydra import citations, layout, pagelabels
+from hydra.sources import citations, pagelabels
+from hydra.archive import layout
 from hydra.cli import citepages
 
 

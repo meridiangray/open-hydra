@@ -5,8 +5,8 @@ import zipfile
 import pytest
 import yaml
 
-from hydra import history as H
-from hydra import layout
+from hydra.archive import history as H
+from hydra.archive import layout
 from hydra.cli import init as hinit
 from hydra.cli import main as cli
 from hydra.cli import pack as hpack
@@ -258,7 +258,7 @@ def test_recent_changes_lists_saves_with_steps_folded(arch):
     from hydra.wiki import site
     from test_wiki import dynasty
     root = dynasty(arch.parent / "dyn")
-    from hydra import history
+    from hydra.archive import history
     history.auto(root, "first step")
     col = root / "collections" / "dyn.json"
     recs = json.loads(col.read_text(encoding="utf-8"))

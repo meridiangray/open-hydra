@@ -1,5 +1,6 @@
 """The archive write lock (one writer at a time), holder names, the task lease, and the task CLI that reports them."""
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -8,7 +9,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from hydra import tasks, writelock
+from hydra.agents import tasks
+from hydra.archive import writelock
 from hydra.cli import init as hinit, main as cli
 from hydra.cli import task as ctask
 
@@ -65,7 +67,7 @@ def test_a_dead_pid_lock_is_cleared(arch):
         assert writelock.status(arch)["holder"] == "me"
 
 
-HOLD = ("import sys, time\nfrom hydra import writelock\n"
+HOLD = ("import sys, time\nfrom hydra.archive import writelock\n"
         "with writelock.hold(sys.argv[1], 'other-abcd'):\n    print('held', flush=True)\n    time.sleep(float(sys.argv[2]))\n")
 
 
@@ -99,8 +101,103 @@ def test_a_killed_writer_does_not_block(arch):
         assert writelock.status(arch)["holder"] == "me"
 
 
+def _foreign(arch, *, age: float, pid=None, host="wsl:Fake:elsewhere", token="f0reign"):
+    """A lock written on another host (the other OS), its heartbeat `age` seconds old."""
+    p = writelock.path(arch)
+    p.write_text(json.dumps({"holder": "far·0001", "pid": pid or os.getpid(), "since": "2026-01-01T00:00:00Z",
+                             "host": host, "token": token, "beat": 1.0}), encoding="utf-8")
+    t = time.time() - age
+    os.utime(p, (t, t))
+    return p
+
+
+def test_the_lock_names_its_host_and_is_never_empty(arch):
+    with writelock.hold(arch, "me"):
+        d = json.loads(writelock.path(arch).read_text(encoding="utf-8"))
+        assert d["host"] == writelock.HOST and d["pid"] == os.getpid() and len(d["token"]) == 32
+        assert writelock.status(arch)["host"] == writelock.HOST
+    assert not [f.name for f in writelock.path(arch).parent.iterdir() if f.name.endswith(".part")]
+
+
+def test_an_empty_lock_is_one_being_made(arch, monkeypatch):
+    """M3: the moment between another writer's create and its write is not a dead lock."""
+    writelock.path(arch).write_bytes(b"")
+    assert writelock.status(arch) is not None
+    with pytest.raises(writelock.Busy):
+        with writelock.hold(arch, "me", wait=0.3):
+            pass
+    monkeypatch.setattr(writelock, "GRACE", 0.2)                    # one left behind by a crash: cleared in time
+    with writelock.hold(arch, "me", wait=2):
+        assert writelock.status(arch)["holder"] == "me"
+
+
+def test_a_foreign_lock_is_judged_by_its_heartbeat_not_its_pid(arch, monkeypatch):
+    """CZ3: a pid from the other OS says nothing here; a live one (ours) must not keep a dead lock, a dead one must
+    not clear a live lock."""
+    _foreign(arch, age=0, pid=2 ** 22 + 12345)                       # no such pid here, but it beats: held
+    assert writelock.status(arch)["holder"] == "far·0001"
+    with pytest.raises(writelock.Busy, match="far·0001 is writing"):
+        with writelock.hold(arch, "me", wait=0.3):
+            pass
+    _foreign(arch, age=60, pid=os.getpid())                         # a pid alive here, but no heartbeat: dead
+    assert writelock.status(arch) is None
+    monkeypatch.setattr(writelock, "CONFIRM", 0.2)
+    with writelock.hold(arch, "me", wait=2):
+        assert writelock.status(arch)["holder"] == "me"
+
+
+def test_a_foreign_lock_is_cleared_only_after_watching_it(arch, monkeypatch):
+    """A clock that runs ahead makes a live heartbeat look old: a waiter also watches the file before clearing it."""
+    p = _foreign(arch, age=60)
+    monkeypatch.setattr(writelock, "CONFIRM", 1.0)
+    stop = threading.Event()
+
+    def beat():                                                     # the far writer is alive after all
+        while not stop.wait(0.1):
+            t = time.time() - 60 + time.monotonic() % 1
+            os.utime(p, (t, t))
+    th = threading.Thread(target=beat)
+    th.start()
+    try:
+        with pytest.raises(writelock.Busy):
+            with writelock.hold(arch, "me", wait=1.5):
+                pass
+    finally:
+        stop.set()
+        th.join()
+    assert json.loads(p.read_text(encoding="utf-8"))["token"] == "f0reign"
+
+
+def test_the_holder_beats(arch, monkeypatch):
+    monkeypatch.setattr(writelock, "BEAT", 0.05)
+    with writelock.hold(arch, "me"):
+        p = writelock.path(arch)
+        os.utime(p, (1_000_000, 1_000_000))
+        deadline = time.time() + 3
+        while p.stat().st_mtime < time.time() - 60 and time.time() < deadline:
+            time.sleep(0.02)
+        assert p.stat().st_mtime > time.time() - 60
+
+
+def test_release_keeps_a_lock_that_is_no_longer_ours(arch):
+    """M3: a writer whose lock was taken over must not delete the new holder's lock."""
+    with writelock.hold(arch, "me"):
+        _foreign(arch, age=0, token="newholder")
+    d = json.loads(writelock.path(arch).read_text(encoding="utf-8"))
+    assert d["token"] == "newholder"
+
+
+def test_a_lock_from_this_process_not_held_is_dead(arch):
+    p = writelock.path(arch)
+    p.write_text(json.dumps({"holder": "old", "pid": os.getpid(), "since": "2026-01-01T00:00:00Z",
+                             "host": writelock.HOST, "token": "gone"}), encoding="utf-8")
+    assert writelock.status(arch) is None
+    with writelock.hold(arch, "me", wait=0.5):
+        pass
+
+
 def test_the_lock_file_is_not_part_of_a_snapshot(arch):
-    from hydra import history
+    from hydra.archive import history
     with writelock.hold(arch, "me"):
         assert not any(k.endswith("write.lock") for k in history.tracked(arch))
 
@@ -147,7 +244,7 @@ def test_forced_takeover_logs_the_reason(arch):
 
 
 def test_stale_after_comes_from_hydra_yaml(arch):
-    from hydra import manifest
+    from hydra.archive import manifest
     assert tasks.stale_after(arch) == timedelta(hours=2)
     manifest.set_top(manifest.path(arch), "tasks", {"stale_after": "30m"})
     assert tasks.stale_after(arch) == timedelta(minutes=30)

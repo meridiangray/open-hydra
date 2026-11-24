@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from hydra import layout, resources, yamlcache
+from hydra.archive import layout, resources, yamlcache
+from hydra.universe import layer
+from hydra.wiki.look import badges
 
 
 def _merge(a: dict, b: dict) -> dict:
@@ -23,7 +25,6 @@ def _merge(a: dict, b: dict) -> dict:
 
 def _member_docs(root) -> list[dict]:
     """Every member's root wiki.yaml, in manifest order (unresolvable members are skipped)."""
-    from hydra.universe import layer
     docs = []
     try:
         members = (layer.read_manifest(root) or {}).get("members") or {}
@@ -36,7 +37,7 @@ def _member_docs(root) -> list[dict]:
             continue
         f = src / "wiki.yaml"
         if not f.is_file() and resources.is_pack(src):
-            f = resources._view(src, built=False) / "wiki.yaml"
+            f = resources._view(src) / "wiki.yaml"
         if f.is_file():
             docs.append(yamlcache.load(f) or {})
     return docs
@@ -50,7 +51,6 @@ def conf_doc(root) -> dict:
     u = Path(root) / layout.UNIVERSE_WIKI
     if u.is_file():
         conf = _merge(conf, yamlcache.load(u) or {})
-    from hydra.wiki import badges
     if rules := badges.archive_rules(root):         # .hydra/rules/badges.yaml: under wiki.yaml `badge_rules:`
         conf["_archive_badge_rules"] = rules
     return conf

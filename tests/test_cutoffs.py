@@ -10,10 +10,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-from hydra import layout, resources
+from hydra.archive import layout, resources
 from hydra.review import cutoffs, verdicts as vd
 from hydra.universe import build as ubuild
-from hydra.wiki import reviewqueue as rq, site, timelineview as T
+from hydra.wiki import site
+from hydra.wiki.views import timelineview as T
+from hydra.wiki.pages import reviewqueue as rq
 
 TODAY = date(2026, 11, 18)
 KEY = "end-pollard-espionage-case:employment-research-analyst"
@@ -132,8 +134,8 @@ def test_choice_strings_and_the_verdict_grammar():
 
 
 def test_the_schema_names_the_end_kind():
-    from hydra import archivespec
-    spec = yaml.safe_load((Path(archivespec.__file__).parent / "template" / ".hydra" / "schema" / "archive" /
+    from hydra.archive import archivespec
+    spec = yaml.safe_load((Path(archivespec.__file__).parents[1] / "template" / ".hydra" / "schema" / "archive" /
                            "verdicts.schema.yaml").read_text(encoding="utf-8"))
     assert "end" in spec["propertyNames"]["pattern"] and "^end-.+$" in spec["patternProperties"]
 
@@ -184,7 +186,7 @@ def test_an_answer_needs_a_real_open_link_and_a_valid_choice(fresh):
 
 
 def test_lint_flags_an_end_decision_whose_record_is_gone_or_malformed(fresh):
-    from hydra import build
+    from hydra.build import run as build
     v = fresh / layout.VERDICTS
     v.write_text(v.read_text(encoding="utf-8").rstrip("\n") + "\nend-pollard-espionage-case:gone: {state: holds}\n"
                  "end-pollard-espionage-case:employment-analyst: {end: soon}\n", encoding="utf-8")
@@ -247,7 +249,7 @@ def test_the_review_page_and_its_answer_route(fresh):
         assert any(d["key"] == KEY2 and d["said"] == "Still holds" for d in out["done"])
         code, raw = call("POST", "/review/answer", {"key": KEY, "choice": "later"}, {"X-Hydra-Review": "1"})
         assert code == 400 and "error" in json.loads(raw)
-        code, page = call("GET", f"/timeline")
+        code, page = call("GET", "/timeline")
         assert code == 200 and b"tl-data" in page
     finally:
         httpd.shutdown()

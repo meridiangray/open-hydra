@@ -10,7 +10,9 @@ import pytest
 
 import test_fold as t  # noqa: E402
 from _template import copy_template  # noqa: E402
-from hydra import build, claims, layout  # noqa: E402
+from hydra.build import run as build  # noqa: E402
+from hydra.records import claims  # noqa: E402
+from hydra.archive import layout  # noqa: E402
 
 CORPUS2 = Path(__file__).resolve().parent / "corpus2" / "collections"
 
@@ -80,7 +82,8 @@ def test_no_name_shows_the_summary(demo, capsys):
     assert capsys.readouterr().out == want
 
 
-def test_a_schema_name_is_the_type(demo, capsys):
+def test_a_schema_name_is_the_type(demo, capsys, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "120")          # the tables side by side, as parsed below (a narrow terminal stacks them)
     claims.main(["summary", str(demo), "--type", "Organization"])
     want = capsys.readouterr().out
     claims.main([str(demo), "Organization"])

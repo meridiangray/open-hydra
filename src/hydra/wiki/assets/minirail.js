@@ -43,7 +43,7 @@ window.HydraMini = (() => {
     /* the desktop's window bar lies over the page's top: nothing is placed under it */
     const topEdge = () => (document.getElementById('hydra-windowbar')?.getBoundingClientRect().bottom || 0) + EDGE;
     const size = () => el?.btn.offsetWidth || 56;
-    /* Embedded: the window bar's profile circle (desktop_chrome.js), which the rail stands in for while it holds it */
+    /* Embedded: the window bar's profile circle (desktop/chrome.js), which the rail stands in for while it holds it */
     const profile = () => document.querySelector('#hydra-windowbar .window-profile');
     const profileLink = () => profile()?.querySelector('a[href]') || null;
     function profileFace() {

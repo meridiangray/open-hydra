@@ -4,8 +4,10 @@ from __future__ import annotations
 import heapq
 from functools import lru_cache
 import re
-from hydra import layout, schema
+from hydra.schema import loader as schema
+from hydra.archive import layout
 from hydra.identity.types import norm_text
+from hydra.structure import cycles
 
 
 # rules: generic + declared -> parsed
@@ -100,9 +102,6 @@ def compile_rules(generic=None, declared=None, observed=(), direction=None) -> d
             issues.append(f"{src}: `model:` is no longer read; relationship policy lives in {layout.DIRECTION}")
     relations_block = {}
     if direction:
-        from hydra.structure import (
-            cycles,
-        )  # local: cycles -> fold -> merge, none import rules
         relations_block = cycles.sidecar(
             cycles.cycle_map(sorted(schema.SCHEMA), direction), direction)
     return {"positions": pos, "edges": edges, "observed": obs, "unrelated": unrelated,
@@ -489,3 +488,9 @@ def eval_hints(props: dict, schema_name: str, hints: list, linked=(), position=N
         if bs and hint_match(rule_when(h), props, schema_name, linked, position):
             out += [b for b in bs if b not in out]
     return out
+
+
+def flow(v) -> str:
+    """One-line YAML, quoted wherever YAML needs it (a comma in a name stays in it)."""
+    import yaml
+    return yaml.safe_dump(v, default_flow_style=True, width=10**6, allow_unicode=True, sort_keys=False).strip()

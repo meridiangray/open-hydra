@@ -1,7 +1,7 @@
-"""One group name per source family on the Sources page (hydra.provenance.family)."""
+"""One group name per source family on the Sources page (hydra.sources.provenance.family)."""
 import pytest
 
-from hydra import provenance
+from hydra.sources import provenance
 
 
 @pytest.mark.parametrize("publisher,url,want", [

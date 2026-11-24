@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from hydra import layout, resources, schema, yamlcache
+from hydra.schema import loader as schema
+from hydra.archive import layout, resources, yamlcache
 
 SHAPES = ("point", "line", "area")
 

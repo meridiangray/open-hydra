@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from hydra import keys as hkeys
+from hydra.schema import keys as hkeys
 from hydra.text import a as article
 from hydra.identity import types as htypes
 from hydra.universe import hid

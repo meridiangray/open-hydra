@@ -89,7 +89,14 @@ class _Demos(type(__import__("pathlib").Path())):
         from pathlib import Path
         dst, src = Path(self) / name, self._src / name
         if src.is_dir() and not dst.exists():
-            shutil.copytree(src, dst)
+            for attempt in range(3):              # a read off the Windows drive under WSL can fail briefly under load
+                try:
+                    shutil.copytree(src, dst)
+                    return
+                except (shutil.Error, OSError):
+                    shutil.rmtree(dst, ignore_errors=True)
+                    if attempt == 2:
+                        raise
 
     def __truediv__(self, name):
         from pathlib import Path

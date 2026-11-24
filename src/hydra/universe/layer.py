@@ -31,10 +31,12 @@ from pathlib import Path
 
 import yaml
 
-from hydra import layout, resources, schema, yamlcache
+from hydra.schema import loader as schema
+from hydra.archive import layout, resources, yamlcache
 from hydra.review import ids as hids
 from hydra.review import verdicts as hvd
-from hydra.universe import hid
+from hydra.shape import entities as hentities
+from hydra.universe import hid, table
 
 SELF = "self"
 IMAGE_KINDS = ("portraits", "thumbs", "logos")
@@ -152,7 +154,6 @@ def schema_info(names) -> dict:
 
 def from_capture(m: Member, cap: dict) -> Member:
     """Fill a member from a compiled archive (`build_archive(write=False, capture=...)`)."""
-    from hydra.shape import entities as hentities
     r = cap["resolved"]
     m.entities = {e["id"]: e for e in hentities.entities(r)}
     m.records = {rec["id"]: hids.survivor(r.survivors, rec["id"]) for rec in r.records}
@@ -182,9 +183,8 @@ def from_capture(m: Member, cap: dict) -> Member:
     return m
 
 
-def load_member(root, name: str, spec: dict, capture: dict | None = None) -> Member:
-    """Compile one member read-only. `capture`: the archive already compiled (for `self`)."""
-    from hydra.cli import export as hexport
+def load_member(root, name: str, spec: dict, capture: dict | None = None, compile_=None) -> Member:
+    """Compile one member read-only with `compile_(root) -> capture` (the build engine passes it in). `capture`: the archive already compiled (for `self`)."""
     src = member_source(root, name, spec)
     kind = SELF if name == SELF else ("pack" if spec.get("pack") else "path")
     m = Member(name=name, kind=kind, source=src)
@@ -194,8 +194,8 @@ def load_member(root, name: str, spec: dict, capture: dict | None = None) -> Mem
     if kind == "path" and spec.get("sha256") and fingerprint(src) != spec["sha256"]:
         m.warnings.append(f"member {name} changed since it was linked; `universe refresh {name}` re-pins it")
     try:
-        m.root = resources._view(src, built=False) if resources.is_pack(src) else src
-        cap = capture if capture is not None else hexport.compile_(m.root)
+        m.root = resources._view(src) if resources.is_pack(src) else src
+        cap = capture if capture is not None else compile_(m.root)
     except SystemExit as e:              # hydra reports an unreadable archive this way
         m.problem = str(e).removeprefix("hydra: ")
         return m
@@ -205,8 +205,8 @@ def load_member(root, name: str, spec: dict, capture: dict | None = None) -> Mem
     return from_capture(m, cap)
 
 
-def load_members(root, doc: dict, capture: dict | None = None) -> list:
-    return [load_member(root, n, spec or {}, capture if n == SELF else None) for n, spec in doc["members"].items()]
+def load_members(root, doc: dict, capture: dict | None = None, compile_=None) -> list:
+    return [load_member(root, n, spec or {}, capture if n == SELF else None, compile_) for n, spec in doc["members"].items()]
 
 
 def collections(root) -> dict:
@@ -247,15 +247,17 @@ def read_parsed(root, name: str, missing=None):
         if missing is not None:
             return missing
         raise SystemExit(f"hydra: {p} not found; build the universe first: hydra-ctl universe build {root}")
-    if name.endswith(".jsonl"):
-        return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
-    return json.loads(p.read_text(encoding="utf-8"))
+    try:
+        if name.endswith(".jsonl"):
+            return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+        return json.loads(p.read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise resources.damaged(p, e) from None
 
 
 def h_of_records(root) -> dict[str, str]:
     """{record id of `self`: H body} from the last universe build (plus any newer
     decisions in universe/canon.jsonl): how the archive build finds the H of a record."""
-    from hydra.universe import table
     out = {}
     for row in read_parsed(root, "canon.jsonl", missing=[]):
         if row.get("redirect"):

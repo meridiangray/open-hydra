@@ -15,6 +15,8 @@ from collections import defaultdict
 
 from hydra.review import ids
 from hydra.universe import hid, layer, table
+from hydra.schema import keys as hkeys
+from hydra.archive import resources
 
 CAP_H = "cap-H-"
 PLACE_H = "place-H-"
@@ -42,7 +44,6 @@ def share_pins(root, records: list[dict]) -> list[dict]:
     Likewise, when records carry `upstream` keys (`ns:key`) in a unique namespace that
     keys.yaml maps to an FtM property (`wikidataId`), records carrying that property
     receive the `ns:key` in `upstream` in memory so both forms match and conflict alike."""
-    from hydra import keys as hkeys
     kconf = hkeys.load(root)
     prop_ns = {prop: ns for prop, ns in hkeys.by_property(kconf).items()
                if (kconf["namespaces"].get(ns) or {}).get("unique", True) is not False}
@@ -123,7 +124,6 @@ def node_body(root, node_id: str, stable: bool = True) -> str | None:
     only a published or decided H, which the H-table holds still; a computed H follows
     its records' ids (a prefix change gives it a new body), so a decision keyed by it
     would be lost where one keyed by a record id is kept."""
-    from hydra import resources
     node = resources.declared_nodes(root).get(node_id) or {}
     hmap = layer.h_of_records(root) if layer.is_universe(root) else {}
     body = next((hmap[r] for r in (node_id, *(node.get("referents") or ())) if r in hmap), None)

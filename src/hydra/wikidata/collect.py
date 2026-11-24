@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from hydra import layout, schema
+from hydra.build import run as build
+from hydra.schema import loader as schema
+from hydra.archive import layout, manifest
 from hydra.wikidata import api, mapping, read
 
 NAME = "wikidata"
@@ -61,7 +63,6 @@ def _cited(records: list[dict], qid: str) -> list[dict]:
 
 def import_properties(root, qid: str, properties, items: dict | None = None) -> dict:
     """Write them into collections/wikidata.json (merged with what is there), pin its prefix, rebuild."""
-    from hydra import build, manifest
     root = Path(root)
     recs = records_for(root, qid, properties, items)
     cdir = root / layout.COLLECTIONS_DIR

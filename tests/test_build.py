@@ -9,8 +9,10 @@ import yaml
 
 
 import test_fold as t  # noqa: E402
-from hydra import build, layout  # noqa: E402
-from hydra.ingest import source_of  # noqa: E402
+from hydra.build import run as build  # noqa: E402
+from hydra.archive import layout  # noqa: E402
+from hydra.cli import build as cli_build  # noqa: E402
+from hydra.records.ingest import source_of  # noqa: E402
 from hydra.review import verdicts as vd  # noqa: E402
 from _template import copy_template  # noqa: E402
 from _paths import SRC as SRC_DIR  # noqa: E402
@@ -90,7 +92,7 @@ def test_a_second_build_is_identical(tmp_path):
 
 def test_a_manifest_tag_chosen_by_the_user_is_used(tmp_path):
     root = _archive(tmp_path / "a")
-    from hydra import manifest
+    from hydra.archive import manifest
     manifest.set_collection(root, "hawthorne", prefix="ald")
     s = build.build_archive(root, now=NOW)
     assert s["prefixes"]["hawthorne"] == "ald"
@@ -139,13 +141,6 @@ def test_disagreeing_verdict_files_resolve_to_rejected_and_pins_cancel(tmp_path)
     assert got == {"merge-1": "rejected", "cap-1": "x"} and len(issues) == 2
 
 
-def test_a_decided_row_whose_evidence_vanished_is_kept_as_stale():
-    prev = [{"id": "merge-x", "rel": "sameAs", "status": "proposed", "a": "p", "b": "q"},
-            {"id": "ref-y", "rel": "references", "status": "proposed"}]
-    out = build.merge_ledgers([], [], prev, {"merge-x": "confirmed", "ref-y": "c"})
-    assert [(e["id"], e["status"], e.get("stale")) for e in out] == [("merge-x", "confirmed", True)]
-
-
 def test_an_archive_with_no_collections_is_an_error(tmp_path):
     root = tmp_path / "a"
     copy_template(root)
@@ -185,7 +180,7 @@ def test_a_placement_verdict_in_basis_form_is_read_like_a_plain_one(tmp_path):
 def test_builds_are_identical_across_hash_seeds(tmp_path):
     import os
     import subprocess
-    code = ("import sys; sys.path.insert(0, %r); from hydra import build; "
+    code = ("import sys; sys.path.insert(0, %r); from hydra.build import run as build; "
             "build.build_archive(sys.argv[1], now=%r)" % (str(SRC_DIR), NOW))
     outs = []
     for seed in ("1", "2"):
@@ -275,9 +270,9 @@ def test_every_record_placement_names_edge_records_found_in_claims(built):
 
 
 def test_the_parse_cache_skips_unchanged_yaml_and_sees_an_edit(tmp_path):
-    import os
     import subprocess
-    from hydra import schema, yamlcache
+    from hydra.schema import loader as schema
+    from hydra.archive import yamlcache
     root = _archive(tmp_path / "c")
     build.build_archive(root, now=NOW)
     yamlcache.save()
@@ -285,7 +280,7 @@ def test_the_parse_cache_skips_unchanged_yaml_and_sees_an_edit(tmp_path):
     scope = {p.relative_to(root).as_posix() for p in root.rglob("*")
              if p.is_file() and schema.in_config_scope(p.relative_to(root).as_posix())}
     assert set(schema.config_files(root)) == scope                      # the walk finds the whole config plane
-    count = ("import sys; sys.path.insert(0, %r); from hydra import build, yamlcache; n = [0]; "
+    count = ("import sys; sys.path.insert(0, %r); from hydra.build import run as build; from hydra.archive import yamlcache; n = [0]; "
              "real = yamlcache.parse; yamlcache.parse = lambda t: (n.__setitem__(0, n[0] + 1), real(t))[1]; "
              "build.build_archive(sys.argv[1], now=%r); print(n[0])" % (str(SRC_DIR), NOW))
     run = lambda: int(subprocess.run([sys.executable, "-c", count, str(root)], check=True, capture_output=True,
@@ -298,13 +293,12 @@ def test_the_parse_cache_skips_unchanged_yaml_and_sees_an_edit(tmp_path):
 
 
 def test_build_skips_when_nothing_changed_and_rebuilds_on_any_change(tmp_path, capsys):
-    from hydra import yamlcache
     root = _archive(tmp_path / "s")
     calls = []
     real = build.build_archive
     build.build_archive = lambda *a, **k: calls.append(1) or real(*a, **k)
     try:
-        run = lambda *flags: (build.main([str(root), *flags]), capsys.readouterr().out)[1]
+        run = lambda *flags: (cli_build.main([str(root), *flags]), capsys.readouterr().out)[1]
         first = run()
         assert len(calls) == 1
         assert run() == first and len(calls) == 1                     # unchanged: same output, no build

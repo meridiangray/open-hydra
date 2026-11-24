@@ -6,7 +6,7 @@ import random
 
 
 import test_fold as f  # noqa: E402
-from hydra import ingest as prefixes  # noqa: E402
+from hydra.records import ingest as prefixes  # noqa: E402
 from hydra.shape import reads, rules  # noqa: E402
 from hydra.structure import fold  # noqa: E402
 

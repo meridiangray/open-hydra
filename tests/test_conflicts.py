@@ -3,7 +3,7 @@ manual confirm is made with the clash in view; kinds stay enforced."""
 
 
 import test_fold as t  # noqa: E402
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import merge as m  # noqa: E402
 from hydra.review import ids  # noqa: E402
 

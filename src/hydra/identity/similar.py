@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from functools import partial
 
-from hydra import schema
+from hydra.schema import loader as schema
 from hydra.identity import index as index_mod, match
 from hydra.review import ids, ledger as review, verdicts as vd
 from hydra.shape.captions import caption

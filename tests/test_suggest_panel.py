@@ -11,8 +11,12 @@ import threading
 
 import pytest
 
-from hydra import layout, suggest
-from hydra.wiki import reviewqueue, site, suggestview, views
+from hydra.enrich import suggest
+from hydra.archive import layout
+from hydra.wiki import site
+from hydra.wiki.views import methods as views
+from hydra.wiki.pages import reviewqueue
+from hydra.wiki.labels import suggestview
 from test_suggest import REGISTER, body, case, register  # noqa: F401  (the fixtures)
 
 
@@ -32,7 +36,7 @@ def wiki_for(root, writable=True):
 def band(w, title, static=False):
     b = body(w.root, title)
     L = site.Links(static=static)
-    return views.action_band(w.pages[b], views.Ctx(w, L, w.pages[b]))
+    return suggestview.action_band(w.pages[b], views.Ctx(w, L, w.pages[b]))
 
 
 def test_the_strip_is_live_and_writable_only(case):

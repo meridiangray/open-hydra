@@ -3,8 +3,10 @@ import json
 
 import pytest
 
-from hydra import chatstore, history
-from hydra.wiki import chatreply, site
+from hydra.machine import chatstore
+from hydra.archive import history
+from hydra.wiki import site
+from hydra.wiki.pages import chatreply
 from tests.test_wiki import dynasty  # noqa: F401
 
 

@@ -23,3 +23,12 @@ def caption(rec: dict, verdicts: dict | None = None, also=()) -> str:
         return max(names, key=lambda n: (len(norm_text(n).split()), len(n), -names.index(n)))
     return (props.get("title") or
             (["p." + props["index"][0]] if props.get("index") else [rec["id"]]))[0]
+
+
+FIRST_NAME_PROPS = ("name", "title", "fileName", "alias")
+
+
+def first_name(e: dict) -> str:
+    """The first of an entity's name-like values (an export's node label), else its id."""
+    props = e.get("properties") or {}
+    return next((props[p][0] for p in FIRST_NAME_PROPS if props.get(p)), e["id"])

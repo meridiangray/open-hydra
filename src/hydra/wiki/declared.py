@@ -41,8 +41,9 @@ from __future__ import annotations
 
 import html
 
-from hydra import schema as hschema
-from hydra.wiki import chips, deals, roles, views
+from hydra.schema import loader as hschema
+from hydra.wiki import roles
+from hydra.wiki.views import chips, deals, methods as views
 
 e = html.escape
 

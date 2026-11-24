@@ -59,7 +59,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from hydra import dates, schema
+from hydra.schema import dates, loader as schema
 from hydra.identity import order
 from hydra.review import ids
 from hydra.structure import fold as fold_mod

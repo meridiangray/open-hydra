@@ -12,29 +12,11 @@ import argparse
 import json
 from pathlib import Path
 
-import yaml
 
-from hydra import layout, resources
+from hydra.archive import layout, resources
+from hydra.build.run import ensure_built
 from hydra.cli import style
-
-KINDS = ("merges", "references", "placements", "stale", "contradictions", "verdicts")
-
-
-def kind_of(row: dict) -> str | None:
-    """The review kind an open row belongs to, or None when nothing is asked."""
-    st = row.get("status")
-    if row.get("stale") or st == "confirmed-stale":
-        return "stale"
-    rel = row.get("rel")
-    if rel == "sameAs" and st in ("proposed", "conflict"):
-        return "merges"
-    if rel == "references" and st in ("proposed", "unresolved"):
-        return "references"
-    if rel == "placedUnder" and st == "proposed":
-        return "placements"
-    if rel == "contradiction":
-        return "contradictions"
-    return None
+from hydra.review.todo import KINDS, collect, kind_of      # moved down (review/todo.py); names kept
 
 
 def what(row: dict) -> str:
@@ -95,23 +77,6 @@ def table(kind: str, rows: list[dict]) -> list[str]:
     return out
 
 
-def collect(root) -> dict[str, list[dict]]:
-    root = Path(root)
-    if not (root / layout.BUILD_YAML).is_file():
-        raise SystemExit(f"hydra: {root / layout.BUILD_YAML} not found; build the archive first")
-    out: dict[str, list[dict]] = {k: [] for k in KINDS}
-    for row in resources.read_jsonl(root / layout.IDENTICAL_JSONL) + resources.read_jsonl(root / layout.LEDGER_JSONL):
-        k = kind_of(row)
-        if k:
-            out[k].append(row)
-    from hydra import yamlcache
-    summary = yamlcache.parse_kept((root / layout.BUILD_YAML).read_text(encoding="utf-8")) or {}      # the Review page reads it on every visit
-    out["verdicts"] = [{"id": i["where"], "rel": "issue", "status": i["level"], "message":
-                        f"{i['code']}: {i['message']}"} for i in summary.get("issues") or []
-                       if i["code"].startswith("verdicts.")]
-    return out
-
-
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="hydra-ctl todo",
                                  description="What in the last build needs a person.")
@@ -119,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--list", nargs="?", const="all", choices=("all",) + KINDS, help="list the open rows")
     ap.add_argument("--format", choices=("text", "json"), default="text")
     a = ap.parse_args(argv)
-    todo = collect(resources.ensure_built(resources.archive(a.dir, read_only=True)))
+    todo = collect(ensure_built(resources.archive(a.dir, read_only=True)))
     if (a.format == "json"):
         print(json.dumps({k: [{"id": r["id"], "status": r.get("status"), "what": what(r), "row": r}
                               for r in rows] for k, rows in todo.items()}, indent=1, ensure_ascii=False))

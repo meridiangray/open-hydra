@@ -16,7 +16,8 @@ from __future__ import annotations
 
 from functools import partial
 
-from hydra import ingest, schema
+from hydra.schema import loader as schema
+from hydra.schema.renames import FTM_RENAMES
 from hydra.review import ids
 from hydra.review.ledger import is_provenance_pointer
 
@@ -48,7 +49,7 @@ def entities(r, links: str = "ids") -> list[dict]:
             if got:
                 props[p] = sorted(got)
         if links == "ids":                             # standard FtM: its own property names
-            for ftm, ours in ingest.FTM_RENAMES.items():
+            for ftm, ours in FTM_RENAMES.items():
                 if ours in props:
                     props[ftm] = props.pop(ours)
         ent = {"id": rid, "schema": sname, "properties": dict(sorted(props.items()))}

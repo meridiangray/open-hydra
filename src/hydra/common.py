@@ -1,6 +1,6 @@
 """Shared constants and country/schema helpers for the compiler."""
 from __future__ import annotations
-from hydra import schema, standards
+from hydra.schema import loader as schema, standards
 
 
 MEDIA_PROPS = ("fileName",)       # FtM's own file field on a document, page or other evidence record

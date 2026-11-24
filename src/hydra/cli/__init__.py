@@ -23,10 +23,10 @@ GROUPS = {
     },
     "Explore": {
         "details": ("hydra.cli.details", "Summary: records, types, tree, open questions"),
-        "tree": ("hydra.tree", "Show the record tree, from a type or a search"),
+        "tree": ("hydra.structure.tree", "Show the record tree, from a type or a search"),
         "positions": ("hydra.cli.positions", "Show the position tree and the titles no position takes"),
-        "claims": ("hydra.claims", "Show where each value of an entity came from"),
-        "sources": ("hydra.sources", "List the sources, and which entities cite each"),
+        "claims": ("hydra.records.claims", "Show where each value of an entity came from"),
+        "sources": ("hydra.sources.catalog", "List the sources, and which entities cite each"),
         "node": ("hydra.cli.node", "Find the nodes closest to a value"),
         "geo": ("hydra.cli.geo", "Where entities are: locate, query, measure; site one, choose its primary place"),
     },
@@ -92,7 +92,7 @@ WRITE_SUBS = {"collections": {"prefix"}, "defaults": {"off", "on", "restore"}, "
 
 def _sub(args: list[str]) -> str:
     """The subcommand: the first argument that is no flag and no archive name."""
-    from hydra import resources
+    from hydra.archive import resources  # lazy: startup
     return next((x for x in args[1:] if not x.startswith("-") and not resources.names_archive(x)), "")
 
 
@@ -110,7 +110,7 @@ def _writes(args: list[str]) -> bool:
 
 
 def _snapshot_after(args: list[str]) -> None:
-    from hydra import history, resources
+    from hydra.archive import history, resources  # lazy: startup
     where = next((x for x in args[1:3] if not x.startswith("-") and resources.names_archive(x)), None)
     try:
         root = resources.archive(where)
@@ -122,7 +122,7 @@ def _snapshot_after(args: list[str]) -> None:
 def _write_lock(args: list[str]):
     """The archive's write lock for a writing command; nothing when no archive is named yet (`init`, `unpack`)."""
     import contextlib
-    from hydra import resources, writelock
+    from hydra.archive import resources, writelock  # lazy: startup
     where = next((x for x in args[1:3] if not x.startswith("-") and resources.names_archive(x)), None)
     try:
         root = resources.archive(where)
@@ -148,7 +148,7 @@ def run() -> int:
         return main()
     except SystemExit as e:
         if isinstance(e.code, str) and e.code.startswith("hydra: "):
-            from hydra.cli import style
+            from hydra.cli import style  # lazy: startup (style pulls in pathlib; --help and completion do not need it)
             style.error(e.code[len("hydra: "):])
             return 1
         raise
@@ -166,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         args[0] = args[0].rstrip("/")           # shell completion inside an archive adds the folder's slash
     args[0] = ALIASES.get(args[0], args[0])
     if args[0] not in COMMANDS:
-        from hydra.cli import style
+        from hydra.cli import style  # lazy: startup
         style.error(f"unknown command '{args[0]}'. Run 'hydra-ctl' for the command list.")
         return 2
     import importlib
@@ -175,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         writes = _writes(args)
         if args[0] in READ_ONLY or not writes:
-            from hydra import yamlcache
+            from hydra.archive import yamlcache  # lazy: startup
             with yamlcache.frozen():              # changes nothing: each file is looked at once
                 return run_it(args[1:])
         with _write_lock(args):                   # one writer at a time per archive
@@ -184,10 +184,10 @@ def main(argv: list[str] | None = None) -> int:
                 _snapshot_after(args)
         return rc
     except Exception as e:                        # any command that builds an archive with no records
-        from hydra import writelock
+        from hydra.archive import writelock  # lazy: startup
         if isinstance(e, writelock.Busy):
             raise SystemExit(f"hydra: busy: {e.payload['why']}. {e.payload['do']}") from None
-        from hydra.build import NothingToBuild
+        from hydra.build.run import NothingToBuild  # lazy: startup
         if isinstance(e, NothingToBuild):
             raise SystemExit(f"hydra: {e}") from None
         raise

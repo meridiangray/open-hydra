@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from hydra.wiki import uiprefs
+from hydra.wiki.pages import uiprefs
 
 
 @pytest.fixture
@@ -48,7 +48,7 @@ def test_a_broken_file_reads_as_empty(env):
 
 
 def test_history_leaves_the_ui_folder_out(env):
-    from hydra import history
+    from hydra.archive import history
     _, root = env
     (root / "hydra.yaml").write_text("name: x\n", encoding="utf-8")
     uiprefs.update(root, {"set": {"hydra-list": "favs"}})

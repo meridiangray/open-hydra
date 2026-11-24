@@ -16,9 +16,10 @@ from datetime import datetime
 
 import yaml
 
-from hydra import build, layout, resources
+from hydra.build import run as build
+from hydra.archive import layout, resources
 from hydra.cli import style
-from hydra.cli.answer import set_verdict
+from hydra.review.verdicts import set_verdict
 
 KINDS = {"merges": ("merge-",), "placements": ("place-",), "references": ("ref-",), "captions": ("cap-",),
          "stubs": ("stub-",), "primaries": ("geo-",), "ends": ("end-",), "dates": ("date-",)}

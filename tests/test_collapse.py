@@ -3,10 +3,9 @@ plus synthetic cases for what the demo corpus doesn't happen to exercise
 (a clean single-route collapse, a dead end, and a cycle).
 """
 import json
-from pathlib import Path
 
 
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import merge as m  # noqa: E402
 from hydra.structure import collapse, fold  # noqa: E402
 

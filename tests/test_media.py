@@ -5,7 +5,10 @@ import json
 import pytest
 
 from _template import copy_template  # noqa: E402
-from hydra import build, layout, lint, schema  # noqa: E402
+from hydra.checks import lint  # noqa: E402
+from hydra.build import run as build  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
+from hydra.archive import layout  # noqa: E402
 
 HIERARCHY = """
 Leader: {}

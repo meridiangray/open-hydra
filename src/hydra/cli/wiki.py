@@ -26,11 +26,13 @@ from __future__ import annotations
 import argparse
 import sys
 
-from hydra import resources
+from hydra.archive import resources
 from hydra.cli import style
 from hydra.universe import build as ubuild
 from hydra.universe import layer, review
-from hydra.wiki import site
+from hydra.wiki import manage, site
+from hydra.wiki.pages import readiness
+from hydra.wiki.look import themes
 
 
 def _pages(root, say):
@@ -71,8 +73,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
         return _manage(a, where, say)
     if a.cmd == "check":
         import json
-        from hydra.wiki import readiness
-        root = resources.archive(where, read_only=True, built=False)
+        root = resources.archive(where, read_only=True)
         _pages(root, say)
         found = readiness.check(root)
         if a.format == "json":
@@ -87,22 +88,20 @@ def main(argv: list[str] | None = None, say=print) -> int:
             say("nothing missing: every page has what its records can give it")
         return 0
     if a.cmd == "themes":
-        from hydra.wiki import themes
         try:
-            root = resources.archive(where, read_only=True, built=False)
+            root = resources.archive(where, read_only=True)
         except SystemExit:
             root = None
         for r in themes.listing(root):
             say(f"{r['name']:<36} {r['kind']:<8} {r['mode'] or 'light+dark':<11} {r['label']}" + (f"  ({r['from']})" if r['from'] else ""))
         return 0
     if getattr(a, "theme", None):                    # an unknown theme stops here, not halfway through a build
-        from hydra.wiki import themes
         try:
-            themes.load(a.theme, resources.archive(where, read_only=True, built=False))
+            themes.load(a.theme, resources.archive(where, read_only=True))
         except themes.ThemeError as exc:
             raise SystemExit(f"hydra: {exc}") from None
     if a.cmd == "serve":
-        root = resources.archive(where, read_only=True, built=False)
+        root = resources.archive(where, read_only=True)
         _pages(root, say)
         httpd, wiki = site.serve(root, a.port, a.host, a.theme)
         say(f"{style.verb('Serving')} {style.name(wiki.report['title'])}: {len(wiki.pages)} pages at "
@@ -132,8 +131,7 @@ def _column(text: str):
 
 
 def _manage(a, where, say) -> int:
-    from hydra.wiki import manage
-    root = resources.archive(where, read_only=a.cmd in ("edges", "sections", "badges"), built=False)
+    root = resources.archive(where, read_only=a.cmd in ("edges", "sections", "badges"))
     _pages(root, say)
     w = site.Wiki(root)
     if a.cmd == "edges":

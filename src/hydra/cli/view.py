@@ -9,9 +9,10 @@ from __future__ import annotations
 import argparse
 import json
 
-from hydra import resources
+from hydra.archive import resources
+from hydra.build.run import open_archive
 from hydra.cli import style
-from hydra.wiki import viewcheck
+from hydra.wiki.views import viewcheck
 
 SUBS = ("config", "check", "set")
 
@@ -25,7 +26,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
     if sub not in SUBS:
         raise SystemExit(f"hydra: unknown view subcommand '{sub}' (one of: {', '.join(SUBS)})")
     lead = rest.pop(0) if rest and resources.names_archive(rest[0]) else None
-    root = resources.archive(lead, read_only=sub in ("config", "check"))
+    root = open_archive(lead, read_only=sub in ("config", "check"))
     try:
         if sub == "config":
             ap = argparse.ArgumentParser(prog="hydra-ctl view config")

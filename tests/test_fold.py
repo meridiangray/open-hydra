@@ -3,10 +3,9 @@ named acceptance bar: Wallace Wright keeps every one of his real placements,
 across four files, none collapsed into a single parent.
 """
 import json
-from pathlib import Path
 
 
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import merge as m  # noqa: E402
 from hydra.structure import fold  # noqa: E402
 

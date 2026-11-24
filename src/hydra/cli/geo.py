@@ -44,8 +44,11 @@ import argparse
 import json
 from pathlib import Path
 
-from hydra import resources
+from hydra.archive import resources
+from hydra.build.run import open_archive
 from hydra.cli import style
+from hydra.geo import basemap, bind, query, register, registerdata
+from hydra.geo.query import GeoError
 
 SUBS = ("list", "check", "locate", "query", "measure", "site", "primary", "resolve", "basemap", "register")
 
@@ -73,8 +76,6 @@ def _show(obj) -> None:
 
 
 def main(argv: list[str] | None = None, say=print) -> int:
-    from hydra.geo import bind, query
-    from hydra.geo.query import GeoError
     args = list(argv or [])
     if not args or args[0] not in SUBS:
         raise SystemExit(__doc__.split("\n\n")[1] if args and args[0] in ("-h", "--help") else
@@ -123,7 +124,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
     if sub in ("site", "primary"):
         ap.add_argument("--confirm", action="store_true")
     a = ap.parse_args(rest)
-    root = resources.archive(lead, read_only=sub not in ("site", "primary"))
+    root = open_archive(lead, read_only=sub not in ("site", "primary"))
     try:
         if sub == "list":
             r = query.report(root)
@@ -191,7 +192,6 @@ def main(argv: list[str] | None = None, say=print) -> int:
 
 
 def _register(rest: list[str], say) -> int:
-    from hydra.geo import register, registerdata
     acts = ("status", "install", "remove")
     if not rest or rest[0] not in acts or (rest[0] != "status" and len(rest) != 2):
         raise SystemExit(f"hydra: geo register status | install <layer> | remove <layer> "
@@ -215,7 +215,6 @@ def _register(rest: list[str], say) -> int:
 
 
 def _basemap(rest: list[str], say) -> int:
-    from hydra.geo import basemap
     acts = ("status", "online", "install", "clear", "prune", "remove-planet")
     if not rest or rest[0] not in acts:
         raise SystemExit(f"hydra: geo basemap {' | '.join(acts)}")
@@ -283,8 +282,7 @@ def _basemap(rest: list[str], say) -> int:
             if a.bbox:
                 boxes.append(_nums(a.bbox, 4, "a bbox (W,S,E,N)"))
             else:
-                from hydra.geo import query
-                root = resources.archive(a.dir, read_only=True)
+                root = open_archive(a.dir, read_only=True)
                 pad = a.margin_km / 111.0
                 for r in query.load(root).rows.values():
                     box = r.get("extent") or r.get("bbox")

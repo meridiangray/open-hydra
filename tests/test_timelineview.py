@@ -1,10 +1,10 @@
 """The Timeline view's facts and lanes (wiki/timelineview.py), on the Pollard and House of Saud demos."""
 from datetime import date
-from pathlib import Path
 
 import pytest
 
-from hydra.wiki import site, timelineview as T
+from hydra.wiki import site
+from hydra.wiki.views import timelineview as T
 
 TODAY = date(2026, 11, 18)
 
@@ -91,7 +91,7 @@ def test_an_event_dot_names_whom_it_is_about():
 
 
 def test_lanes_by_entry_type_and_post(saud):
-    from hydra.wiki import graph
+    from hydra.wiki.views import graph
     g = graph.model(saud, site.Links(static=False))
     fs = T.facts(saud, today=TODAY)
     groups, items = T.lanes(saud, g, fs, "entry", lane_cap=10)
@@ -137,7 +137,7 @@ def test_open_ended_posts_fade_and_events_lane(pollard, saud):
     assert life["open"] and not life.get("q")                               # a living person still runs to today
     dead = next((f for f in lives.values() if f["e"] and not f["open"]), None)
     assert dead is None or dead["e"] < TODAY.isoformat()                    # a death date closes the life there
-    g = __import__("hydra.wiki.graph", fromlist=["x"]).model(saud, site.Links(static=False))
+    g = __import__("hydra.wiki.views.graph", fromlist=["x"]).model(saud, site.Links(static=False))
     groups, items = T.lanes(saud, g, T.facts(saud, today=TODAY), "entry", lane_cap=5)
     assert groups[0]["id"] == T.EVENTS
     ev = [i for i in items if i["g"] == T.EVENTS]
@@ -161,7 +161,7 @@ def test_marks_follow_what_the_dates_say(saud, monkeypatch):
     assert all(f["m"] == "" and f["s"] < f["e"] and f["ap"] == [True, True] for f in vague)    # a month or a year: a faint band
     assert one or vague
     assert {f["m"] for f in fs if f["k"] == "Event"} <= {"event", "span"}
-    from hydra.wiki import graph
+    from hydra.wiki.views import graph
     groups, items = T.lanes(saud, graph.model(saud, site.Links(static=False)), fs, "entry")
     assert all(i["k"] == "Event" or i.get("own") or i.get("spill") for i in items if i["g"] == T.EVENTS)  # the top area
     assert all(i["g"] == i["b"] for i in items if i["m"] in ("start", "point", "end") and not i.get("spill"))  # a link's mark stays on its entry's lane

@@ -7,7 +7,8 @@ import urllib.request
 
 import yaml
 
-from hydra import build, collmeta, freshness, gencache, layout, resources
+from hydra.build import run as build, freshness, gencache
+from hydra.archive import collmeta, layout, resources
 from hydra.geo import query, worker as gworker
 from hydra.universe import build as ubuild
 from hydra.wiki import site
@@ -110,8 +111,8 @@ def test_two_archives_and_a_static_export_never_see_each_others_values(built, tm
 
 
 def test_the_place_worker_answers_what_the_server_computed(built, monkeypatch):
-    from hydra import suggest
-    from hydra.wiki import labgeo
+    from hydra.enrich import suggest
+    from hydra.wiki.labels import labgeo
     root = built("labgeo", _make, "geo")
     w = site.Wiki(root)
     b = body(root, "Ann Lee")
@@ -133,7 +134,7 @@ def test_the_place_worker_answers_what_the_server_computed(built, monkeypatch):
 
 def test_a_band_with_places_still_being_matched_says_so_and_comes_back_complete(built, monkeypatch):
     monkeypatch.setenv("HYDRA_NO_WARM", "1")
-    from hydra.wiki import labgeo
+    from hydra.wiki.labels import labgeo
     root = built("labgeo", _make, "geo")
     labgeo._CACHE.clear()
     httpd = _serve(root)

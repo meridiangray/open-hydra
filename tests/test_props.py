@@ -4,7 +4,10 @@ import json
 
 import pytest
 
-from hydra import cli, guides, layout, propgroups, props, schema
+from hydra import cli
+from hydra.agents import guides
+from hydra.schema import propgroups, props, loader as schema
+from hydra.archive import layout
 from hydra.wikidata import catalog
 
 CATALOGUE = {"fetched": "2026-11-21T00:00:00+00:00", "source": "sparql", "count": 6, "properties": {
@@ -227,7 +230,7 @@ def test_extra_fields_across_the_archive(archive, cat):
 
 
 def test_the_build_ignores_meta_extra(archive):
-    from hydra import build
+    from hydra.build import run as build
     out = build.build_archive(archive)
     assert not [i for i in out.get("issues") or [] if "extra" in str(i)]
 
@@ -277,7 +280,7 @@ def test_assign_drop_removes_the_values_and_lists_them_first(archive, cat):
 
 
 def test_an_assign_is_one_history_step(archive, cat):
-    from hydra import history
+    from hydra.archive import history
     before = len(history.log(archive))
     props.assign_field(archive, "shoeSize", "Person", "drop", confirm=True)
     assert len(history.log(archive)) <= before + 1
@@ -286,7 +289,7 @@ def test_an_assign_is_one_history_step(archive, cat):
 # ---- the CLI guide serves contexts ---------------------------------------------------------------------------------------
 
 def test_the_cli_guide_reads_a_context():
-    from hydra import contexts
+    from hydra.agents import contexts
     names = [c["name"] for c in contexts.list_contexts()] if hasattr(contexts, "list_contexts") else []
     name = names[0] if names else None
     if name is None:

@@ -16,17 +16,18 @@ first), its value and basis kept. A decision with no row in the last build
 cannot be traced and is left as it is. Rebuilds unless --no-build."""
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
 import yaml
 
-from hydra import build, layout, manifest, resources
+from hydra.build import run as build
+from hydra.archive import layout, manifest, resources
 from hydra.cli import style
-from hydra.cli.answer import set_verdict
-from hydra.ingest import RESERVED_SOURCES, parse_records, resolve_prefixes, source_of
+from hydra.review.verdicts import set_verdict
+from hydra.records.ingest import RESERVED_SOURCES, parse_records, resolve_prefixes, source_of
 from hydra.review import ids, verdicts as vd
+from hydra.universe import layer, table
 
 USAGE = ("usage: hydra-ctl collections [<dir>]\n"
          "       hydra-ctl collections prefix [<dir>] <collection> <prefix> [--rekey] [--no-build]")
@@ -118,7 +119,6 @@ def rekey_plan(root, ren) -> tuple[list[tuple], list[str]]:
 def _rename_in_canon(root, mapping: dict) -> None:
     """The H-table names records as `self/<id>`: renamed ids follow, so every published
     or decided H keeps its records (its body never changes)."""
-    from hydra.universe import layer, table
     if not layer.is_universe(root):
         return
     rows = table.load(root)
@@ -199,4 +199,4 @@ def main(argv: list[str] | None = None, say=print) -> int:
         return set_prefix(resources.archive(d), coll, value, "--rekey" in flags, "--no-build" in flags, say)
     if len(pos) > 1:
         style.usage(USAGE)
-    return show(resources.archive(pos[0] if pos else None, read_only=True), say)
+    return show(build.open_archive(pos[0] if pos else None, read_only=True), say)

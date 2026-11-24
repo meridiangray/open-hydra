@@ -3,8 +3,10 @@ import json
 
 import pytest
 
-from hydra import archetypes as A
-from hydra.wiki import site, themes, viewside
+from hydra.shape import archetypes as A
+from hydra.wiki import site
+from hydra.wiki.views import viewside
+from hydra.wiki.look import themes
 
 from test_wiki import dynasty
 

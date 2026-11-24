@@ -48,7 +48,7 @@ import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
-from hydra.geo import registerdata, shapes
+from hydra.geo import registerdata, shapes, crs, registerpack
 
 LEVELS = ("adm0", "adm1", "adm2", "settlement")      # coarsest first
 ORDER = {lv: i for i, lv in enumerate(LEVELS)}
@@ -160,7 +160,6 @@ def _score(q: str, code: str, names: dict, codes=()) -> float:
 class Layer:
     """A whole layer in one file (adm0, admin1, cities, places, transport)."""
     def __init__(self, name: str, doc: dict, path: Path, packaged: bool):
-        from hydra.geo import crs
         doc, _ = crs.to_lonlat(doc)                        # a layer written in another projection, drawn where it belongs
         self.name, self.path, self.packaged = name, path, packaged
         self.meta = {k: v for k, v in doc.items() if k not in ("type", "features")}
@@ -312,7 +311,6 @@ class Store:
         try:
             if "file" in spec:
                 return registerdata.fetch(layer, self.home, raw=self.home / "raw", say=say)
-            from hydra.geo import registerpack
             registerdata.download_raw(layer, self.home / "raw", say=say)
             say("  packing")
             d = self.home / spec["dir"]

@@ -1,10 +1,10 @@
 Built demo: 244 records, 227 entities, 30 open questions
 e3b0c44298fc1c14  .gitkeep
-e81c45523f1c4645  build.yaml
-e10994c7e81d20e5  claims.jsonl
-ffd75b230662383f  collections.json
-30841406b83fca2c  declared.json
-7846791d0a520731  generic.json
-f4cbcd183cd47c1e  identical.jsonl
-300afa7a2b666a32  ledger.jsonl
-2c9ac9440f28ac7f  parsed.yaml
+a509c04c766d9a60  build.yaml
+e3da4801b0c32776  claims.jsonl
+ff6be316514b7dba  collections.json
+e1700099f3083d64  declared.json
+01187d03fb066477  generic.json
+67d3b82e26f8a367  identical.jsonl
+614bf79a22abcfe0  ledger.jsonl
+bc410b318029da79  parsed.yaml

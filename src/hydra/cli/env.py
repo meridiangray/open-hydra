@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import getpass
 
-from hydra import chatconf, secrets
+from hydra.machine import chatconf, secrets
 
 
 def main(argv: list[str]) -> int:

@@ -3,12 +3,14 @@ rewrites them (also in an archive already at format 3), and nothing in the wiki 
 import json
 import re
 
-import pytest
 
-from hydra import ingest, layout, lint, schema, upgrade
+from hydra.checks import lint
+from hydra.records import ingest
+from hydra.schema import loader as schema
+from hydra.archive import layout
 from hydra.cli import main as cli
 from hydra.geo import query
-from hydra import history
+from hydra.archive import history
 from hydra.wiki import site
 
 from test_geo import P, make

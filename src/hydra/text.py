@@ -1,5 +1,25 @@
-"""text.py — small helpers for generated sentences."""
+"""text.py — small helpers for generated sentences, and the name normalizer matching uses."""
 import re
+import unicodedata
+from functools import lru_cache
+
+
+def _strip_accents(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", s)
+                   if not unicodedata.combining(c))
+
+
+_PUNCT = re.compile(r"[^\w\s]", re.UNICODE)
+_SPACE = re.compile(r"\s+")
+
+
+@lru_cache(maxsize=1 << 18)
+def norm_text(v: str) -> str:
+    """casefold, strip accents/punctuation, collapse whitespace — for `name`.
+    Cached: a build normalizes the same few thousand names millions of times."""
+    v = _strip_accents(str(v)).casefold()
+    v = _PUNCT.sub(" ", v)
+    return _SPACE.sub(" ", v).strip()
 
 # vowel-initial words that start with a consonant sound
 _A = re.compile(r"^(?:uni|use|usu|uti|ubiq|uk\b|us\b|usa\b|uae\b|un\b|eu|one\b|one-|once\b|ewe|ur[aeiou]|utop|ufo\b)", re.I)

@@ -39,14 +39,26 @@ from pathlib import Path
 
 from hydra.identity import types as htypes
 
-from hydra import collmeta, dates, layout, schema as hschema
+from hydra.agents import tasks as _tasks
+from hydra.machine import chatconf, secrets, chatstore, packages, packages as pk
+from hydra.build import gencache
+from hydra.sources import provenance
+from hydra.schema import dates, loader as hschema, standards, kinship, keys, vocab
+from hydra.archive import collmeta, layout, resources, history, yamlcache, writelock
 from hydra.universe import hid
 from hydra.universe import layer as U
-from hydra.wiki import assets, badges, chips, declared, deals, favorites, flags, geomap, icons, idents, landing, panel, readers, roles, tasksview, themes, uiprefs, views, visuals  # noqa: F401  (deals, idents add sections and rows)
-
-
-def _slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", html.unescape(text).lower()).strip("-")
+from hydra.wiki import declared, readers, roles
+from hydra.wiki.views import chips, deals, geomap, idents, panel, methods as views, visuals  # noqa: F401  (deals, idents add sections and rows)
+from hydra.wiki.pages import favorites, landing, tasksview, uiprefs
+from hydra.wiki.look import assets, badges, flags, icons, themes
+from hydra.geo import layers as glayers, register
+from hydra.archive.safepath import safe_join
+from hydra.sources.sourcetitle import scrub
+from hydra.wiki.links import Links, _slug  # noqa: F401  (moved to wiki/links.py; the same objects)
+from hydra.wiki import conf as wconf, reg as wreg
+from hydra.wiki.views import articleview, facts as wfacts, org, radial, viewurl
+from hydra.wiki.pages import actdata, archiveconf, archiveconf as ac, chatreply, collectionact, domainspage, facets, landing as ld, notifications, sourcebrowser, sourcespage
+from hydra.wiki.look import bazaar, symbology
 
 
 def _plural(word: str) -> str:
@@ -76,89 +88,10 @@ def _source_line(p) -> str:
         got = f"retrieved {got}" if got else ""
     return " · ".join(x for x in (_prop(p, "publisher"), got) if x)
 
-# A theme is colours and a few shapes. Body text is always `ink`: colour is for links (close to the ink),
-# for small accents (icons, bars, chips) and for the header, never for ordinary text.
-_SANS = "system-ui,-apple-system,'Segoe UI',sans-serif"
-_CLASSIC = {"panel": "var(--soft)", "accent": "var(--link)", "accent2": "var(--warnline)", "headink": "var(--ink)",
-            "radius": "4px", "shadow": "none", "serif": "var(--sans)", "sans": _SANS, "tint": "var(--head)",
-            "th": "var(--head)"}
-# `th`: the light surface of table headers, bars and bands (not the header: in dune that one is dark)
-_SHORE = {"accent": "#c87a4f", "accent2": "#e89b68", "red": "#b2452b", "radius": "12px", "sans": _SANS, "th": "var(--soft)",
-          "serif": "var(--sans)"}
-THEMES = {
-    "shore": {**_SHORE, "bg": "#fbf8f5", "ink": "#1d2624", "muted": "#6b7471", "line": "#e7dcd4", "soft": "#f6efe9",
-              "head": "#ffffff", "headink": "#1d2624", "link": "#0f4a44", "visited": "#2a6560", "warn": "#fbeee4",
-              "warnline": "#d98a58", "chip": "#eef2f4", "chip_c": "#f9e2d2", "chip_d": "#dcebe8", "input": "#ffffff",
-              "panel": "#ffffff", "tint": "#f9ece4", "shadow": "0 1px 2px rgba(15,74,68,.05),0 4px 14px rgba(15,74,68,.04)"},
-    "dune": {**_SHORE, "bg": "#f6ede7", "ink": "#22201d", "muted": "#74675f", "line": "#e6d2c6", "soft": "#f1e3da",
-             "head": "#fffaf7", "headink": "#22201d", "link": "#1b5e52", "visited": "#3d6f66", "warn": "#f9e6d8",
-             "warnline": "#c87a4f", "chip": "#efe0d6", "chip_c": "#f6d7c2", "chip_d": "#d7e7e3", "input": "#fffaf7",
-             "panel": "#fffaf7", "tint": "#e6b9a6", "shadow": "0 1px 3px rgba(60,35,20,.06)"},
-    "tide": {**_SHORE, "bg": "#f3f6f8", "ink": "#1b2427", "muted": "#64727a", "line": "#d6e1e7", "soft": "#eaf0f3",
-             "head": "#ffffff", "headink": "#1b2427", "link": "#1f5d57", "visited": "#2a7570", "warn": "#fbefe6",
-             "warnline": "#e89b68", "chip": "#e3ebef", "chip_c": "#f8e1d1", "chip_d": "#d9ebe8", "input": "#ffffff",
-             "panel": "#ffffff", "tint": "#d6e1e7", "radius": "8px", "serif": "var(--sans)",
-             "shadow": "0 1px 2px rgba(27,36,39,.05)"},
-    "tan": {**_CLASSIC, "bg": "#f7f1e5", "ink": "#2e2619", "muted": "#6e604b", "line": "#cbbb9b", "soft": "#efe5d1",
-            "head": "#e6d8bb", "link": "#8a4a12", "visited": "#6d3c14", "red": "#b3341f", "warn": "#f6e4bd",
-            "warnline": "#c8902a", "chip": "#e3d3b2", "chip_c": "#f3dfb2", "chip_d": "#d6e3c3", "input": "#fbf7ef"},
-    "light": {**_CLASSIC, "bg": "#ffffff", "ink": "#202122", "muted": "#54595d", "line": "#a2a9b1", "soft": "#f8f9fa",
-              "head": "#eaecf0", "link": "#3366cc", "visited": "#6b4ba1", "red": "#d73333", "warn": "#fef6e7",
-              "warnline": "#ffcc33", "chip": "#eaecf0", "chip_c": "#fff3cd", "chip_d": "#d5fdf4", "input": "#ffffff"},
-}
-DEFAULT_THEME = "dune"
-
-# Each palette theme's dark mode: the same accents, lightened to read on a dark ground; text plain and light.
-_DARK = {"red": "#e07a63", "warnline": "#c87a4f", "accent": "#e09a6f", "accent2": "#e8a87a",
-         "shadow": "0 1px 2px rgba(0,0,0,.35)"}
-DARK = {
-    "shore": {**_DARK, "bg": "#121a19", "ink": "#e9e3dd", "muted": "#9aa5a1", "line": "#2b3734", "soft": "#1e2a27",
-              "head": "#141e1c", "headink": "#e9e3dd", "link": "#86c9bd", "visited": "#a3d3ca", "warn": "#2f231a",
-              "chip": "#243330", "chip_c": "#3b2b21", "chip_d": "#1f3733", "input": "#18221f", "panel": "#18221f",
-              "tint": "#1d2b28"},
-    "dune": {**_DARK, "bg": "#141618", "ink": "#ece8e3", "muted": "#9a9fa3", "line": "#2c3135", "soft": "#1e2225",
-             "head": "#1b2022", "headink": "#ece8e3", "link": "#84c7bb", "visited": "#a3cfc6", "warn": "#29282a",
-             "chip": "#252a2d", "chip_c": "#2e2c29", "chip_d": "#1f302d", "input": "#191c1e", "panel": "#1a1d20",
-             "tint": "#222a29", "wash": "#8fa3b8",
-             "accent": "#9db4cc", "accent2": "#d9b872", "warnline": "#d9b872"},
-    "tide": {**_DARK, "bg": "#11171d", "ink": "#e3e9ee", "muted": "#93a3ad", "line": "#2a3540", "soft": "#1d2731",
-             "head": "#161e26", "headink": "#e3e9ee", "link": "#7fc6bc", "visited": "#9fd3cb", "warn": "#2e241c",
-             "chip": "#222d38", "chip_c": "#3a2c22", "chip_d": "#1d3533", "input": "#18212a", "panel": "#18212a",
-             "tint": "#1f2c37"},
-}
-
-
-def _vars(t: dict) -> str:
-    return "".join(f"--{k.replace('_', '-')}:{v};" for k, v in t.items())
-
-
-FONT_KEYS = {"heading": "serif", "body": "sans"}       # wiki.yaml theme.fonts -> the variables they set
-
-
-def css(theme: str = DEFAULT_THEME, custom: dict | None = None) -> str:
-    """The theme's variables, then the stylesheet."""
-    return theme_vars(theme, custom) + "\n" + assets.text("wiki.css")
-
-
-def theme_vars(theme: str = DEFAULT_THEME, custom: dict | None = None) -> str:
-    """The theme's colours; with a dark mode, used when the system asks for dark (unless the reader chose
-    light) or when the reader chose dark (`data-mode` on <html>, set by the header switch or ?mode=).
-    `custom`: wiki.yaml `theme:` over it: `fonts` {heading, body}, `radius`, and any variable under
-    `light` / `dark` (bg, ink, muted, line, soft, panel, head, headink, link, accent, accent2, tint...).
-    """
-    name = theme if theme in THEMES else DEFAULT_THEME
-    c = custom if isinstance(custom, dict) else {}
-    shared = {FONT_KEYS[k]: v for k, v in (c.get("fonts") or {}).items() if k in FONT_KEYS and v}
-    if c.get("radius"):
-        shared["radius"] = c["radius"]
-    light = {**THEMES[name], **shared, **{k: v for k, v in (c.get("light") or {}).items() if v}}
-    out = ":root{" + _vars(light) + "color-scheme:light}\n"
-    if name in DARK or c.get("dark"):
-        dark = _vars({**light, **DARK.get(name, {}), **shared, **{k: v for k, v in (c.get("dark") or {}).items() if v}})
-        dark += "color-scheme:dark"
-        out += (f"@media (prefers-color-scheme:dark){{:root:not([data-mode=light]){{{dark}}}}}\n"
-                f":root[data-mode=dark]{{{dark}}}\n")
-    return out
+# The theme tables and their CSS live in wiki/look/themes.py; these names stay here for callers that read them from `site`.
+from hydra.wiki.look.themes import (DARK, DEFAULT_THEME, FONT_KEYS, THEMES, _CLASSIC, _DARK, _SANS, _SHORE, _vars,  # noqa: E402, F401
+                               theme_vars)
+css = themes.sheet
 
 
 # Moving between pages fades; the opt-in must be inline: in wiki.css it can arrive after the page is first revealed, and the
@@ -191,71 +124,6 @@ THEME_PICK = ("<script>try{var t=hydraPrefs.get('hydra-theme'),m=hydraPrefs.get(
 FLAG_TEXT = {"stale": "A decision about this entity was made on different records than it holds now: it needs re-review.",
              "conflict": "Its sources disagree about {what}.",
              "orphaned": "No member holds its records any more."}
-
-
-class Links:
-    """Where a link goes: the live server's routes, or the static site's flat files."""
-
-    def __init__(self, static: bool):
-        self.static = static
-
-    def page(self, body):
-        return f"e-{body}.html" if self.static else f"/e/{body}"
-
-    def talk(self, body):
-        return f"talk-{body}.html" if self.static else f"/talk/{body}"
-
-    def cat(self, kind, key):
-        return f"c-{kind}-{re.sub(r'[^A-Za-z0-9_.-]', '_', key)}.html" if self.static \
-            else f"/c/{kind}/{urllib.parse.quote(key, safe='')}"
-
-    def home(self):
-        return "index.html" if self.static else "/"
-
-    def search(self):
-        return "search.html" if self.static else "/search"
-
-    def name(self, key):
-        return f"n-{_slug(key)}.html" if self.static else f"/n/{urllib.parse.quote(key, safe='')}"
-
-    def year(self, y):
-        return f"y-{y}.html" if self.static else f"/y/{y}"
-
-    def years(self):
-        return "years.html" if self.static else "/years"
-
-    def timeline(self, body=None):               # the timeline (vis-timeline): live only, and only when its library is shipped
-        from hydra.wiki import timelineview
-        if self.static or not timelineview.available():
-            return None
-        return "/timeline" + (f"?focus={urllib.parse.quote(body)}" if body else "")
-
-    def radial(self, body=None):                 # the radial view; a body centres it on that entry
-        return ("radial.html" if self.static else "/radial") + (f"#{body}" if body else "")
-
-    def org(self, body=None):                    # the org chart; a body opens the tree that holds it
-        return ("org.html" if self.static else "/org") + (f"#{body}" if body else "")
-
-    def graph(self, body=None):                  # the directed graph: live only (it needs d3); a body focuses it
-        return None if self.static else "/graph?open=1" + (f"&focus={urllib.parse.quote(body)}" if body else "")   # open=1: the mode last used (graphmode.js)
-
-    def chart(self, body=None):                  # the one Graph shortcut: the remembered mode on the live wiki, the radial on the static site
-        return self.graph(body) or self.radial(body)
-
-    def map(self, body=None):                    # the map: live only (the static site has no tile server)
-        return None if self.static else "/atlas" + (f"#{body}" if body else "")
-
-    def browse(self):                            # the static site has no browse page: the index stands in
-        return "index.html" if self.static else "/browse"
-
-    def asset(self, rel):
-        return rel if self.static else f"/{rel}"
-
-    def change(self, sid):                       # a change's review page: the live wiki only
-        return None if self.static else f"/changes/{sid}"
-
-    def changes(self):
-        return None if self.static else "/changes"
 
 
 class _ConfigGate:
@@ -317,9 +185,8 @@ class Wiki:
         self.root = Path(root)
         hschema.load(self.root)
         self.pages = {p["body"]: p for p in U.read_parsed(root, "pages.jsonl") if p["state"] in states}
-        from hydra import enrichlog                        # D18: what a person hid (hide-<H body>.<id>) is left out of every page
+        from hydra.enrich import enrichlog                        # lazy: startup - D18: what a person hid (hide-<H body>.<id>) is left out of every page
         self.pages = enrichlog.suppress(root, self.pages)
-        from hydra.sourcetitle import scrub                 # a scraped page title holds its icons' and menus' names: shown without them
         for p in self.pages.values():
             if isinstance(p.get("title"), str) and len(p["title"]) > 30:
                 p["title"] = scrub(p["title"])
@@ -330,7 +197,6 @@ class Wiki:
         self.report = U.read_parsed(root, "report.json")
         self.generation = str((self.report or {}).get("build_id") or "")     # G13: the pages build this wiki reads (P2)
         self.conf = self._conf()
-        from hydra.wiki import conf as wconf, reg as wreg
         self.coll_conf = wconf.collection_conf(self.root, self.conf)
         self.reg = wreg.Reg(self.conf)
         self.regs = {name: wreg.Reg(c) for name, c in self.coll_conf.items()}
@@ -362,7 +228,6 @@ class Wiki:
                     for t in deals.deals_of(r):
                         self.tx[t].append((b, r))
         self.by_key = {f"{k['ns']}:{k['key']}": b for b, p in self.pages.items() for k in p.get("keys") or ()}
-        from hydra import standards
         views.STD = standards.load(self.root)           # this archive's labels and demonyms over ISO's
         self.years = self._years()
         self.facts = self._facts()
@@ -378,7 +243,6 @@ class Wiki:
     @cached_property
     def on_org(self) -> set:
         """The pages the org chart shows: its bodies and the people on their cards."""
-        from hydra.wiki import org
         return set(org.model(self, Links(static=False))["ents"])
 
     def first(self, body, prop):
@@ -394,7 +258,6 @@ class Wiki:
         """.hydra/rules/capacity.yaml: the archive's own, else the one hydra ships."""
         if not hasattr(self, "_capacity"):
             import yaml
-            from hydra import resources
             f = self.root / layout.CAPACITY
             f = f if f.is_file() else resources.TEMPLATE / layout.CAPACITY
             doc = yaml.safe_load(f.read_text(encoding="utf-8")) if f.is_file() else None
@@ -404,7 +267,6 @@ class Wiki:
     def _rules(self, rel: str) -> dict:
         """A rules file: the archive's own, else the one hydra ships; {} when neither parses."""
         import yaml
-        from hydra import resources
         f = self.root / rel
         f = f if f.is_file() else resources.TEMPLATE / rel
         doc = yaml.safe_load(f.read_text(encoding="utf-8")) if f.is_file() else None
@@ -413,7 +275,6 @@ class Wiki:
     @cached_property
     def kin(self):
         """.hydra/rules/kinship.yaml: what each Family word says."""
-        from hydra import kinship
         return kinship.load(self.root)
 
     @property
@@ -440,7 +301,6 @@ class Wiki:
 
     def render_change(self, L: Links, sid: str) -> str:
         """One change, to review: what it did, and every record it added, corrected or removed, linked."""
-        from hydra import history
         try:
             d = history.describe(self.root, history.resolve(self.root, sid))
         except SystemExit:
@@ -454,7 +314,6 @@ class Wiki:
         if d.get("description"):
             out.append(f"<p>{e(d['description'])}</p>")
 
-        from hydra import schema as hschema
         hschema.ensure()
         parent = (history.snap(self.root, d["sid"])["parents"] or [None])[0]
 
@@ -503,13 +362,11 @@ class Wiki:
     @property
     def provenance(self) -> dict:
         if not hasattr(self, "_prov"):
-            from hydra import provenance
             self._prov = provenance.report(self.root, top=40)
         return self._prov
 
     @cached_property
     def source_catalog(self):
-        from hydra.wiki import sourcebrowser
         return sourcebrowser.catalog(self)
 
     @staticmethod
@@ -521,17 +378,15 @@ class Wiki:
 
     def render_collections(self, L: Links) -> str:
         """The archive by collection: what each holds and how well it is sourced."""
-        from hydra.wiki import collectionpage
+        from hydra.wiki.pages import collectionpage  # lazy: cycle
         return self.frame(L, "Collections", collectionpage.render(self, L))
 
     def render_domains(self, L: Links) -> str:
         """The entries by facets: status, role, house, organisation, born in, country, evidence (domainspage.py)."""
-        from hydra.wiki import domainspage
         return self.frame(L, "Rolodex", domainspage.render(self, L))
 
     def render_sources(self, L: Links) -> str:
         """The sources by outlet, a rail of their kinds and the two gaps, a side panel (sourcespage.py)."""
-        from hydra.wiki import sourcespage
         return self.frame(L, "Sources", sourcespage.render(self, L))
 
     def palette_picker(self) -> str:
@@ -559,7 +414,7 @@ class Wiki:
     def render_settings(self, L: Links) -> str:
         """Settings: what a reader can set for this browser, and what the archive's own wiki.yaml holds."""
         seg = lambda key, attr, default, options, clear="": (
-            f"<div class=seg data-key='{key}' data-attr='{attr}' data-default='{default}'{f' data-clear=1' if clear else ''} role=group>"
+            f"<div class=seg data-key='{key}' data-attr='{attr}' data-default='{default}'{' data-clear=1' if clear else ''} role=group>"
             + "".join(f"<button type=button data-v='{v}' aria-pressed=false>{e(lab)}</button>" for v, lab in options) + "</div>")
         row = lambda name, note, ctl: (f"<div class=setting><div class=lbl><b>{e(name)}</b><span class=meta>{e(note)}</span></div>{ctl}</div>")
         mine = "".join([
@@ -594,7 +449,6 @@ class Wiki:
               "g.addEventListener('click',function(ev){var b=ev.target.closest('button');if(!b)return;var v=b.dataset.v;"
               "try{if(g.dataset.clear&&!v)hydraPrefs.remove(key);else hydraPrefs.set(key,v)}catch(x){}"
               "apply(attr,v);mark();if(key==='hydra-minirail'&&window.HydraMini)HydraMini.mode();if(key==='hydra-flag'&&window.hydraFlags)hydraFlags();if(key==='hydra-menu'&&window.hydraMenuTop)hydraMenuTop()});mark()})})();</script>")
-        from hydra import chatconf, secrets
         keyed: dict = {}                                  # one row per key: the three Claude models share one
         for m in chatconf.models():
             if m["key"]:
@@ -619,7 +473,6 @@ class Wiki:
 
     def render_archive_settings(self, L: Links) -> str:
         """D15: /settings/archive, the Archive page: what belongs to the archive and is versioned; the image slots draw the rail head and the front header."""
-        from hydra.wiki import archiveconf, themes
         d = archiveconf.read(self.root)
         ic = lambda n, z=16: icons.svg(self.root, n, z)
 
@@ -711,19 +564,15 @@ class Wiki:
 
     def render_groups(self, L: Links) -> str:
         """Every group (houses, parties...) with its size: the page the main page's group portal opens."""
-        from hydra.wiki import landing as ld
         label = next((g.get("label") for g in self.groups.values() if g.get("label")), "Group")
         panel = re.sub(r"<h2>.*?</h2>", "", ld.groups(self, L), count=1, flags=re.S)
         return self.frame(L, f"{label}s", f"<h1>{e(label)}s</h1>{panel}")
 
     def render_current(self, L: Links) -> str:
         """Every post whose last term is open, with its holder: the page "All N" on the main page opens."""
-        from hydra.wiki import landing as ld
         return self.frame(L, "Officeholders", f"<h1>Officeholders</h1>{ld.current(self, L, limit=10 ** 6)}")
 
     def render_changes(self, L: Links) -> str:
-        from hydra import history
-        from hydra.wiki import landing as ld
         try:
             saves = history.saves(self.root, 60) if history.enabled(self.root) else []
         except (SystemExit, OSError, ValueError, KeyError):
@@ -742,8 +591,6 @@ class Wiki:
     def render_saves(self, L: Links, saves: list) -> str:
         """Recent Changes once there are saves: each save a row (message, author, date, signed mark) with the
         steps since the one before it folded underneath; the steps not saved yet fold at the top."""
-        from hydra import history
-        from hydra.wiki import landing as ld
         cache = self.__dict__.setdefault("_described", {})
 
         def desc(sid):
@@ -785,33 +632,29 @@ class Wiki:
     @cached_property
     def keyconf(self) -> dict:
         """.hydra/rules/keys.yaml: the namespaces of the keys entries carry."""
-        from hydra import keys
         return keys.load(self.root)
 
     def page_of_key(self, value: str):
         """`wikidata:Q57340` (written any way the namespace compares equal) -> its page's body, or None."""
-        from hydra import keys
         k = keys.text(self.keyconf, value)
         return self.by_key.get(k) if k else None
 
     @cached_property
     def vocab(self) -> dict:
         """.hydra/rules/vocabularies.yaml: what each status and capacity word means."""
-        from hydra import vocab
         return vocab.load(self.root)
 
     def _conf(self) -> dict:
         """`wiki.yaml` in the archive folder, when there is one: what the reader may rearrange.
         Read so far: `chips` (which labels under the title, in order), `badges` (a token's wording; null hides it),
         `sections`, `navboxes`, `layout` (`column` (the default): an entry's side box keeps a column of its own, with the Suggestions strip pinned at the bottom of the window while the infobox scrolls under it; both float in the page where the window is narrow), `landing` (the main page's sections, in order), `panel` (an entry's views and
-        their buttons: a list of {label, icon, sections, titles}; see panel.py), `about`, `view` (the view a project opens at: wiki, radial...; desktop_new.VIEWS), `radial` (what its filters start with; see radial.py), and `theme`:
+        their buttons: a list of {label, icon, sections, titles}; see panel.py), `about`, `view` (the view a project opens at: wiki, radial...; desktop.new.VIEWS), `radial` (what its filters start with; see radial.py), and `theme`:
             theme:
-              base: dune                      # shore | dune | tide | tan | light, a theme file's or a VS Code theme's name (wiki/themes.py; `--theme` overrides)
+              base: dune                      # shore | dune | tide | tan | light, a theme file's or a VS Code theme's name (wiki/look/themes.py; `--theme` overrides)
               fonts: {heading: "Georgia, serif", body: "system-ui, sans-serif"}
               radius: 12px
               light: {link: "#0f4a44", accent: "#c87a4f"}      # any colour variable of the theme
               dark: {bg: "#1b1614"}"""
-        from hydra.wiki import conf as wconf
         return wconf.conf_doc(self.root)
 
     @staticmethod
@@ -989,7 +832,6 @@ class Wiki:
         edit = not L.static and self.writable                                # the footer's cog opens the Archive page on a live, writable wiki
         ri = self.conf.get("rail_image")
         circle = isinstance(ri, dict) and ri.get("shape") == "circle"
-        from hydra.wiki import archiveconf
         tv = archiveconf.title_vars(self.conf.get("title_style"))              # R4-rail: the title's type, through CSS variables
         brand = (f"<a class='brand withlogo{'' if logo else ' emblem'}{' round' if logo and circle else ''}' href='{L.home()}'"
                  + (f" style='{tv}'" if tv else "") + ">"
@@ -1065,7 +907,6 @@ class Wiki:
             if len(facts) == 6:
                 break
         img = views.images(p, small=False)
-        from hydra.wiki import facts as wfacts
         return {"facts": facts, "img": L.asset(img[0]["path"]) if img else None, "groups": self._card_groups(L, body, p),
                 "fx": wfacts.of(self, body)}
 
@@ -1130,12 +971,10 @@ class Wiki:
 
     def render_page(self, L: Links, body: str) -> str:
         p = self.pages[body]
-        from hydra.wiki import sourcebrowser
         if sourcebrowser.is_source(p):           # a kept source: its catalogue card, and what cites it
             return self.frame(L, p["title"], sourcebrowser.source_page(self, L, p), f"<link rel=canonical href='{L.page(body)}'>")
         out = []
         qual = f" <span class=qual>({e(p['qualifier'])})</span>" if p.get("qualifier") else ""
-        from hydra.wiki import actdata                # J3: the charts that hold it, centred on it, at the page's top right
         out.append(actdata.charts(self, L, body) + f"<h1>{e(p['title'])}{qual}</h1>")
         c = views.Ctx(self, L, p)
         out.append(badges.rail(self, p, c))
@@ -1162,7 +1001,6 @@ class Wiki:
         if not column:
             out.append(f"<div class=side>{info}{widget}</div>")
         out.append(views.lead(p, c))
-        from hydra.wiki import articleview                       # D11: article sections, between the lead and the data
         notes = articleview.Notes(self, L, p)
         out.append(articleview.render(self, L, p, notes))
         # the enriched views (family, offices, assets, deals...) go in the panel below the lead, one at a time;
@@ -1196,7 +1034,6 @@ class Wiki:
         out = [views.wrap_tables(x) for x in out]               # W2-entry: tables stay in the article column
         if column:
             out = [f"<div class=entry><aside class=side>{info}{widget}</aside><div class=entry-main>", *out, "</div></div>"]
-        from hydra.wiki import actdata                # the action button carries the entry the page is about
         return self.frame(L, p["title"], "".join(out) + actdata.script(self, L, body), f"<link rel=canonical href='{L.page(body)}'>")
 
     @staticmethod
@@ -1212,7 +1049,6 @@ class Wiki:
         """(properties marking the upper end of a link, sideways link types), from the
         archive's direction.yaml (else hydra's): the same file the tree is drawn by."""
         if not hasattr(self, "_dir"):
-            from hydra import resources, yamlcache
             f = self.root / layout.DIRECTION
             f = f if f.is_file() else resources.TEMPLATE / layout.DIRECTION
             doc = (yamlcache.load(f) or {}) if f.is_file() else {}
@@ -1361,12 +1197,10 @@ class Wiki:
         return self.frame(L, "Browse", "".join(out))
 
     def render_bazaar(self, L: Links) -> str:
-        from hydra.wiki import bazaar                                                    # D12
         return self.frame(L, "Bazaar", bazaar.render(self, L))
 
     def render_symbology(self, L: Links) -> str:
         """Every icon, badge, image rule and link colour the archive draws with; the empty ones ready to fill."""
-        from hydra.wiki import symbology
         return self.frame(L, "Symbology", symbology.render(self, L))
 
     def upkeep(self, L: Links, cur: str) -> str:
@@ -1527,7 +1361,6 @@ class Wiki:
     def render_years(self, L: Links, query: dict | None = None) -> str:
         """The years table. `query` is the D1 address: from/to the range, c the entries counted, focus the entry
         whose years are ringed (viewurl.py); a value that names nothing is left out."""
-        from hydra.wiki import viewurl
         v = viewurl.resolve(self, query) if query else {}
         scope, focus = set(v.get("bodies") or ()), v.get("focus")
         lo, hi = v.get("from"), v.get("to")
@@ -1615,8 +1448,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
     rebuilding the archive and its pages before the next request reads them."""
     wiki = Wiki(root)
     wiki.writable = writable
-    from hydra import gencache
-    from hydra.geo import worker as gworker
+    from hydra.geo import worker as gworker  # lazy: startup
     gencache.live(root, wiki.generation)             # P2: caches of this archive are kept for the wiki's generation
     gworker.enable()                                 # P5: register matching and place leads in their own process, started on need
     L = Links(static=False)
@@ -1672,7 +1504,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
     def types_json(w):                               # labelling/types.json: made once per wiki, with its ETag (cleared by reload and by labelling writes)
         got = small.get((w, "types"))
         if got is None:
-            from hydra.wiki import labnew
+            from hydra.wiki.labels import labnew  # lazy: startup
             body = json.dumps(labnew.types(w)).encode()
             got = (body, '"' + hashlib.blake2b(body, digest_size=10).hexdigest() + '"')
             if w is wiki:
@@ -1684,12 +1516,10 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
         """The lazy models a first page would build, made now: the Org Chart's, the facets, the source catalog, the
         labelling types, the register's country layer. Each is one step; between steps the reader goes first."""
         def facets_():
-            from hydra.wiki import facets
             if getattr(me, "_facets", None) is None:
                 me._facets = facets.compute(me)
 
         def register_():
-            from hydra.geo import register
             st = register.store()
             if st.layer("adm0"):
                 st.display("adm0")
@@ -1707,7 +1537,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
 
     def warm_entities(me, ready):
         """While idle, every listed entry's page into the page cache: the most linked first, as many as it holds."""
-        from hydra.wiki import labgeo
+        from hydra.wiki.labels import labgeo  # lazy: startup
         room = me.page_cache.cache_info().maxsize
         order = sorted(me.listed, key=lambda b: (-len(me.back.get(b, ())), b))[:min(room, WARM_ENTITIES)]
         for n, b in enumerate(order):
@@ -1746,7 +1576,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                 return
             w = gworker.active()
             if w is not None and writable:           # the place worker loads the names of the countries this archive deals in
-                from hydra.wiki import labgeo
+                from hydra.wiki.labels import labgeo  # lazy: startup
                 w.submit("prime", {"scope": labgeo._scope(me)})
             for path in WARM:
                 if not ready():
@@ -1859,37 +1689,36 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                 page, go = wiki.render_search(L, q)
                 return self._send(302, location=go) if go else html_(page)
             if parts[0] == "suggest" and len(parts) == 2 and parts[1].endswith(".json") and writable:     # D2: the list, for one entry
-                from hydra.wiki import suggestview as sv
+                from hydra.wiki.labels import suggestview as sv  # lazy: startup
                 b = parts[1][:-5]
                 if b not in wiki.pages:
                     return self._send(404, b"", "application/json")
                 return self._send(200, json.dumps({"items": sv.items(wiki.root, b)}).encode(), "application/json")
             if parts[0] == "suggest" and len(parts) == 2 and parts[1].endswith(".band") and writable:     # Y-sug: the pill and window for one entry, for a chart to mount
-                from hydra.wiki import suggestview as sv
+                from hydra.wiki.labels import suggestview as sv  # lazy: startup
                 b = parts[1][:-5]
                 if b not in wiki.pages:
                     return self._send(404, b"", "text/html")
                 return self._send(200, sv.band(wiki.root, wiki.pages[b]).encode(), "text/html; charset=utf-8")
             if parts == ["notifications.json"]:             # what waits for the reader: the chat bubble's badge, menu and lists (notifications.py)
-                from hydra.wiki import notifications
                 return self._send(200, json.dumps(notifications.state(wiki.root, writable)).encode(), "application/json", cache=0)
             if parts == ["review.json"]:                    # the archive's own open questions, as the page's cards
-                from hydra.wiki import reviewqueue
+                from hydra.wiki.pages import reviewqueue  # lazy: startup
                 return self._send(200, json.dumps(reviewqueue.cards(wiki.root)).encode(), "application/json")
             if parts == ["labelling"]:                      # D9: pick entries, attach what they lack
-                from hydra.wiki import labelling
+                from hydra.wiki.labels import labelling  # lazy: startup
                 return html_(labelling.render(wiki, L))
             if parts[0] == "labelling" and len(parts) == 3 and parts[1] == "card" and parts[2].endswith(".json"):   # D20: the entry card
-                from hydra import labels
-                from hydra.wiki import labelling
+                from hydra.enrich import labels  # lazy: startup
+                from hydra.wiki.labels import labelling  # lazy: startup
                 try:
                     return self._send(200, json.dumps(labelling.card(wiki, L, parts[2][:-5])).encode(), "application/json")
                 except labels.LabelError as exc:
                     return self._send(404, json.dumps({"error": str(exc)}).encode(), "application/json")
             # LV5 (docs/plans/labels-v5.md): the Geography and Organization tabs' data, the New entity panel's types
             if parts[0] == "labelling" and len(parts) == 3 and parts[1] in ("geo", "org") and parts[2].endswith(".json"):
-                from hydra import labels
-                from hydra.wiki import labgeo, laborg
+                from hydra.enrich import labels  # lazy: startup
+                from hydra.wiki.labels import labgeo, laborg  # lazy: startup
                 try:
                     got = (labgeo if parts[1] == "geo" else laborg).data(wiki, L, parts[2][:-5])
                     return self._send(200, json.dumps(got).encode(), "application/json")
@@ -1899,15 +1728,14 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                 body, tag = types_json(wiki)
                 return self._send(200, body, "application/json", etag=tag)
             if parts == ["labelling", "places"]:            # D20: the Place card's one search (the register and the archive's places)
-                from hydra.wiki import labelling
+                from hydra.wiki.labels import labelling  # lazy: startup
                 return self._send(200, json.dumps(labelling.places(wiki, (urllib.parse.parse_qs(url.query).get("q") or [""])[0])).encode(),
                                   "application/json")
             if parts == ["symbology", "icons"]:             # the icon picker's search of this machine's icon library (iconlib.py)
-                from hydra.wiki import symbology
                 return self._send(200, json.dumps(symbology.search((urllib.parse.parse_qs(url.query).get("q") or [""])[0])).encode(),
                                   "application/json")
             if parts == ["review"]:                         # the decision queue: merges, collisions, fixes (reviewpage.py)
-                from hydra.wiki import reviewpage
+                from hydra.wiki.pages import reviewpage  # lazy: startup
                 return html_(reviewpage.render(wiki, L, writable))
             if parts[0] == "flag" and len(parts) == 3 and parts[2].endswith(".svg"):      # /flag/<circle|rect|square>/<code>.svg
                 f = flags.file_for(parts[1], parts[2][:-4])
@@ -1917,7 +1745,6 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
             if parts == ["settings", "archive"] and writable:                       # D6
                 return html_(wiki.render_archive_settings(L))
             if parts[0] == "brand" and len(parts) == 2:                              # D6: the rail image, the header card
-                from hydra.safepath import safe_join
                 f = safe_join(Path(wiki.root) / layout.RESOURCES_DIR / "brand", url.path.strip("/").split("/", 1)[1], single=True)
                 if f and f.is_file() and f.suffix.lower() in (".png", ".jpg", ".webp", ".gif", ".svg"):
                     ctype = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}.get(f.suffix.lower(), "image/jpeg")
@@ -1943,23 +1770,18 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
             if parts[0] == "years":
                 return html_(wiki.render_years(L, urllib.parse.parse_qs(url.query)))
             if parts[0] == "act" and len(parts) == 3 and parts[1] == "entry" and parts[2].endswith(".json"):   # the action button's entry
-                from hydra.wiki import actdata
                 got = actdata.entry(wiki, L, urllib.parse.unquote(parts[2][:-5]))
                 return self._send(200, json.dumps(got).encode(), "application/json") if got else self._send(404, b"", "text/plain")
             if parts == ["act", "find"]:                                                     # the action button's entry search
-                from hydra.wiki import actdata
                 got = actdata.find(wiki, L, (urllib.parse.parse_qs(url.query).get("q") or [""])[0])
                 return self._send(200, json.dumps(got).encode(), "application/json")
             if parts == ["chat", "reply"]:                                                   # AK-chat: the mini chat's standard reply
-                from hydra.wiki import chatreply
                 qs = urllib.parse.parse_qs(url.query)
                 got = chatreply.reply(wiki, L, (qs.get("b") or [""])[0], (qs.get("q") or [""])[0])
                 return self._send(200, json.dumps(got).encode(), "application/json")
             if parts == ["chat", "options"]:                                                 # CK1: the picker's models and methods; a key is only ever "present", never its value
-                from hydra import chatconf
                 return self._send(200, json.dumps(chatconf.options()).encode(), "application/json")
             if parts == ["chat", "log"]:                                                     # AK-chat: this machine's current session, and the sessions attached to the archive
-                from hydra import chatstore
                 b = (urllib.parse.parse_qs(url.query).get("b") or [""])[0]
                 try:
                     sid, msgs = chatstore.current(wiki.root, b)
@@ -1973,21 +1795,19 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                 return self._send(200, json.dumps(got).encode(), "application/json") if got else self._send(404, b"", "text/plain")
             view = (lambda make: html_(make(wiki))) if assets.dev() else (lambda make: html_(once(self.path, make)))     # the same address, the same page, until the next reload
             if parts == ["radial"]:
-                from hydra.wiki import radial
                 return view(lambda w: radial.render(w, L, urllib.parse.parse_qs(url.query)))
             if parts == ["timeline"]:
-                from hydra.wiki import timelineview
+                from hydra.wiki.views import timelineview  # lazy: startup
                 return view(lambda w: timelineview.render(w, L, urllib.parse.parse_qs(url.query)))
             if parts == ["graph"]:
-                from hydra.wiki import graph
+                from hydra.wiki.views import graph  # lazy: startup
                 return view(lambda w: graph.render(w, L, urllib.parse.parse_qs(url.query)))
             if parts == ["org"]:
-                from hydra.wiki import org
                 return view(lambda w: org.render(w, L, urllib.parse.parse_qs(url.query)))
             if parts in (["map"], ["atlas"]):
                 return view(lambda w: geomap.render(w, L, urllib.parse.parse_qs(url.query)))
             if parts[0] == "geo" and len(parts) >= 2:      # the map's basemap, fonts, sprites and libraries
-                from hydra.geo import basemap
+                from hydra.geo import basemap  # lazy: startup
                 if parts[1] == "basemap" and len(parts) == 5 and parts[4].endswith(".mvt")                         and all(x.isdigit() for x in (parts[2], parts[3], parts[4][:-4])):
                     tile = basemap.store().tile(int(parts[2]), int(parts[3]), int(parts[4][:-4]))
                     return self._send(200, tile, "application/x-protobuf", cache=86400) if tile else self._send(204)
@@ -1996,26 +1816,22 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                 if parts == ["geo", "geodraw.js"]:         # D10: drawing, loaded when + Feature is pressed
                     return self._send(200, assets.text("geodraw.js").encode(), "text/javascript", cache=3600)
                 if parts[1] == "entries":                  # D10: the entries a drawing can be linked to
-                    from hydra.wiki import geopost
+                    from hydra.wiki.pages import geopost  # lazy: startup
                     return self._send(200, json.dumps(geopost.read_entries(wiki, (urllib.parse.parse_qs(url.query).get("q") or [""])[0])).encode(), "application/json")
                 if parts[1] == "register" and len(parts) == 3 and parts[2].endswith(".json"):
-                    from hydra.geo import register
                     try:
                         got = register.store().display(parts[2][:-5])
                     except register.RegisterError:
                         got = None
                     return self._send(200, got, "application/json", etag='"' + hashlib.blake2b(got, digest_size=10).hexdigest() + '"', gzipped=True) if got                         else self._send(404, b"", "text/plain")
                 if parts[1] == "context" and len(parts) == 3 and parts[2].endswith(".json"):          # B4: a geographic-context layer of this archive's packages
-                    from hydra import packages
                     got = packages.context_display(wiki.root, parts[2][:-5]) if wiki.root else None
                     got = json.dumps(got, separators=(",", ":")).encode() if got else None
                     return self._send(200, got, "application/json", etag='"' + hashlib.blake2b(got, digest_size=10).hexdigest() + '"') if got                         else self._send(404, b"", "text/plain")
                 if parts[1] == "layers" and len(parts) == 3 and parts[2].endswith(".json"):           # L1: an archive layer
-                    from hydra.geo import layers as glayers
                     got = glayers.read(wiki.root, parts[2][:-5]) if wiki.root else None
                     return self._send(200, json.dumps(got, separators=(",", ":")).encode(), "application/json") if got                         else self._send(404, b"", "text/plain")
                 if parts[1] == "ref" and len(parts) == 3 and parts[2].endswith(".json"):              # L1: a register level, for the view only
-                    from hydra.geo import register
                     qs = urllib.parse.parse_qs(url.query)
                     try:
                         box = [float(x) for x in (qs.get("bbox") or [""])[0].split(",")]
@@ -2026,26 +1842,26 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                         return self._send(400, json.dumps({"error": str(exc)}).encode(), "application/json")
                     return self._send(200, json.dumps(got, separators=(",", ":")).encode(), "application/json") if got                         else self._send(404, b"", "text/plain")
                 if parts[1] == "aspects" and len(parts) == 3 and parts[2].endswith(".json"):          # D5
-                    from hydra.wiki import geopost
+                    from hydra.wiki.pages import geopost  # lazy: startup
                     try:
                         return self._send(200, json.dumps(geopost.read_aspects(wiki.root, parts[2][:-5], geomap._geo(wiki))).encode(), "application/json")
                     except geopost.Refused as exc:
                         return self._send(404, json.dumps({"error": str(exc)}).encode(), "application/json")
                 if parts[1] == "shape":                                                               # D5
-                    from hydra.wiki import geopost
+                    from hydra.wiki.pages import geopost  # lazy: startup
                     try:
                         return self._send(200, json.dumps(geopost.read_shape((urllib.parse.parse_qs(url.query).get("key") or [""])[0])).encode(), "application/json", cache=3600)
                     except geopost.Refused as exc:
                         return self._send(404, json.dumps({"error": str(exc)}).encode(), "application/json")
                 if parts[1] == "within":                                                              # D5
-                    from hydra.wiki import geopost
+                    from hydra.wiki.pages import geopost  # lazy: startup
                     qs = urllib.parse.parse_qs(url.query)
                     try:
                         return self._send(200, json.dumps(geopost.read_within((qs.get("key") or [""])[0], (qs.get("q") or [""])[0])).encode(), "application/json")
                     except geopost.Refused as exc:
                         return self._send(404, json.dumps({"error": str(exc)}).encode(), "application/json")
                 if parts[1] == "find":                                                                # Labels > Browse
-                    from hydra.wiki import labgeo
+                    from hydra.wiki.labels import labgeo  # lazy: startup
                     qs = urllib.parse.parse_qs(url.query)
                     try:
                         return self._send(200, json.dumps(labgeo.find(*[(qs.get(k) or [""])[0] for k in ("key", "q", "skip", "level")])).encode(), "application/json")
@@ -2074,7 +1890,6 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
             if parts[0] == "c" and len(parts) == 3 and parts[1] in views.CAT_LABEL:
                 return html_(wiki.render_cat(L, parts[1], parts[2]))
             if parts[0] == "media":
-                from hydra.safepath import safe_join
                 f = safe_join(media, "/".join(url.path.strip("/").split("/")))
                 if f and f.is_file():
                     ctype = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml",
@@ -2097,7 +1912,6 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                 self.rfile = io.BytesIO(b"")
 
         def do_POST(self):                           # every POST that may write takes the archive's write lock, here once
-            from hydra import tasks as _tasks, writelock
             route = urllib.parse.urlsplit(self.path).path
             if route.startswith("/labelling"):
                 small.clear()                         # a labelling write may add a type or a source
@@ -2134,7 +1948,6 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                 if (self.headers.get("X-Hydra-Review") != "1"
                         or self.headers.get("Host") not in (f"127.0.0.1:{at}", f"localhost:{at}", f"{host}:{at}")):
                     return reply(403, {"error": "Not from this wiki"})
-                from hydra.wiki import notifications
                 try:
                     size = int(self.headers.get("Content-Length") or 0)
                     if not 0 < size <= 1024:
@@ -2165,7 +1978,6 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                 if (self.headers.get("X-Hydra-Review") != "1" or self.headers.get("Host") not in own
                         or urllib.parse.urlsplit(ref).netloc not in own):
                     return reply(403, {"error": "Not from this wiki"})
-                from hydra import chatconf, secrets
                 try:
                     size = int(self.headers.get("Content-Length") or 0)
                     if not 0 < size <= 4096:
@@ -2187,7 +1999,6 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                         or self.headers.get("Host") not in (f"127.0.0.1:{at}", f"localhost:{at}", f"{host}:{at}")
                         or (route == "/chat/attach" and not writable)):
                     return reply(403, {"error": "Not from this wiki"})
-                from hydra import chatstore
                 try:
                     size = int(self.headers.get("Content-Length") or 0)
                     if not 0 < size <= 16384:
@@ -2227,10 +2038,10 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
                     raise ValueError("bad request")
-                from hydra.wiki import reviewqueue, symbology
+                import hydra.wiki.pages.reviewqueue as reviewqueue, hydra.wiki.look.symbology as symbology  # lazy: startup
                 with lock:
                     if route == "/entity/act":                       # the action button's quick changes (entityact.py)
-                        from hydra.wiki import entityact
+                        from hydra.wiki.pages import entityact  # lazy: startup
                         try:
                             out = entityact.act(wiki.root, wiki, data)
                         except entityact.Refused as exc:
@@ -2238,7 +2049,6 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                         reload()
                         return reply(200, {"ok": True, **out})
                     if route == "/collections/act":                  # the Collections page's side panel (collectionact.py)
-                        from hydra.wiki import collectionact
                         try:
                             out = collectionact.act(wiki.root, data)
                         except collectionact.Refused as exc:
@@ -2247,7 +2057,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                             reload()
                         return reply(200, {"ok": True, **out})
                     if route == "/review/reset":                     # the Review page's Reset (reviewreset.py); `preview` only counts
-                        from hydra.wiki import reviewreset
+                        from hydra.wiki.pages import reviewreset  # lazy: startup
                         if data.get("preview") is True:
                             return reply(200, {"ok": True, "count": len(reviewreset.keys(wiki.root))})
                         count = reviewreset.reset(wiki.root)
@@ -2267,8 +2077,8 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
 
         # ---- D9: the Labelling page previews and applies (one block) ----
         def _label_post(self, route, reply):
-            from hydra import labels
-            from hydra.wiki import labelling
+            from hydra.enrich import labels  # lazy: startup
+            from hydra.wiki.labels import labelling  # lazy: startup
             at = self.server.server_address[1]
             if (not writable or self.headers.get("X-Hydra-Review") != "1"
                     or self.headers.get("Host") not in (f"127.0.0.1:{at}", f"localhost:{at}", f"{host}:{at}")):
@@ -2287,7 +2097,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                         reload()
                     return reply(200, {"ok": True, **out})
                 if route == "/labelling/new":                     # LV5-N: make an entity (labnew.create), one history step
-                    from hydra.wiki import labnew
+                    from hydra.wiki.labels import labnew  # lazy: startup
                     with lock:
                         out = labnew.create(wiki.root, data)
                         reload()
@@ -2305,7 +2115,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
 
         # ---- D5: the Atlas card writes one aspect of an entry (one block) ----
         def _geo_post(self, route, reply):
-            from hydra.wiki import geopost
+            from hydra.wiki.pages import geopost  # lazy: startup
             at = self.server.server_address[1]
             if (not writable or self.headers.get("X-Hydra-Review") != "1"
                     or self.headers.get("Host") not in (f"127.0.0.1:{at}", f"localhost:{at}", f"{host}:{at}")):
@@ -2336,7 +2146,6 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
 
         # ---- L1: archive layers on the Atlas (one block) ----
         def _layer_post(self, route, reply):
-            from hydra.geo import layers as glayers
             at = self.server.server_address[1]
             if (not writable or self.headers.get("X-Hydra-Review") != "1"
                     or self.headers.get("Host") not in (f"127.0.0.1:{at}", f"localhost:{at}", f"{host}:{at}")):
@@ -2360,7 +2169,6 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
 
         # ---- D6, D7: the archive's own settings and an entry's photo (one block) ----
         def _archive_post(self, route, reply):
-            from hydra.wiki import archiveconf as ac
             at = self.server.server_address[1]
             if (not writable or self.headers.get("X-Hydra-Review") != "1"
                     or self.headers.get("Host") not in (f"127.0.0.1:{at}", f"localhost:{at}", f"{host}:{at}")):
@@ -2411,8 +2219,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
 
         # ---- D11: an entry's article sections (one block) ----
         def _article_post(self, route, reply):
-            from hydra import articles
-            from hydra.wiki import articleview
+            from hydra.records import articles  # lazy: startup
             at = self.server.server_address[1]
             if (not writable or self.headers.get("X-Hydra-Review") != "1"
                     or self.headers.get("Host") not in (f"127.0.0.1:{at}", f"localhost:{at}", f"{host}:{at}")):
@@ -2446,7 +2253,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
 
         # ---- D2: the Suggestions panel (one block) ----
         def _suggest_post(self, route, reply):
-            from hydra.wiki import suggestview as sv
+            from hydra.wiki.labels import suggestview as sv  # lazy: startup
             at = self.server.server_address[1]
             if (not writable or self.headers.get("X-Hydra-Review") != "1"
                     or self.headers.get("Host") not in (f"127.0.0.1:{at}", f"localhost:{at}", f"{host}:{at}")):
@@ -2485,7 +2292,6 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
 
         # ---- B-sessions: the Tasks page's Release, previewed first ----
         def _tasks_post(self, route, reply):
-            from hydra import tasks as _tasks
             at = self.server.server_address[1]
             reads = route in ("/tasks/launch/preview", "/tasks/trace/preview")      # these only read: the command a recipe would run, a task's trace
             if ((not writable and not reads) or self.headers.get("X-Hydra-Review") != "1"
@@ -2513,8 +2319,6 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
 
         # ---- D12: the Bazaar's previews and installs (one block) ----
         def _bazaar_post(self, route, reply):
-            from hydra import packages as pk
-            from hydra.wiki import bazaar
             at = self.server.server_address[1]
             if (route not in bazaar.POSTS or not writable or self.headers.get("X-Hydra-Review") != "1"
                     or self.headers.get("Host") not in (f"127.0.0.1:{at}", f"localhost:{at}", f"{host}:{at}")):
@@ -2569,7 +2373,6 @@ def site(root, out, states=("c", "p", "d"), theme: str | None = None) -> tuple[P
     _check_out(root, out)
     inside = out.resolve().is_relative_to(Path(root).resolve())
     if inside:                                          # writes inside the archive: one writer at a time
-        from hydra import writelock
         with writelock.hold(root, "wiki-site"):
             return _site(root, out, states, theme)
     return _site(root, out, states, theme)
@@ -2615,10 +2418,8 @@ def _write_site(root, out: Path, states, theme) -> tuple[Path, list[str]]:
     write("wiki.css", themes.css(themes.pick(wiki.conf, theme, root), wiki.conf.get("theme")) + "\n" + assets.text("wiki.css"))
     write("index.html", wiki.render_home(L))
     if wiki.listed:
-        from hydra.wiki import radial
         write("radial.html", radial.render(wiki, L))
     if wiki.on_org:
-        from hydra.wiki import org
         write("org.html", org.render(wiki, L))
     write("search.html", wiki.frame(L, "Search", "<h1>Search</h1><ul id=hits></ul>", "") .replace(
         "</body>", f"{assets.tag('search.js')}</body>"))

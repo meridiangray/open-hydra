@@ -21,8 +21,8 @@ from __future__ import annotations
 
 import argparse
 
-from hydra import packages as P
-from hydra import resources
+from hydra.machine import packages as P
+from hydra.archive import resources
 
 
 def main(argv=None, say=print) -> int:
@@ -38,7 +38,7 @@ def main(argv=None, say=print) -> int:
 
     def root(required=False):
         try:
-            return resources.archive(a.archive, read_only=True, built=False)
+            return resources.archive(a.archive, read_only=True)
         except SystemExit:
             if required or a.archive:
                 raise

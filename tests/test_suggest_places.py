@@ -1,9 +1,8 @@
 """Suggestions, Enrich: the places the Labels Geography tab detects in an entry's kept sources, offered to pick."""
 import pytest
 
-from hydra import labels, suggest
-from hydra.review import verdicts as vd
-from hydra.wiki import labgeo, suggestview
+from hydra.enrich import suggest
+from hydra.wiki.labels import labgeo, suggestview
 from test_labgeo import _make, body  # noqa: F401
 from hydra_mcp import core
 
@@ -78,7 +77,7 @@ def test_the_cast_shows_the_field_place_and_quote(arch):
 
 
 def test_dismiss_hides_it_and_reset_brings_it_back(arch):
-    from hydra import enrichlog
+    from hydra.enrich import enrichlog
     b, rows = _places(arch, "Ann Lee")
     s = rows[0]
     out = suggestview.dismiss(arch, b, s["id"])

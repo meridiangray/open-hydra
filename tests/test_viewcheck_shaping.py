@@ -4,10 +4,12 @@ import re
 
 import pytest
 
-from hydra import guides, layout, packages
+from hydra.agents import guides
+from hydra.machine import packages
+from hydra.archive import layout
 from hydra.cli import init as hinit, main as cli
 from hydra.geo import bind
-from hydra.wiki import viewcheck
+from hydra.wiki.views import viewcheck
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
 

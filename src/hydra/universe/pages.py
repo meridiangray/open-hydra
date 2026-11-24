@@ -22,14 +22,17 @@ import json
 import re
 from collections import defaultdict
 
-from hydra import citations, dates, kinship, layout
-from hydra import keys as hkeys
-from hydra.cli import export as hexport
+from hydra.sources import citations
+from hydra.schema import dates, kinship
+from hydra.archive import layout
+from hydra.schema import keys as hkeys
 from hydra.identity import classify
 from hydra.identity import types as htypes
 from hydra.review import verdicts as vd
 from hydra.review.cutoffs import KINDS as cutoff_kinds
+from hydra.shape import captions
 from hydra.universe import hid, identity, layer, table
+from hydra.shape.rules import canonical
 
 NAME_PROPS = ("name", "alias", "weakAlias", "previousName")
 SKIP_PROPS = {"name", "notes", "description", "sources", "proof", "upstream", "summary"}
@@ -61,7 +64,7 @@ def titles_of(I: identity.Identity, pins: dict) -> tuple[dict, dict]:
         schema_of[body] = max((e["schema"] for _, e in cands), key=lambda s: (len(I.anc.get(s, ())), s))
         pinned = next((m.nodes[e["id"]]["caption"] for m, e in cands if e["id"] in m.pinned and e["id"] in m.nodes), None)
         am, ae = I.ents[I.ent_of_record[I.anchor_of[c]]]
-        default = (am.nodes.get(ae["id"]) or {}).get("caption") or hexport._caption(ae)
+        default = (am.nodes.get(ae["id"]) or {}).get("caption") or captions.first_name(ae)
         titles[body] = pinned or pins.get(body) or default
     return titles, schema_of
 
@@ -95,7 +98,7 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict, progress=N
     def doc_caption(m, rec, v: str):
         sid = doc_sid(m, rec, v)
         e = m.entities.get(sid) if sid else None
-        return (hexport._caption(e), I.link(m, sid)) if e else (v, None)
+        return (captions.first_name(e), I.link(m, sid)) if e else (v, None)
 
     pins = {m.name: defaultdict(list) for m in live}      # citations.jsonl: a record's pages and locator in each source
     for m in live:
@@ -351,7 +354,6 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict, progress=N
                       and frozenset((body, b)) not in not_pairs)
         aliases.discard(titles[body])
         if rank is None and schema_of[body] == "Position":     # a post's rank: its title on the ladder
-            from hydra.shape.rules import canonical
             ladder = am.positions
             name = next((canonical(t, ladder) for t in [titles[body], *sorted(aliases)] if canonical(t, ladder)), None)
             if name:

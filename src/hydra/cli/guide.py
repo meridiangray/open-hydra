@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 
-from hydra import __version__, guides
+from hydra import __version__
+from hydra.agents import guides
 from hydra.cli import style
 
 

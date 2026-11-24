@@ -22,11 +22,11 @@ from dataclasses import dataclass
 from functools import lru_cache, partial
 from pathlib import Path
 
-from hydra import schema
+from hydra.schema import loader as schema
 from hydra.common import (
     country_code, DEFAULT_HINTS, FORMER_PROPS, MEDIA_PROPS, orgish,
 )
-from hydra.dates import overlaps
+from hydra.schema.dates import overlaps
 from hydra.identity import classify, merge as merge_mod
 from hydra.review import ids, ledger as review, trace, verdicts as vd
 from hydra.shape.captions import caption

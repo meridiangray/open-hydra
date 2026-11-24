@@ -6,7 +6,7 @@ import json
 import pytest
 
 from hydra.geo import register
-from hydra.wiki import labgeo
+from hydra.wiki.labels import labgeo
 
 BOX = lambda a, b, c, d: {"type": "Polygon", "coordinates": [[[a, b], [c, b], [c, d], [a, d], [a, b]]]}
 

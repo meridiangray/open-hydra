@@ -9,10 +9,12 @@ import urllib.request
 
 import pytest
 
-from hydra import history, layout, tasks
+from hydra.agents import tasks
+from hydra.archive import history, layout
 from hydra.cli import init as hinit
 from hydra.cli import main as cli
-from hydra.wiki import assets, notifications as N
+from hydra.wiki.pages import notifications as N
+from hydra.wiki.look import assets
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
 

@@ -4,7 +4,7 @@ import tarfile
 
 import pytest
 
-from hydra.wiki import flagdata, flags
+from hydra.wiki.look import flagdata, flags
 
 
 def package(files):

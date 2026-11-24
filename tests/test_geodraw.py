@@ -7,7 +7,7 @@ import urllib.request
 
 import pytest
 
-from hydra import archetypes as A
+from hydra.shape import archetypes as A
 from hydra.geo import draw, query, register
 from hydra.geo.query import GeoError
 from hydra.wiki import site
@@ -182,7 +182,7 @@ def test_a_role_that_does_not_take_the_shape_is_a_warning(root):
 
 
 def test_redrawing_replaces_the_geometry_and_keeps_the_old_in_history(root):
-    from hydra import history
+    from hydra.archive import history
     m = query.load(root)
     fb = next(b for b, r in m.rows.items() if r["schema"] == "Feature")
     moved = json.loads(json.dumps(SQUARE))
@@ -328,7 +328,7 @@ def test_moving_refuses_a_geolink_that_is_not_the_entrys_and_a_new_entry(pointed
 
 
 def test_the_atlas_says_what_move_does_with_each_place(pointed):
-    from hydra.wiki import geomap
+    from hydra.wiki.views import geomap
     m = query.load(pointed)
     assert geomap._movable(POINT, {"via": "register", "shape": "point"}, False) == "pt"
     assert geomap._movable(SQUARE, {"via": "register", "shape": "area"}, False) is None

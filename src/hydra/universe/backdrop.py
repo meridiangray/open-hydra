@@ -27,7 +27,8 @@ from pathlib import Path
 
 import yaml
 
-from hydra import layout, resources, userdirs
+from hydra.machine import packages, userdirs
+from hydra.archive import layout, resources
 
 BACKDROP = f"{layout.UNIVERSE_DIR}/backdrop"
 KINDS = {"themes": "themes", "icons": "icons", "geo": "geo"}       # kind -> the folder under each place
@@ -48,7 +49,6 @@ def dirs(root, kind: str) -> list[Path]:
         if own:
             out.append(own)
         out.append(Path(root) / BACKDROP / sub)
-        from hydra import packages
         out += packages.dirs(root, kind)                    # installed packages, lock order
     out.append(userdirs.config_dir() / sub)
     shipped = {"icons": resources.TEMPLATE / layout.RESOURCES_DIR / "icons",

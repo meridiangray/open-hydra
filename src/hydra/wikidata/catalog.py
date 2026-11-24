@@ -26,6 +26,9 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+from hydra.schema import loader as sch
+from hydra.machine import userdirs
+
 SPARQL = "https://query.wikidata.org/sparql"
 API = "https://www.wikidata.org/w/api.php"
 UA = "hydra-ctl properties catalogue"
@@ -50,7 +53,6 @@ class FetchError(RuntimeError):
 
 
 def path() -> Path:
-    from hydra import userdirs
     return userdirs.config_dir() / "wikidata" / "properties.json"
 
 
@@ -232,7 +234,6 @@ def match(field: str, schema: str | None = None, type: str | None = None, cat: d
     flat = _flat(field)
     subjects = set()
     if schema:
-        from hydra import schema as sch
         for a in (sch.ancestors(schema) or (schema,)):
             subjects |= SUBJECTS.get(a, set())
     out = []

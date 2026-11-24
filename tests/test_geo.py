@@ -6,7 +6,7 @@ import shutil
 
 import pytest
 
-from hydra import layout, resources
+from hydra.archive import layout, resources
 from hydra.cli import init as hinit
 from hydra.cli import main as cli
 from hydra.geo import bind, located, query, shapes

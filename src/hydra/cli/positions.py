@@ -16,8 +16,11 @@ import json
 import shutil
 import sys
 
-from hydra import resources
+from hydra.structure import tree
+from hydra.archive import resources
+from hydra.build.run import ensure_built
 from hydra.cli import style
+from hydra.shape.rules import rules_mermaid
 
 READS = ("declared", "generic")
 UNPLACED_COLUMNS = 3
@@ -86,8 +89,6 @@ def render(model: list[dict], unrelated: list[str], issues: list, show_tree: boo
 
 
 def main(argv: list[str] | None = None) -> int:
-    from hydra import tree
-    from hydra.shape.rules import rules_mermaid
     ap = argparse.ArgumentParser(prog="hydra-ctl positions",
                                  description="The position tree, and the titles no position takes.")
     ap.add_argument("dir", nargs="?", help="the archive (default: the active one, or this folder)")
@@ -99,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--format", choices=("text", "json", "mermaid"), default="text")
     ap.add_argument("--ascii", action="store_true", help="|-- \\-- | instead of box-drawing")
     a = ap.parse_args(argv)
-    root = resources.ensure_built(resources.archive(a.dir, read_only=True))
+    root = ensure_built(resources.archive(a.dir, read_only=True))
     ir, parsed = tree._load(root, a.read)
     if a.format == "mermaid":
         sys.stdout.write(rules_mermaid(parsed, label=root.name))

@@ -13,10 +13,10 @@ Exported demo as graphml to <tmp>/out/g.graphml
   entities   nodes   edges   unlinked relationships   ftm schema
        227      96     273                        1   65c772987032
 
-c2ab4242a4100db8  out/csv/edges.csv
-c18ad801e426e5a8  out/csv/nodes.csv
-ccd44f4cdea6c900  out/e.jsonl
-427bac2246c0bc17  out/g.graphml
+1f814c03d472abdc  out/csv/edges.csv
+6aaf09d366d08d4e  out/csv/nodes.csv
+d2257879d84c873b  out/e.jsonl
+b69d4480aa7da6db  out/g.graphml
 exit 0
 Packed demo into <tmp>/out/demo.hydra
   size     build

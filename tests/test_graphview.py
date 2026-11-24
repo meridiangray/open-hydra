@@ -1,9 +1,9 @@
 """The Graph view: the archive's relationships as directed edges (wiki/graph.py), on the Pollard demo."""
-from pathlib import Path
 
 import pytest
 
-from hydra.wiki import graph, site
+from hydra.wiki import site
+from hydra.wiki.views import graph
 
 
 @pytest.fixture(scope="module")

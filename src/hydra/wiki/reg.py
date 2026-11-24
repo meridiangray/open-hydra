@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import re
 
-from hydra.wiki import badges as _badges
-from hydra.wiki import icons as _icons
+from hydra.wiki.look import badges as _badges
+from hydra.wiki.look import icons as _icons
 from hydra.wiki import roles as _roles
+from hydra.schema import loader as hschema
 
 
 class Roles:
@@ -47,7 +48,6 @@ class IconMap:
 
     def token(self, schema: str) -> str:
         """The icon name for a page type: this conf's override, else the built-in, on the type or its ancestor."""
-        from hydra import schema as hschema
         chain = hschema.ancestors(schema) or (schema,)
         return next((self.override[n] for n in chain if n in self.override), None) or \
             next((_icons.SCHEMA_ICON[n] for n in chain if n in _icons.SCHEMA_ICON), "")

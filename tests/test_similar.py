@@ -4,10 +4,9 @@ the corpus — {candidate: "Hawthorne", match: "Wallace Hollis Wright"},
 analyst note: "lands proposed in the ledger for a verdict".
 """
 import json
-from pathlib import Path
 
 
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import merge as m  # noqa: E402
 
 from _paths import HYDRA as ROOT  # noqa: E402

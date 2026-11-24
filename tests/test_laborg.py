@@ -1,10 +1,11 @@
 """The Labels Organization tab (LV5-O): the body-side holder token, a directorship's role code, and /labelling/org data."""
 import pytest
 
-from hydra import labels
+from hydra.enrich import labels
 from hydra.cli import init as hinit
 from hydra.universe import build as ubuild
-from hydra.wiki import laborg, site
+from hydra.wiki import site
+from hydra.wiki.labels import laborg
 from hydra_mcp import core
 
 P = lambda s, **p: {"schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}

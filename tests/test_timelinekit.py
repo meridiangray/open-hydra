@@ -2,11 +2,11 @@
 of category `timeline` provides one; the Timeline's page carries it."""
 from pathlib import Path
 
-import pytest
 import yaml
 
-from hydra import layout, packages
-from hydra.wiki import site, timelinekit, timelineview
+from hydra.machine import packages
+from hydra.wiki import site
+from hydra.wiki.views import timelinekit, timelineview
 
 
 def own(root, doc):

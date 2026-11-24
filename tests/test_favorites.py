@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from hydra.wiki import favorites
+from hydra.wiki.pages import favorites
 
 KNOWN = {"a", "b", "c", "d"}
 

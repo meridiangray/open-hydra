@@ -6,8 +6,8 @@ import pytest
 
 from hydra.cli import export as hexport
 from hydra.cli import init as hinit
-from hydra.cli.answer import set_verdict
-from hydra import layout
+from hydra.review.verdicts import set_verdict
+from hydra.archive import layout
 from hydra.review import ids
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}

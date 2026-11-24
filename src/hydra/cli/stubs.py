@@ -16,45 +16,19 @@ from __future__ import annotations
 
 import argparse
 import json
-from hydra.text import a as article
 import sys
-from collections import Counter
-from pathlib import Path
 
-from hydra import layout, resources, schema
-from hydra import stubs as st
+from hydra.archive import layout, resources
+from hydra.build.run import ensure_built
+from hydra.records import stubs as st
 from hydra.cli import style
-from hydra.cli.answer import set_verdict
+from hydra.review.stubs import _rebuild, graduate, graduated      # moved down (review/stubs.py); names kept
+from hydra.review.verdicts import set_verdict
 from hydra.review import verdicts as vd
 
 USAGE = ("usage: hydra-ctl stubs [<dir>] [--format text|json]\n"
          "       hydra-ctl stubs graduate [<dir>] <name> [--as Schema] [--no-build]\n"
          "       hydra-ctl stubs drop [<dir>] <name> [--no-build]")
-
-
-def graduated(root) -> list[dict]:
-    """The stubs the decisions graduate: [{slug, name, links, fields, as}], from
-    the last build (the links that now point at each)."""
-    root = Path(root)
-    chosen = st.decided(vd.load(root)[0])
-    if not chosen:
-        return []
-    p = root / layout.CLAIMS_JSONL
-    rows = [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()] \
-        if p.is_file() else []
-    schema.load(root=root)
-    names: dict[str, Counter] = {}
-    links: dict[str, Counter] = {}
-    for r in rows:
-        if st.is_stub(r.get("record")) and r["prop"] == "name":
-            names.setdefault(r["record"][len(st.PREFIX) + 1:], Counter())[r["value"]] += 1
-            continue
-        pdefs = schema.resolve(r["schema"])["props"] if r.get("schema") in schema.SCHEMA else {}
-        if (pdefs.get(r["prop"]) or {}).get("type") == "entity" and st.slug(r["value"]) in chosen:
-            links.setdefault(st.slug(r["value"]), Counter())[f"{r['schema']}.{r['prop']}"] += 1
-    return [{"slug": s, "name": (names.get(s) or Counter({s: 1})).most_common(1)[0][0],
-             "links": sum((links.get(s) or Counter()).values()), "fields": list(links.get(s) or []), "as": v}
-            for s, v in sorted(chosen.items())]
 
 
 def show(root, say, as_json: bool = False) -> int:
@@ -73,36 +47,6 @@ def show(root, say, as_json: bool = False) -> int:
     say(style.aside(line(head).rstrip()))
     for r in rows:
         say(line(r).rstrip())
-    return 0
-
-
-def _rebuild(root, say) -> None:
-    from hydra import build
-    say(build.report(root, build.build_archive(root), verb="Rebuilt"))
-
-
-def graduate(root, name: str, as_: str, no_build: bool, say) -> int:
-    s = st.slug(name)
-    found = {e["slug"]: e for e in st.found(root)}
-    if s not in found:
-        if s in st.decided(vd.load(root)[0]):
-            raise SystemExit(f"hydra: '{name}' is already graduated (`stubs drop` undoes it)")
-        raise SystemExit(f"hydra: no link names '{name}' without a record (`stubs` lists the names)")
-    e = found[s]
-    schema.load(root=root)
-    sname = as_ or e["fits"]
-    if not sname:
-        raise SystemExit(f"hydra: the fields naming '{name}' ({' '.join(e['fields'])}) fit no one schema; "
-                         f"pass --as")
-    kind = next((k for k in schema.SCHEMA if k.lower() == sname.lower()), None)
-    if not kind:
-        raise SystemExit(f"hydra: no schema '{sname}'")
-    if e["fits"] and not schema.is_a(kind, e["fits"]):
-        raise SystemExit(f"hydra: {(lambda t: t[0].upper() + t[1:])(article(kind))} cannot be what {' '.join(e['fields'])} points at (it takes {article(e['fits'])})")
-    set_verdict(root / layout.VERDICTS, st.key(name), kind)
-    say(style.aside("  graduated") + f"   {e['name']}   " + style.aside(kind) + f"   {st.PREFIX}:{s}")
-    if not no_build:
-        _rebuild(root, say)
     return 0
 
 
@@ -132,10 +76,10 @@ def main(argv: list[str] | None = None, say=print) -> int:
     if not action:
         if words:
             style.usage(USAGE)
-        return show(resources.ensure_built(resources.archive(lead, read_only=True)), say, (a.format == "json"))
+        return show(ensure_built(resources.archive(lead, read_only=True)), say, (a.format == "json"))
     if len(words) != 1:
         style.usage(USAGE)
-    root = resources.ensure_built(resources.archive(lead))
+    root = ensure_built(resources.archive(lead))
     if action == "graduate":
         return graduate(root, words[0], a.as_, a.no_build, say)
     return drop(root, words[0], a.no_build, say)

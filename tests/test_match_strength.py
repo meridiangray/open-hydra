@@ -5,7 +5,7 @@ in "Alderton, NM" (and two different events on one date) auto-merged."""
 
 
 import test_fold as t  # noqa: E402
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import merge as m, types  # noqa: E402
 
 

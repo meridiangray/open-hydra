@@ -36,9 +36,11 @@ from collections import defaultdict
 from itertools import combinations
 from pathlib import Path
 
-from hydra import keys as hkeys, layout
-from hydra.geo import conf as gconf, shapes
+from hydra.schema import keys as hkeys
+from hydra.archive import layout
+from hydra.geo import conf as gconf, shapes, register
 from hydra.review import verdicts as vd
+from hydra.universe import hid
 
 GEO_KEY = "geo-H-"                  # a person's choice of an entity's primary geometry: geo-H-<body>
 DEPTH = 4                           # how far a location is followed to find its geometry
@@ -55,7 +57,6 @@ def choice_key(body: str) -> str:
 
 def chosen(root) -> dict[str, list[str]]:
     """{entity body: [location bodies]} from every verdicts file: the primary geometries a person chose."""
-    from hydra.universe import hid
     given, _ = vd.load(root)
     out = {}
     for k, v in given.items():
@@ -179,7 +180,6 @@ def compute(root, I, pages: list[dict]) -> dict:
         if not ks:
             continue
         if reg is None:
-            from hydra.geo import register
             reg = register.store()
         for k in ks:
             hit = reg.entry(k)

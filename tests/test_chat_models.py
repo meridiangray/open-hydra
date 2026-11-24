@@ -7,7 +7,7 @@ import urllib.request
 
 import pytest
 
-from hydra import chatconf, chatstore, secrets
+from hydra.machine import chatconf, chatstore, secrets
 from hydra.cli import main as cli
 from hydra.wiki import site
 from tests.test_wiki import dynasty  # noqa: F401

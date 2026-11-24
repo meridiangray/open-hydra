@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from hydra import layout, resources, yamlcache
+from hydra.archive import layout, resources, yamlcache
 
 
 def path(root=None) -> Path:

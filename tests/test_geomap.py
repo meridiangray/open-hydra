@@ -2,7 +2,6 @@
 wiki's /map, its routes and an entry's Map view. No network: the planet is a tiny PMTiles written here."""
 import gzip
 import json
-import os
 import struct
 import threading
 import urllib.error
@@ -11,9 +10,11 @@ import urllib.request
 import pytest
 
 from hydra.geo import basemap, pmtiles, register, registerdata
-from hydra.wiki import geomap, mapvendor, site
+from hydra.wiki import site
+from hydra.wiki.views import geomap
+from hydra.wiki.look import mapvendor
 
-from test_geo import P, SQUARE, make
+from test_geo import P, make
 from test_register import box, ne
 
 

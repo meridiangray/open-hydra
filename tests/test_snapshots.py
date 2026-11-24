@@ -18,7 +18,9 @@ from pathlib import Path
 import pytest
 
 import test_fold as t  # noqa: E402
-from hydra import build, cli, layout  # noqa: E402
+from hydra import cli  # noqa: E402
+from hydra.build import run as build  # noqa: E402
+from hydra.archive import layout  # noqa: E402
 from hydra.cli import review  # noqa: E402
 
 SNAPS = Path(__file__).resolve().parent / "snapshots"
@@ -114,6 +116,11 @@ def test_review_session(kind, demo, monkeypatch):
     _check(f"review-{kind}", _scrub("\n".join(map(str, out)), tmp) + "\n")
 
 
+def _lf(b: bytes) -> bytes:
+    """Bytes with CRLF made LF: Windows writes the same files with CRLF, and a hash pins content, not the platform."""
+    return b.replace(b"\r\n", b"\n")
+
+
 def _unstamped(p: Path) -> bytes:
     """A build file's bytes; build.yaml without the lines naming the code that made it (G13: they move with every edit
     of hydra and every release). Its build_id stays: a hash of what the build wrote, so it is pinned with the rest."""
@@ -132,7 +139,7 @@ def test_build_line_and_files(demo):
     finally:
         del os.environ["NO_COLOR"]
     parsed = arch / layout.PARSED_DIR
-    rows = [f"{hashlib.sha256(_unstamped(p)).hexdigest()[:16]}  {p.name}"
+    rows = [f"{hashlib.sha256(_lf(_unstamped(p))).hexdigest()[:16]}  {p.name}"
             for p in sorted(parsed.iterdir()) if p.is_file()]
     _check("build-files", line + "\n" + "\n".join(rows) + "\n")
 
@@ -145,7 +152,7 @@ def test_export_and_pack(demo, capsys, monkeypatch):
     for fmt, dest in (("ftm", "e.jsonl"), ("csv", "csv"), ("graphml", "g.graphml")):
         out.append(_run(["export", str(arch), "--format", fmt, "-o", str(tmp / "out" / dest)], tmp, capsys))
     files = sorted(p for p in (tmp / "out").rglob("*") if p.is_file())
-    out += [f"{hashlib.sha256(p.read_bytes()).hexdigest()[:16]}  {p.relative_to(tmp).as_posix()}"
+    out += [f"{hashlib.sha256(_lf(p.read_bytes())).hexdigest()[:16]}  {p.relative_to(tmp).as_posix()}"
             for p in files if p.name != "export.yaml"]
     # the pack's size follows its history (snapshot times, line endings): the files above are the check
     out.append(re.sub(r"\d[\d,]* KB", "<size> KB",

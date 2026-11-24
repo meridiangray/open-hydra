@@ -4,10 +4,11 @@ import json
 import threading
 import urllib.request
 
-from hydra import layout
+from hydra.archive import layout
 from hydra.geo import register, shapes
 from hydra.universe import build as ubuild
-from hydra.wiki import archiveconf as ac, site
+from hydra.wiki import site
+from hydra.wiki.pages import archiveconf as ac
 
 from test_archiveconf import PNG, root  # noqa: F401  (the fixture)
 
@@ -60,7 +61,7 @@ def test_the_front_page_and_the_big_views_are_drawn_once_per_load(root, monkeypa
     ac.rebuild(root)
     calls = {"home": 0, "graph": 0}
     real_home, real_graph = site.Wiki.render_home, None
-    from hydra.wiki import graph
+    from hydra.wiki.views import graph
 
     def home(self, L):
         calls["home"] += 1
@@ -91,7 +92,7 @@ def test_the_front_page_and_the_big_views_are_drawn_once_per_load(root, monkeypa
 
 
 def test_a_portrait_import_keeps_the_located_places(root, monkeypatch):
-    from hydra import suggest
+    from hydra.enrich import suggest
     ac.rebuild(root)
     seen = []
     real = ubuild.build
@@ -105,7 +106,7 @@ def test_a_portrait_import_keeps_the_located_places(root, monkeypatch):
 
 
 def test_a_geo_rebuild_compiles_the_archive_once(root, monkeypatch):
-    from hydra import build
+    from hydra.build import run as build
     from hydra.geo import bind
     got = []
     real_b, real_u = build.build_archive, ubuild.build

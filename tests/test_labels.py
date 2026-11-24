@@ -5,13 +5,14 @@ import json
 import threading
 
 import pytest
-import yaml
 
-from hydra import labels, layout
+from hydra.enrich import labels
+from hydra.archive import layout
 from hydra.cli import init as hinit
 from hydra.geo import aspects
 from hydra.universe import build as ubuild, review, table
-from hydra.wiki import labelling, site
+from hydra.wiki import site
+from hydra.wiki.labels import labelling
 from hydra_mcp import core
 
 P = lambda s, **p: {"schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
@@ -80,7 +81,7 @@ def test_a_tag_previews_then_decides_and_publishes_the_h_first(arch, monkeypatch
     out = labels.apply(arch, ["Ministry of Works"], "tag:government-body")
     assert out["written"] and b in calls
     assert (table.load(arch).get(b) or {}).get("state") == "p"
-    from hydra import archetypes
+    from hydra.shape import archetypes
     assert archetypes.decisions(arch)[b] == {"government-body": "yes"}
     labels.apply(arch, [b], "tag:no@government-body")
     assert archetypes.decisions(arch)[b] == {"government-body": "no"}
@@ -167,7 +168,7 @@ def test_a_point_is_sited_for_each_entry_under_the_fitting_aspect(arch):
 # ---- the whole plan or nothing ------------------------------------------------------------------------------------
 
 def test_one_bad_row_writes_nothing(arch):
-    from hydra import archetypes
+    from hydra.shape import archetypes
     with pytest.raises(labels.LabelError, match="nothing written"):
         labels.apply(arch, ["Ann Lee", "Vale Holdings"], "tag:government-body drop:rec@nonesuch")
     assert not archetypes.decisions(arch)
@@ -218,7 +219,7 @@ def test_the_routes_preview_then_apply_under_the_same_checks_as_the_other_writes
         assert s.post("/labelling/preview", ask, ok=False)[0] == 403
         code, out = s.post("/labelling/preview", ask)
         assert code == 200 and out["ok"] and out["entries"][0]["rows"][0]["ok"]
-        from hydra import archetypes
+        from hydra.shape import archetypes
         assert not archetypes.decisions(arch)                                # a preview writes nothing
         assert s.post("/labelling/apply", {**ask, "tokens": "tag:nonesuch"})[0] == 400
         code, out = s.post("/labelling/apply", ask)
@@ -263,7 +264,7 @@ def test_arch_is_the_old_word_for_tag():
 
 
 def test_the_code_table_is_the_inverse_of_the_wikidata_map_plus_the_link_codes():
-    from hydra import wdprops
+    from hydra.schema import wdprops
     t = wdprops.table()
     assert t["birthDate"] == "P569" and t["nationality"] == "P27" and t["parent"] == "P749"
     assert t["Membership.organization"] == "P463" and t["GeoLink.seat"] == "P159" and wdprops.code("nonsense") is None
@@ -476,7 +477,7 @@ def test_family_words_come_from_the_kinship_rules_and_a_second_tie_needs_other_d
 def test_a_fact_may_rest_on_sourceless_or_assumed_kept_with_the_step_never_cited(arch):
     """V3 (owner 2026-11-19): "Sourceless" and "Assumed" sit beside the kept sources. Not shown, never cited, but the
     history step says it and new records go to a collection named for it."""
-    from hydra import history
+    from hydra.archive import history
     ann, vale = body(arch, "Ann Lee"), body(arch, "Vale Holdings")
     assert labels.plan(arch, [ann], f"org:Chair@{vale}", "~assumed")["ok"]
     out = labels.apply(arch, [ann], f"org:Chair@{vale}", "~assumed")

@@ -5,7 +5,8 @@ import urllib.request
 
 import pytest
 
-from hydra import desktop, desktop_profile, profile
+from hydra.machine import profile
+from hydra.desktop import app as desktop
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
 

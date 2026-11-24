@@ -10,8 +10,9 @@ from datetime import datetime
 import pytest
 import yaml
 
-from hydra import launchers, tasks
-from hydra.wiki import site, tasksview
+from hydra.agents import launchers, tasks
+from hydra.wiki import site
+from hydra.wiki.pages import tasksview
 from tests.test_wiki import dynasty
 
 
@@ -86,7 +87,7 @@ def test_invalid_entries_are_reported_not_fatal(arch, cfg):
 
 
 def test_a_broken_file_is_a_problem_not_a_crash(arch, cfg):
-    (cfg).mkdir(parents=True)
+    cfg.mkdir(parents=True, exist_ok=True)          # building `arch` may already have made it (the CLI's `holder` file)
     (cfg / "launchers.yaml").write_text("launchers: [unclosed", encoding="utf-8")
     got = launchers.load(arch)
     assert len(got["recipes"]) == 4 and got["problems"] and got["problems"][0]["file"].endswith("launchers.yaml")
@@ -319,7 +320,7 @@ def test_a_read_only_wiki_still_previews_a_launch_but_cannot_release(arch):
 
 def test_a_run_folder_gives_its_pages_for_the_strip(tmp_path):
     """CY53: [[page, status, records]] from progress.json (live status) and state.json (records), in page order."""
-    from hydra.wiki import tasksview
+    from hydra.wiki.pages import tasksview
     pf = tmp_path / "pageflow"
     pf.mkdir()
     (pf / "state.json").write_text(json.dumps({"pages": {"10": {"status": "done", "records": 4}, "9": {"status": "empty"},

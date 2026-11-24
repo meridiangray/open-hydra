@@ -9,7 +9,8 @@ import urllib.request
 import pytest
 
 from hydra.geo import aspects, bind, conf as gconf, located, query, register, registerdata
-from hydra.wiki import geopost, site
+from hydra.wiki import site
+from hydra.wiki.pages import geopost
 
 from test_geo import P, make
 from test_register import RAW, box
@@ -214,7 +215,7 @@ def test_starring_a_chip_is_set_primary_and_auto_puts_the_order_back(server, pos
 
 def test_the_atlas_carries_each_entrys_aspects_and_the_editor_switch(server, post):
     _, w = server
-    from hydra.wiki import geomap
+    from hydra.wiki.views import geomap
     m = geomap.model(w, site.Links(static=False))
     assert m["edit"] is True and m["aspects"]["Position"] == ["home", "posting", "seat", "jurisdiction"]
     assert m["roleIcons"]["posting"] == "globe" and m["levels"]["adm1"] == "Region"

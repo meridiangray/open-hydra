@@ -21,7 +21,8 @@ from pathlib import Path
 
 import yaml
 
-from hydra import layout, resources
+from hydra.build import freshness
+from hydra.archive import layout, resources
 from hydra.cli import style
 from hydra.cli.pack import PACK_INDEX
 
@@ -42,7 +43,6 @@ def _newer_than_build(root: Path, built: str) -> list[str]:
         when = datetime.fromisoformat(built).timestamp()
     except (TypeError, ValueError):
         return []
-    from hydra import freshness                   # the files a build reads, as `build` decides staleness
     return sorted(rel for rel, p in freshness.input_files(root).items()
                   if not rel.startswith(layout.PARSED_DIR + "/")
                   and p.is_file() and p.stat().st_mtime > when + 1)

@@ -16,12 +16,14 @@ property on every schema loaded, including ones that don't exist yet.
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from datetime import date
 from enum import Enum
 from typing import Callable
+from hydra.universe import hid
+from hydra.schema import dates, standards
+from hydra.text import norm_text  # noqa: F401  (re-exported: callers use types.norm_text)
 
 
 class Signal(Enum):
@@ -41,29 +43,13 @@ NEUTRAL = Comparison(Signal.NEUTRAL, "neutral")
 # ---- normalizers ----------------------------------------------------------
 
 
-def _strip_accents(s: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKD", s)
-                   if not unicodedata.combining(c))
-
-
-_PUNCT = re.compile(r"[^\w\s]", re.UNICODE)
-_SPACE = re.compile(r"\s+")
-
-
-@lru_cache(maxsize=1 << 18)
-def norm_text(v: str) -> str:
-    """casefold, strip accents/punctuation, collapse whitespace — for `name`.
-    Cached: a build normalizes the same few thousand names millions of times."""
-    v = _strip_accents(str(v)).casefold()
-    v = _PUNCT.sub(" ", v)
-    return _SPACE.sub(" ", v).strip()
+# norm_text lives in hydra.text (imported above, so `types.norm_text` still works)
 
 
 def norm_identifier(v: str) -> str:
     """strip everything but alnum, casefold — passportNumber/iban/taxNumber/..."""
     s = str(v).strip()
     if "H-" in s:
-        from hydra.universe import hid
         pk = hid.pin_key(s)
         if pk:
             return "h" + pk[2:]
@@ -74,7 +60,6 @@ def _ns_identifier(v: str) -> tuple[str | None, str]:
     """(namespace, normalized_key) for `ns:key` or `H-...` pins; (None, norm_identifier) otherwise."""
     s = str(v).strip()
     if "H-" in s:
-        from hydra.universe import hid
         pk = hid.pin_key(s)
         if pk:
             return "_h", pk[2:]
@@ -87,7 +72,6 @@ def _ns_identifier(v: str) -> tuple[str | None, str]:
 
 
 def norm_country(v: str) -> str:
-    from hydra import standards
     return standards.country_code(v) or norm_text(v)
 
 
@@ -110,7 +94,6 @@ def parse_date_range(v: str) -> tuple["date", "date"] | None:
     """Partial dates cover their whole period: "2008" -> the full year,
     "2008-06" -> the full month, an approximate one ("c. 1748", "1950s") the
     period of the date it holds. None if unparseable."""
-    from hydra import dates
     return dates.date_range(v)
 
 

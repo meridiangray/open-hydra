@@ -23,15 +23,18 @@ import sys
 import threading
 import time
 from pathlib import Path
+import hydra
 
 LIMIT_MB = int(os.environ.get("HYDRA_WORKER_MB") or 600)       # the formal expectation: at most this working set, one core
-RESTARTS = 3                                                    # deaths within a minute before the wiki works without it
+CHILD = "hydra.wiki.placeworker"                                # the child's module (it calls upward, so it is not under geo)
+RESTARTS = 3                                                   # deaths within a minute before the wiki works without it
 
 
 # ---- the page server's side ----------------------------------------------------------------------------------------
 
 class Worker:
-    def __init__(self):
+    def __init__(self, module: str = CHILD):
+        self.module = module                                    # the child's module, run as `-m <module>`
         self.proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
         self._next = 0
@@ -45,17 +48,11 @@ class Worker:
         return self.proc.pid if self.proc and self.proc.poll() is None else None
 
     def _start(self) -> None:
-        import hydra
-        paths = [str(Path(hydra.__file__).resolve().parents[1])]
-        try:
-            import hydra_mcp                                    # labgeo reads kept sources through it
-            paths.append(str(Path(hydra_mcp.__file__).resolve().parents[1]))
-        except ImportError:
-            pass
+        paths = [str(Path(hydra.__file__).resolve().parents[1])]    # labgeo reads kept sources through hydra.api
         env = dict(os.environ)
         env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(paths + [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]))
         flags = 0x08000000 | 0x00004000 if os.name == "nt" else 0          # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
-        self.proc = subprocess.Popen([sys.executable, "-m", "hydra.geo.worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen([sys.executable, "-m", self.module], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, env=env, creationflags=flags, close_fds=True)
         import queue
         self._out = queue.SimpleQueue()
@@ -153,11 +150,11 @@ _ACTIVE: list = [None, 0]                                       # [the worker, l
 _GUARD = threading.Lock()
 
 
-def enable() -> Worker:
-    """A live wiki starts using the worker (it starts on the first job)."""
+def enable(module: str = CHILD) -> Worker:
+    """A live wiki starts using the worker (it starts on the first job). `module` is the child it runs."""
     with _GUARD:
         if _ACTIVE[0] is None:
-            _ACTIVE[0] = Worker()
+            _ACTIVE[0] = Worker(module)
         _ACTIVE[1] += 1
         return _ACTIVE[0]
 
@@ -180,7 +177,7 @@ def active() -> Worker | None:
     return w
 
 
-# ---- the child's side ----------------------------------------------------------------------------------------------
+# ---- the child's side: `_memory` here (both sides read it); the child itself is wiki/placeworker.py ------------------
 
 def _memory() -> dict:
     """This process's working set and private bytes (MB) and its CPU seconds."""
@@ -211,81 +208,3 @@ def _memory() -> dict:
     return out
 
 
-def trim(deep: bool = True) -> None:
-    """Drop what the register keeps (its town shards, its normalised names): cheap to load again. `deep` drops the
-    names of each country's regions and towns the leads read as well (seconds to make again)."""
-    import gc
-    from hydra.geo import register
-    from hydra.wiki import labgeo
-    if deep:
-        labgeo._FINE.clear()
-    try:
-        st = register.store()
-        with st._lock:
-            st._shards.clear()
-    except Exception:
-        pass
-    register._norm_name.cache_clear()
-    register._words.cache_clear()
-    gc.collect()
-
-
-def _run(op: str, args: dict):
-    if op == "places":
-        from hydra import suggest
-        return suggest._places_for(args["text"], list(args.get("countries") or ()))
-    if op == "leads":
-        from hydra.wiki import labgeo
-        return list(labgeo._leads_in(Path(args["root"]), args["page"], set(args.get("held") or ()), args["context"]))
-    if op == "prime":                                           # the names of the countries an archive deals in, ahead of need
-        from hydra.geo import register
-        from hydra.wiki import labgeo
-        reg = register.store()
-        labgeo._adm0(reg)
-        for cc in args.get("scope") or ():
-            labgeo._fine(reg, cc)
-        return True
-    if op == "stats":
-        return _memory()
-    if op == "trim":
-        trim()
-        return _memory()
-    raise ValueError(f"no such job: {op}")
-
-
-def main() -> int:
-    proto = os.fdopen(os.dup(1), "wb")                          # the answers; anything else printed goes to stderr
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
-    if os.name != "nt":
-        try:
-            os.nice(5)
-        except OSError:
-            pass
-    floor = 0                                                  # the working set after the last trim: no trim again until it grows
-    for line in sys.stdin.buffer:
-        try:
-            msg = json.loads(line)
-        except ValueError:
-            continue
-        try:
-            reply = {"id": msg.get("id"), "ok": _run(str(msg.get("op")), msg.get("args") or {})}
-        except BaseException as exc:                            # an answer for every job, whatever happened
-            import traceback
-            reply = {"id": msg.get("id"), "error": f"{type(exc).__name__}: {exc}",
-                     "trace": traceback.format_exc(limit=6)}
-        proto.write((json.dumps(reply, ensure_ascii=False, default=list) + "\n").encode("utf-8"))
-        proto.flush()
-        ws = _memory().get("ws_mb") or 0
-        if ws > max(LIMIT_MB, floor + 100):
-            trim(deep=False)                                   # the shards and name caches first: they come back cheaply
-            ws = _memory().get("ws_mb") or 0
-            if ws > LIMIT_MB * 1.25:
-                trim(deep=True)
-                ws = _memory().get("ws_mb") or 0
-            floor = ws
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

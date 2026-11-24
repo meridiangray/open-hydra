@@ -6,7 +6,8 @@ import pytest
 
 from hydra.cli import init as hinit
 from hydra.universe import build
-from hydra.wiki import facts, org, site
+from hydra.wiki import site
+from hydra.wiki.views import facts, org
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
 

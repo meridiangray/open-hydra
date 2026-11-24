@@ -6,7 +6,8 @@ import urllib.request
 
 import pytest
 
-from hydra.wiki import assets, site
+from hydra.wiki import site
+from hydra.wiki.look import assets
 
 from test_wiki import dynasty
 

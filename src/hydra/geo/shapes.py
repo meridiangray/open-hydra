@@ -26,6 +26,7 @@ from hydra.text import a as article
 
 import json
 import math
+from hydra.geo import crs
 
 R_KM = 6371.0088
 DECIMALS = 7                                    # ~1 cm: more is noise
@@ -45,7 +46,6 @@ def parse(value) -> tuple[dict | None, str]:
         except ValueError as e:
             return None, f"not JSON: {e}"
     if isinstance(g, dict) and "crs" in g:                  # another projection: converted to lon/lat (geo/crs.py)
-        from hydra.geo import crs
         try:
             g, _ = crs.to_lonlat(g)
         except crs.CRSError as e:

@@ -1,12 +1,12 @@
 """Collection titles, view specs, groups and the view URL (designs D1, part 1)."""
 import json
-from pathlib import Path
 
 import pytest
 import yaml
 
-from hydra import collmeta, layout, lint
-from hydra.wiki import viewcheck
+from hydra.checks import lint
+from hydra.archive import collmeta, layout
+from hydra.wiki.views import viewcheck
 
 
 def test_view_url_params():
@@ -85,13 +85,13 @@ def test_set_collection_views_with_spec_and_title(tmp_path):
 
 
 def test_tasks_read_spec_views(tmp_path):
-    from hydra import tasks
+    from hydra.agents import tasks
     root = _archive(tmp_path, {"collections": {"main": {"views": {"org": {"focus": "person-x"}, "map": False}}}})
     assert tasks._collection_views(root, "main") == ["org"]
 
 
 def test_source_collection_takes_its_entry_title(tmp_path):
-    from hydra import layout
+    from hydra.archive import layout
     (tmp_path / "hydra.yaml").write_text("name: x\n", encoding="utf-8")
     d = tmp_path / layout.SOURCE_ENTRIES
     d.mkdir(parents=True)
@@ -101,5 +101,4 @@ def test_source_collection_takes_its_entry_title(tmp_path):
     assert collmeta.collection_title(tmp_path, "src-en-wikipedia-org") == "Wikipedia coordinates"
     assert collmeta.collection_title(tmp_path, "two") == "two"            # not a single entry: the key
     (tmp_path / "hydra.yaml").write_text("collections:\n  src-en-wikipedia-org: {title: Mine}\n", encoding="utf-8")
-    from hydra import yamlcache
     assert collmeta.collection_title(tmp_path, "src-en-wikipedia-org") == "Mine"      # a set title wins

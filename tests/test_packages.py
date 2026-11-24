@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from hydra import archetypes as A
-from hydra import packages as P
+from hydra.shape import archetypes as A
+from hydra.machine import packages as P
 from hydra.cli import package as cli
 from hydra.universe import backdrop
 
@@ -176,7 +176,7 @@ def test_lookup_chain_order(env):
     cfg_icons.mkdir(parents=True)                                        # universe backdrop, then the archive's own
     (cfg_icons / "zzz.svg").write_text(SVG.replace("M1 1", "MACHINE"))
     P.install(P.build(make(tmp)), "machine", root)
-    from hydra.wiki import icons
+    from hydra.wiki.look import icons
 
     def pick():
         icons._cache.clear()
@@ -286,7 +286,7 @@ def test_preview_must_be_in_the_package(env):
     z = P.build(d)
     doc, _text, files = P.read_zip(z.read_bytes())
     assert doc["preview"] == "art.png"
-    from hydra.wiki import bazaar
+    from hydra.wiki.look import bazaar
     art = bazaar.build_art(doc, files)
     assert art["image"].startswith("data:image/png;base64,")
 
@@ -303,7 +303,7 @@ def test_index_carries_store_fields_and_featured(env):
 
 
 def test_category_is_inferred_from_what_a_package_provides():
-    from hydra.wiki import bazaar
+    from hydra.wiki.look import bazaar
     assert bazaar.category({"provides": ["themes"]}) == "theme"
     assert bazaar.category({"provides": ["geo"]}) == "reference-layers"
     assert bazaar.category({"provides": ["archetypes"]}) == "archetypes"
@@ -312,7 +312,7 @@ def test_category_is_inferred_from_what_a_package_provides():
 
 
 def test_clean_svg_keeps_shapes_and_drops_script():
-    from hydra.wiki import bazaar
+    from hydra.wiki.look import bazaar
     out = bazaar.clean_svg('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" stroke="currentColor" onload="x()">'
                            '<script>alert(1)</script><path d="M1 1" style="fill:url(http://x)"/><image href="http://x"/></svg>')
     assert "<path" in out and "script" not in out and "onload" not in out and "style" not in out and "image" not in out
@@ -320,7 +320,7 @@ def test_clean_svg_keeps_shapes_and_drops_script():
 
 
 def test_theme_art_resolves_variables_and_modes():
-    from hydra.wiki import bazaar
+    from hydra.wiki.look import bazaar
     a = bazaar.theme_art("label: Mine\nbase: dune\nlight: {bg: '#fff', link: '#123456'}\n", "mine")
     assert a["label"] == "Mine" and a["light"]["bg"] == "#fff" and a["light"]["link"] == "#123456"
     assert a["dark"] and a["dark"]["bg"] != "#fff"                                # dune brings its dark mode
@@ -329,7 +329,7 @@ def test_theme_art_resolves_variables_and_modes():
 
 
 def test_art_for_each_kind_of_package(env):
-    from hydra.wiki import bazaar
+    from hydra.wiki.look import bazaar
     tmp, _ = env
     d = make(tmp)
     doc, _t, files = P.read_zip(P.build(d).read_bytes())
@@ -346,7 +346,7 @@ def test_art_for_each_kind_of_package(env):
 
 
 def test_changes_compare_with_this_archive(env):
-    from hydra.wiki import bazaar
+    from hydra.wiki.look import bazaar
     tmp, root = env
     d = make(tmp, icon="crown")                       # hydra ships a crown icon, but not this drawing
     doc, _t, files = P.read_zip(P.build(d).read_bytes())
@@ -358,7 +358,7 @@ def test_changes_compare_with_this_archive(env):
 
 
 def test_art_is_cached_on_disk(env):
-    from hydra.wiki import bazaar
+    from hydra.wiki.look import bazaar
     tmp, _ = env
     z = P.build(make(tmp), tmp / "p.hydrapkg")
     row = {"url": str(z), "sha256": "ab" * 32}
@@ -396,7 +396,7 @@ def test_card_cover_must_be_in_the_package_and_replaces_art(env):
     (d / "c.png").write_bytes(b"\x89PNG")
     doc, _text, files = P.read_zip(P.build(d).read_bytes())
     assert doc["files"]["c.png"].startswith("sha256:")
-    from hydra.wiki import bazaar
+    from hydra.wiki.look import bazaar
     art = bazaar.build_art(doc, files)
     assert art["card"]["cover"].startswith("data:image/png;base64,") and art["card"]["accent"] == "#336699"
     assert art["card"]["tagline"] == "Five icons."

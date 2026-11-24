@@ -3,9 +3,9 @@
 An archive directory in, `.hydra/parsed/*` out (build.py). See README.md and cli.md.
 
     build.py      the orchestrator
-    schema.py     the FTM schema loader       resources.py  shared resources, activation
-    ingest.py     parse records, prefix ids      layout.py     archive paths
+    schema/       FtM types, fields, words    archive/      the archive on disk: paths, files, packs, history
+    ingest.py     parse records, prefix ids
     identity/     who is the same             structure/    who sits under whom
     review/       questions and answers       shape/        the tree and the read
-    common.py, dates.py                       shared helpers"""
+    common.py, text.py                        shared helpers"""
 __version__ = "0.0.1"

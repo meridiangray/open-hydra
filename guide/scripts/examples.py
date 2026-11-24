@@ -34,7 +34,9 @@ OUT = GUIDE / "docs" / "examples"
 PAGE = GUIDE / "docs" / "commands" / "output.md"
 sys.path.insert(0, str(HYDRA_GIT / "src"))
 
-from hydra import build, cli, layout  # noqa: E402
+from hydra import cli  # noqa: E402
+from hydra.build import run as build  # noqa: E402
+from hydra.archive import layout  # noqa: E402
 from hydra.cli import review  # noqa: E402
 
 NAME = "pollard"                        # the archive's folder, as the examples show it

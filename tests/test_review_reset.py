@@ -4,7 +4,7 @@ import shutil
 import pytest
 
 from hydra.review import verdicts as vd
-from hydra.wiki import reviewqueue, reviewreset
+from hydra.wiki.pages import reviewqueue, reviewreset
 from test_suggest import case, of, register  # noqa: F401  (the fixtures)
 from test_suggest_decisions import pair
 

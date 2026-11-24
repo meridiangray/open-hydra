@@ -21,108 +21,18 @@ Display only: nothing here decides a merge."""
 from __future__ import annotations
 
 import argparse
-import difflib
 import json
 import sys
-from pathlib import Path
 
-from hydra import layout, query, resources, schema
-from hydra import sources as sources_mod
+from hydra.records import query
+from hydra.schema import loader as schema
+from hydra.archive import layout, resources
+from hydra.build.run import ensure_built
+from hydra.records.query import NAMES, _words_score, find, score_node  # noqa: F401  (moved to query: imports.md I2b)
+from hydra.sources import catalog as sources_mod
 from hydra.cli import style
-from hydra.identity import types
 
-NAMES = ("name", "alias", "weakAlias", "previousName")
 READS = layout.READS
-
-
-def score_node(n: dict, q: str, prop_types: dict, field: str = "any", search: str = "all") -> tuple[float, str, str]:
-    """(score, field, value) of the node's best match for query `q`; `search`
-    (query.SEARCH) narrows `any`: `names` to names and ids, `no-text` to every
-    field but free text."""
-    if search == "names" and field == "any":
-        return max(score_node(n, q, prop_types, "name"), score_node(n, q, prop_types, "id"), key=lambda x: x[0])
-    best = (0.0, "", "")
-    qn, qw = types.name_key(q)
-    props = n.get("props") or {}
-    if field in ("any", "name") and qn:
-        for p in NAMES:
-            for v in props.get(p) or []:
-                vn, vw = types.name_key(v)
-                if not vn:
-                    continue
-                if vn == qn:
-                    s = 1.0
-                elif qw and qw <= vw:
-                    s = 0.9 + 0.1 * len(qw) / len(vw)
-                else:
-                    s = _words_score(qw, vw)
-                if s > best[0]:
-                    best = (s, p, v)
-    if field in ("any", "identifier"):
-        for p, vals in props.items():
-            t = prop_types.get(p)
-            if t in types.EXACT_TYPES:
-                norm = types.NORMALIZERS[t]
-                if norm(q) and any(norm(v) == norm(q) for v in vals):
-                    return 1.0, p, next(v for v in vals if norm(v) == norm(q))
-    if field in ("any", "value") and qn and best[0] < 0.8:
-        for p in sorted(props):
-            if p in NAMES or prop_types.get(p) in types.EXACT_TYPES or prop_types.get(p) == "entity":
-                continue
-            if search == "no-text" and prop_types.get(p) == "text":
-                continue
-            for v in props.get(p) or []:
-                if not isinstance(v, str):
-                    continue
-                vn, vw = types.name_key(v)
-                s = 0.8 if vn == qn else 0.75 if qw and qw <= vw else 0.0
-                if s > best[0]:
-                    best = (s, p, v)
-    if field in ("any", "id") and len(q) >= 3:
-        ql = q.lower()
-        for rid in [n.get("id", "")] + list(n.get("referents") or []):
-            target = rid.lower() if ":" in ql else rid.lower().split(":", 1)[-1]   # the prefix is not the id
-            if ql == target:
-                return 1.0, "id", rid
-            if ql in target and best[0] < 0.85:
-                best = (0.85, "id", rid)
-    return best
-
-
-def _words_score(qw: frozenset, vw: frozenset) -> float:
-    """Word-by-word closeness: each query word against its closest word in the
-    value (difflib), averaged; extra words in the value cost a little."""
-    if not qw or not vw:
-        return 0.0
-    each = [max(difflib.SequenceMatcher(None, q, v).ratio() for v in vw) for q in qw]
-    return sum(each) / len(each) * (0.85 + 0.15 * min(1.0, len(qw) / len(vw)))
-
-
-def find(root, q: str, kind="", field: str = "any", limit: int = 10,
-         min_score: float = 0.6, read: str = "declared", search: str = "all") -> list[dict]:
-    """`kind`: one schema name or a list of them (any capitalisation)."""
-    root = Path(root)
-    p = root / READS[read]
-    if not p.is_file():
-        raise SystemExit(f"hydra: {p} not found; build the archive first")
-    ir = json.loads(p.read_text(encoding="utf-8"))
-    nodes, ptypes = ir.get("nodes") or {}, ir.get("prop_types") or {}
-    kinds = [kind] if isinstance(kind, str) and kind else list(kind or [])
-    if kinds:
-        schema.load(root=root)
-        kinds, _ = query.split(kinds)
-    hits = []
-    for rid, n in nodes.items():
-        if not query.of_type(n.get("schema", ""), kinds):
-            continue
-        s, f, v = score_node(n, q, ptypes, field, search)
-        if s >= min_score:
-            parent = nodes.get(n.get("pid") or "") or {}
-            hits.append({"score": round(s, 3), "id": rid, "caption": n.get("caption"),
-                         "schema": n.get("schema"), "position": n.get("position"),
-                         "parent": parent.get("caption"), "matched": {"field": f, "value": v}})
-    hits.sort(key=lambda h: (-h["score"], str(h["caption"]).lower(), h["id"]))
-    return hits[:limit] if limit else hits
 
 
 COLUMNS = ("score", "name", "schema", "id", "position", "parent", "matched")
@@ -167,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     a = f.parse_intermixed_args(argv[1:])
     words = list(a.words)
     lead = words.pop(0) if len(words) > 1 and resources.names_archive(words[0]) else None
-    root = resources.ensure_built(resources.archive(lead, read_only=True))
+    root = ensure_built(resources.archive(lead, read_only=True))
     schema.load(root=root)
     words, with_sources = sources_mod.take_word(words)        # `node find wal sources`
     kinds, text = query.split(words, a.type)

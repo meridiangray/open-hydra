@@ -5,7 +5,11 @@ import re
 import pytest
 
 from _template import copy_template  # noqa: E402
-from hydra import build, claims, layout, sources, tree  # noqa: E402
+from hydra.structure import tree  # noqa: E402
+from hydra.build import run as build  # noqa: E402
+from hydra.records import claims  # noqa: E402
+from hydra.sources import catalog as sources  # noqa: E402
+from hydra.archive import layout  # noqa: E402
 from hydra.cli import node  # noqa: E402
 
 
@@ -32,7 +36,7 @@ def arch(tmp_path_factory):
 
 
 def test_the_list_keeps_source_entries_apart_from_documents_in_the_data(arch, capsys):
-    from hydra import schema
+    from hydra.schema import loader as schema
     schema.load(root=arch)
     rep = sources.report(arch)
     assert [(s["title"], [c["caption"] for c in s["cited_by"]]) for s in rep["entries"]] == [

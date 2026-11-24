@@ -4,10 +4,10 @@ real demo records. Run with:
 
     python3 -m pytest
 """
-from pathlib import Path
 
 
-from hydra import ingest as records, schema  # noqa: E402
+from hydra.records import ingest as records  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import types as t  # noqa: E402
 from _paths import DEMO as DEMO_DIR, TEMPLATE as TEMPLATE_DIR  # noqa: E402
 

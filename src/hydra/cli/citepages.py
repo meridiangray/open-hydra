@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from pathlib import Path
 
-from hydra import citations, layout, pagelabels, resources
+from hydra.sources import citations, pagelabels
+from hydra.archive import resources
 from hydra.cli import style
+from hydra.api import sources as src
 
 USAGE = "usage: hydra-ctl citepages [<dir>] <source> [--printed] [--confirm]"
 PDF_PAGE = re.compile(r"^\s*\d+\s*(?:[-–]\s*\d+)?\s*$")
@@ -36,10 +37,6 @@ def plan(root, source: str, printed: bool = False) -> dict:
     counts = dict(rows=len(latest), move=0, already=0, printed_already=0, no_pages=0, printed_filled=0, printed_blank=0)
     labels: dict = {}
     if printed:
-        try:
-            from hydra_mcp import sources as src
-        except ImportError:
-            raise SystemExit("hydra: --printed needs hydra-mcp installed (it reads the PDF's page numbers)")
         sid = next((k[1] for k in latest), None)
         labels = src.page_labels_of(root, sid) if sid else {}
         counts["labelled_pdf_pages"] = len(labels)

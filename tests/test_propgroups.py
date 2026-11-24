@@ -1,7 +1,7 @@
 """propgroups.py: the types a person can make by hand, their start fields, every property grouped, Wikidata codes, links."""
 import pytest
 
-from hydra import propgroups, schema
+from hydra.schema import propgroups, loader as schema
 
 
 @pytest.fixture(scope="module")

@@ -1,6 +1,6 @@
 """The Sources page: type tags from what we know of a source, and the extraction note never shown as a quote."""
-from hydra import citations
-from hydra.wiki import sourcebrowser
+from hydra.sources import citations
+from hydra.wiki.pages import sourcebrowser
 
 
 def keys(**d):

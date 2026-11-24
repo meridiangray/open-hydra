@@ -1,5 +1,6 @@
 """Domains (wiki/facets.py, wiki/domainspage.py): the entries by facets, from the pages' own data."""
-from hydra.wiki import facets, site
+from hydra.wiki import site
+from hydra.wiki.pages import facets
 from tests.test_wiki import dynasty  # noqa: F401
 
 
@@ -48,7 +49,7 @@ def test_family_lines_start_where_a_recorded_family_splits():
 
 
 def test_the_action_button_carries_an_entry_and_finds_one(tmp_path):
-    from hydra.wiki import actdata
+    from hydra.wiki.pages import actdata
     w = site.Wiki(dynasty(tmp_path))
     L = site.Links(static=False)
     b = next(b for b in w.listed if b in w.pages)

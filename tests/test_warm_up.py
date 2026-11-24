@@ -5,8 +5,9 @@ import time
 import urllib.error
 import urllib.request
 
-from hydra import packages
-from hydra.wiki import site, timelineview
+from hydra.machine import packages
+from hydra.wiki import site
+from hydra.wiki.views import timelineview
 
 
 def _serve(root):
@@ -78,7 +79,7 @@ def test_icons_drawn_on_several_threads_at_once_are_never_empty(demos):
     """The warm-up draws pages beside the reader's; an icon looked up on two threads at once came back empty to one of
     them, and the page it drew kept a rail with gaps."""
     from concurrent.futures import ThreadPoolExecutor
-    from hydra.wiki import icons
+    from hydra.wiki.look import icons
     root = demos / "demo-pollard"
     names = ["house", "library", "shuffle", "search", "panel-left-close", "panel-left-open", "layers", "sun", "moon"]
     for _ in range(5):
@@ -108,7 +109,7 @@ def _pkg(tmp_path, name, icon):
 
 
 def test_the_package_lookup_is_kept_and_an_install_or_removal_is_never_missed(tmp_path, monkeypatch):
-    from hydra.wiki import icons
+    from hydra.wiki.look import icons
     root = _pkg_env(tmp_path, monkeypatch)
     reads = []
     real = packages._installed_read
@@ -143,7 +144,8 @@ def test_a_package_changed_by_another_process_is_seen_after_the_short_wait(tmp_p
 
 
 def test_the_wikidata_table_follows_the_map_file(tmp_path):
-    from hydra import layout, wdprops
+    from hydra.schema import wdprops
+    from hydra.archive import layout
     root = tmp_path / "a"
     f = root / layout.WIKIDATA
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -154,7 +156,7 @@ def test_the_wikidata_table_follows_the_map_file(tmp_path):
 
 
 def test_a_kept_jsonl_is_read_again_when_the_file_changes(tmp_path):
-    from hydra import resources
+    from hydra.archive import resources
     f = tmp_path / "p.jsonl"
     f.write_text('{"a": 1}\n', encoding="utf-8")
     assert resources.read_jsonl_kept(f) is resources.read_jsonl_kept(f)
@@ -173,7 +175,7 @@ def _status(url, tag=None):
 
 
 def test_types_json_and_the_country_layer_are_kept_with_an_etag(demos, monkeypatch):
-    from hydra.wiki import labnew
+    from hydra.wiki.labels import labnew
     monkeypatch.setenv("HYDRA_NO_WARM", "1")
     monkeypatch.delenv("HYDRA_DEV", raising=False)
     calls = []
@@ -195,7 +197,7 @@ def test_types_json_and_the_country_layer_are_kept_with_an_etag(demos, monkeypat
 
 
 def test_a_labelling_write_lets_go_of_the_kept_types(demos, monkeypatch):
-    from hydra.wiki import labnew
+    from hydra.wiki.labels import labnew
     monkeypatch.setenv("HYDRA_NO_WARM", "1")
     monkeypatch.delenv("HYDRA_DEV", raising=False)
     calls = []
@@ -221,7 +223,7 @@ def test_a_labelling_write_lets_go_of_the_kept_types(demos, monkeypatch):
 def test_the_warm_up_makes_the_models_before_any_request(demos, monkeypatch):
     monkeypatch.delenv("HYDRA_NO_WARM", raising=False)
     monkeypatch.delenv("HYDRA_DEV", raising=False)
-    from hydra.wiki import org
+    from hydra.wiki.views import org
     calls = []
     real = org.model
     monkeypatch.setattr(org, "model", lambda *a, **k: calls.append(1) or real(*a, **k))

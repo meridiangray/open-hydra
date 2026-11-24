@@ -3,9 +3,8 @@ prefixes kept, same-collection id pointers rewritten, nothing else touched."""
 
 
 import test_fold as f  # noqa: E402
-import test_reads as t  # noqa: E402
-from hydra import ingest as prefixes  # noqa: E402
-from hydra.ingest import source_of  # noqa: E402
+from hydra.records import ingest as prefixes  # noqa: E402
+from hydra.records.ingest import source_of  # noqa: E402
 from hydra.shape import reads, rules  # noqa: E402
 from hydra.structure import fold  # noqa: E402
 

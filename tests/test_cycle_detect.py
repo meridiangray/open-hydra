@@ -6,7 +6,7 @@ import yaml
 
 
 import test_fold as t  # noqa: E402
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import merge as m  # noqa: E402
 from hydra.shape import reads, rules  # noqa: E402
 from hydra.structure import cycles, fold  # noqa: E402

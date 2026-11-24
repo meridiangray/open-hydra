@@ -1,6 +1,6 @@
 import pytest
 
-from hydra.sourcetitle import clean
+from hydra.sources.sourcetitle import clean
 
 LONG = ("Saudi signs Dh4bn deal to build 1km tallest tower | The NationalMenu SearchUserUserUserChevronSearchChevronChevronChevron"
         "Sticky Menu SearchUserUserUserPlay/PausePlay/PauseLinkXFacebookLinkedInShare nativeArrowThe National News Logo")
@@ -26,7 +26,7 @@ def test_long_is_cut():
 
 
 def test_scrub_leaves_names_alone():
-    from hydra.sourcetitle import scrub
+    from hydra.sources.sourcetitle import scrub
     assert scrub("Mohammed bin Salman - Crown Prince") == "Mohammed bin Salman - Crown Prince"
     assert scrub("A | B") == "A | B"
     assert scrub(LONG) == "Saudi signs Dh4bn deal to build 1km tallest tower"

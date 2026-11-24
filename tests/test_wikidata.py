@@ -116,7 +116,7 @@ def test_a_web_address_can_only_be_website_or_source_url():
 
 
 def test_the_shipped_map_names_only_fields_the_schema_has():
-    from hydra import schema
+    from hydra.schema import loader as schema
     schema.ensure()
     for sname, table in RULES["properties"].items():
         fields = schema.resolve(sname)["props"]

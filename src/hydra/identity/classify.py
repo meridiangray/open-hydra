@@ -23,8 +23,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-from hydra import schema, yamlcache
+from hydra.schema import loader as schema
+from hydra.archive import yamlcache
 from hydra.identity import types
+from hydra.schema.renames import SCHEMA_RENAMES, schema_name
 
 
 @dataclass(frozen=True)
@@ -64,7 +66,6 @@ def _is_pipeline_metadata(prop: str, pdef: dict) -> bool:
 
 
 def _old_name(schema_name: str) -> str:
-    from hydra.ingest import SCHEMA_RENAMES
     return next((old for old, new in SCHEMA_RENAMES.items() if new == schema_name), schema_name)
 
 
@@ -232,7 +233,6 @@ def param_issues(params_dir, schema_names) -> list[str]:
     for fp in sorted(Path(params_dir).glob("*.param.yaml")):
         name = fp.name[:-len(".param.yaml")]
         doc = yamlcache.load(fp) or {}
-        from hydra.ingest import schema_name
         if schema_name(name) != name:                          # an older archive's file for a renamed type
             name = schema_name(name)
             doc = {**doc, "schema": schema_name(doc["schema"]) if doc.get("schema") else None}

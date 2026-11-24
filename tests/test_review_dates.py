@@ -1,14 +1,15 @@
 """Review: a missing date another date expects (review/missing.py), a typed date on an open end, Neither beside Both,
 and the refusals (Neither / No / Different) kept as decisions that the views honour."""
-import json
 import shutil
 
 import pytest
 import yaml
 
-from hydra import archetypes as A, collections_io, layout
-from hydra.review import cutoffs, missing, verdicts as vd
-from hydra.wiki import reviewqueue as rq
+from hydra.shape import archetypes as A
+from hydra.archive import collections_io, layout
+from hydra.review import cutoffs, verdicts as vd
+from hydra.review import decide
+from hydra.wiki.pages import reviewqueue as rq
 
 EITAN = "pollard-espionage-case:person-rafael-eitan"
 KEY = f"date-{EITAN}.birthDate"
@@ -27,7 +28,7 @@ def pol(tmp_path, demos):
     v = dst / layout.VERDICTS
     doc = {k: x for k, x in (yaml.safe_load(v.read_text(encoding="utf-8")) or {}).items() if not k.startswith("end-")}
     v.write_text(yaml.safe_dump(doc), encoding="utf-8")
-    from hydra import build
+    from hydra.build import run as build
     from hydra.universe import build as ubuild
     build.build_archive(dst)
     ubuild.build(dst)
@@ -92,8 +93,8 @@ def test_neither_sits_beside_both():
 def test_neither_rejects_every_archetype_and_the_fits_honour_it(tmp_path, monkeypatch):
     saved = {}
     monkeypatch.setattr(A, "decide", lambda root, body, aid, choice: saved.setdefault(aid, choice) or f"{aid} {choice}")
-    monkeypatch.setattr(rq, "_open_arch", lambda root: {"n": [{"archetype": "spy"}, {"archetype": "army"}]})
-    rq._answer_arch(tmp_path, "arch-n--*", "neither")
+    monkeypatch.setattr(decide, "_open_arch", lambda root: {"n": [{"archetype": "spy"}, {"archetype": "army"}]})
+    decide._answer_arch(tmp_path, "arch-n--*", "neither")
     assert saved == {"spy": "no", "army": "no"}
     defs = {"spy": {"fit": 50}, "army": {"fit": 50}}
     got = {"n": {"spy": {"score": 90, "said": "no"}, "army": {"score": 90, "said": "yes"}}}

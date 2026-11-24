@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import hashlib
 
-from hydra import schema
+from hydra.schema import loader as schema
 from hydra.identity import index as index_mod, order
-from hydra.review import ids
+from hydra.review import ids, trace
 
 
 def is_provenance_pointer(range_: str | None) -> bool:
@@ -83,7 +83,6 @@ def contradictions(identical: list[dict], survivors: dict, by_id: dict | None = 
                    params_dir=None) -> list[dict]:
     """Rejected (NOT-sameAs) rows whose two ends nonetheless share a survivor;
     each carries the chain of links that joined them (`trace.py`)."""
-    from hydra.review import trace
     return trace.contradictions(identical, survivors, by_id, params_dir)
 
 

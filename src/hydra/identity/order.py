@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from hydra import schema
+from hydra.schema import loader as schema
 from hydra.identity import classify
 
 

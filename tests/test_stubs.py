@@ -5,7 +5,9 @@ import json
 
 import pytest
 
-from hydra import cli, layout, stubs
+from hydra import cli
+from hydra.records import stubs
+from hydra.archive import layout
 from hydra.review import verdicts as vd
 
 GRAY = [{"id": "org", "schema": "Organization", "properties": {"name": ["Gray Matter Technologies"]}},

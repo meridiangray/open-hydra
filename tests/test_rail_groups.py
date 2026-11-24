@@ -3,7 +3,8 @@ import re
 
 import pytest
 
-from hydra.wiki import icons, site
+from hydra.wiki import site
+from hydra.wiki.look import icons
 
 from test_wiki import dynasty
 

@@ -25,7 +25,8 @@ import re
 from datetime import date as _date
 from pathlib import Path
 
-from hydra import dates, layout, resources
+from hydra.schema import dates
+from hydra.archive import layout, resources
 from hydra.review import verdicts as vd
 
 KINDS = ("Occupancy", "Employment", "Membership")

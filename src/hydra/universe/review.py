@@ -13,6 +13,7 @@ shows the effect.
 from __future__ import annotations
 
 from hydra.universe import hid, layer, table
+from hydra.archive import layout
 
 
 def _built(root) -> dict:
@@ -111,14 +112,22 @@ def publish_one(root, body: str, by: str = "") -> str:
     """Make an H permanent before something is stored under its body. A computed H derives its body from the
     entry's primary key or first record, so it moves when the entry gains a key or an earlier record; a published
     or decided one keeps its body. A no-op (the body returned unchanged) for an H already in the table, an H the
-    last build does not hold, or an archive with no universe build yet. -> the body."""
+    last build does not hold, or a universe never built (nothing is permanent yet, as before). Raises when the
+    universe was built before (a parsed folder or a non-empty table) but its parsed canon is missing: then the H
+    must not be stored under as if it were permanent (health-check M5). -> the body."""
     from pathlib import Path
-    from hydra import layout
     if not hid.is_h(body):
         return body
     body = hid.body(body)
-    if body in table.load(root) or not (Path(root) / layout.UNIVERSE_PARSED / "canon.jsonl").is_file():
+    held = table.load(root)
+    if body in held:
         return body
+    parsed = Path(root) / layout.UNIVERSE_PARSED
+    if not (parsed / "canon.jsonl").is_file():
+        if not held and not parsed.exists():
+            return body                                  # never built: nothing to publish against yet
+        raise RuntimeError(f"cannot publish H {body}: the universe was built but has no parsed canon "
+                           f"({layout.UNIVERSE_PARSED}/canon.jsonl); build it again first")
     publish(root, [body], by=by)
     return body
 
@@ -128,7 +137,6 @@ def publish_pinned(root, records, *, by: str = "") -> int:
     so the pin takes (the build resolves pins only to Hs in the table). Keys are not Hs: skipped.
     -> how many were published; 0 when there is no universe build yet."""
     from pathlib import Path
-    from hydra import layout
     if not (Path(root) / layout.UNIVERSE_PARSED / "canon.jsonl").is_file():
         return 0
     bodies = set()

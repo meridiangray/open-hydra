@@ -45,6 +45,7 @@ files:
   - {path: ".hydra/articles/*.md", kind: authored, parse: front-matter, schema: article.schema.yaml}
   - {path: ".hydra/packages/lock.yaml", kind: authored, parse: yaml, schema: packages-lock.schema.yaml}
   - {path: ".hydra/enrich/*.jsonl", kind: authored, parse: jsonl, schema: null, note: "the enrichment ledger: what Enrich wrote into each entry (enrichlog.py)"}
+  - {path: ".hydra/mcp.yaml", kind: authored, parse: yaml, schema: null, note: "which tools a hydra-mcp client sees in this archive, layered over the machine-wide mcp.yaml: toolsets, tools {on, off}, locked (hydra_mcp/config.py)"}
   - {path: ".hydra/write.lock", kind: derived, parse: none, schema: null, note: "runtime: names the process now writing; never kept, snapshotted or packed"}
   - {path: ".hydra/history/snapshots/*.json", kind: derived, parse: json, schema: snapshot.schema.yaml}
   - {path: ".hydra/history/**", kind: derived, parse: none, schema: null, note: "objects/, refs/, HEAD: history.py's docstring"}

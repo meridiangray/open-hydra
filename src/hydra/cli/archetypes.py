@@ -21,8 +21,8 @@ from pathlib import Path
 
 import yaml
 
-from hydra import archetypes as A
-from hydra import layout, resources
+from hydra.shape import archetypes as A
+from hydra.archive import layout, resources
 
 
 def _pages(root) -> dict:

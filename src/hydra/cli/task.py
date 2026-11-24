@@ -22,10 +22,19 @@ import json
 import time
 from pathlib import Path
 
-from hydra import resources, tasks, workflows
+from hydra.agents import tasks, workflows
+from hydra.archive import resources
+from hydra.build.run import open_archive
 from hydra.cli import style
 
 SUBS = ("workflows", "list", "new", "context", "checkout", "show", "step", "add", "verify", "release", "close", "status", "log", "unlock")
+
+
+def _check_view():
+    """The wiki's view check, handed to the task functions that run a step's `verify:` hook (tasks.py takes it from
+    its front ends: it may not import the wiki)."""
+    from hydra.wiki.views import viewcheck  # lazy: startup
+    return viewcheck.check_view
 
 
 def _resolve_id(root: Path, given: str | None) -> str:
@@ -61,7 +70,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
         ap.add_argument("dir", nargs="?")
         ap.add_argument("--format", choices=("text", "json"), default="text")
         a = ap.parse_args(rest)
-        root = resources.archive(a.dir, read_only=True) if a.dir and resources.names_archive(a.dir) else None
+        root = open_archive(a.dir, read_only=True) if a.dir and resources.names_archive(a.dir) else None
         items = workflows.list_workflows(root)
         if a.format == "json":
             return _print_json({"workflows": items}, say)
@@ -73,7 +82,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
 
     lead = rest.pop(0) if rest and resources.names_archive(rest[0]) else None
     read_only = sub in ("list", "show", "verify", "status", "log")
-    root = resources.archive(lead, read_only=read_only)
+    root = open_archive(lead, read_only=read_only)
     try:
         if sub == "list":
             ap = argparse.ArgumentParser(prog="hydra-ctl task list")
@@ -202,7 +211,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
             ev = [x.strip() for x in a.evidence.split(",") if x.strip()] if a.evidence else None
             out = tasks.step_task(root, tid, step_code, status=st, result=a.result, reason=a.reason,
                                   claim=a.claim, evidence=ev, subject=a.subject, holder=a.holder,
-                                  verify=not a.no_verify, exit=a.exit)
+                                  verify=not a.no_verify, exit=a.exit, check_view=_check_view())
             if a.format == "json":
                 return _print_json(out, say)
             u = out["updated_step"]
@@ -230,7 +239,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
             ap.add_argument("id", nargs="?")
             ap.add_argument("--format", choices=("text", "json"), default="text")
             a = ap.parse_args(rest)
-            out = tasks.verify_task(root, _resolve_id(root, a.id))
+            out = tasks.verify_task(root, _resolve_id(root, a.id), _check_view())
             if a.format == "json":
                 return _print_json(out, say)
             say(f"{out['id']} [{out['status']}]: {out['counts']['done']}/{out['counts']['total']} done, "
@@ -312,7 +321,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
         ap.add_argument("--format", choices=("text", "json"), default="text")
         a = ap.parse_args(rest)
         out = tasks.close_task(root, _resolve_id(root, a.id), status="blocked" if a.blocked else "done",
-                               summary=a.summary, holder=a.holder, force=a.force)
+                               summary=a.summary, holder=a.holder, force=a.force, check_view=_check_view())
         if a.format == "json":
             return _print_json(out, say)
         say(f"Closed {out['id']} [{out['status']}]: {len(out['claims'])} claims")

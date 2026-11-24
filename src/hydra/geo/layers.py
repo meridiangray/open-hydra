@@ -20,7 +20,7 @@ import json
 import re
 from pathlib import Path
 
-from hydra import history, layout
+from hydra.archive import history, layout
 from hydra.geo import crs, shapes
 
 LAYERS_DIR = f"{layout.RESOURCES_DIR}/layers"

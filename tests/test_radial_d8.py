@@ -1,9 +1,9 @@
 """D8 radial: edge families, the family-off rule and the grouped chord's grouping (wiki/radial.py)."""
-from pathlib import Path
 
 import pytest
 
-from hydra.wiki import radial, site
+from hydra.wiki import site
+from hydra.wiki.views import radial
 
 
 def test_family_off_only_when_more_than_half():

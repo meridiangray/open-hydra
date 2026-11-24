@@ -1,6 +1,6 @@
 """Node captions: fullest name wins on a merge, a `cap-<id>` verdict pins one."""
 
-from hydra.shape import captions, reads  # noqa: E402
+from hydra.shape import captions  # noqa: E402
 
 
 def r(*names):

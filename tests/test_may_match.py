@@ -6,7 +6,7 @@ import random
 
 
 import test_fold as t  # noqa: E402
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import classify, match  # noqa: E402
 
 WORDS = ["Anna", "anna", "Ánna", "Lee", "Lee-Smith", "Smith", "Ltd", "Acme", "ACME", "Co.", "Bob", "Ray"]

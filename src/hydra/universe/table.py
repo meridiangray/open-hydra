@@ -21,7 +21,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from hydra import layout
+from hydra.archive import layout
 from hydra.universe import hid
 
 RANK = {"c": 0, "p": 1, "d": 2}

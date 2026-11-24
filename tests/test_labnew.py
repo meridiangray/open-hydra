@@ -6,10 +6,11 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from hydra import labels, layout, stubs
+from hydra.enrich import labels
+from hydra.archive import layout
 from hydra.cli import init as hinit
 from hydra.universe import build as ubuild
-from hydra.wiki import labnew
+from hydra.wiki.labels import labnew
 from hydra_mcp import core
 
 P = lambda s, **p: {"schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
@@ -114,7 +115,7 @@ def test_a_property_may_rest_on_a_state_of_knowledge_kept_in_meta_basis(arch):
     """W1 (owner 2026-11-19): with no source, a property may still be written when it says what it rests on
     (Assumed, Estimated…); the state is kept with the value in `_meta.basis` and never shown."""
     import json
-    from hydra import archivespec
+    from hydra.archive import archivespec
     with pytest.raises(labels.LabelError, match="a state"):
         labnew.create(arch, {"name": "Guessed Villa", "schema": "RealEstate", "props": {"country": ["sa"]}})
     out = labnew.create(arch, {"name": "Guessed Villa", "schema": "RealEstate", "props": {"country": ["sa"]},

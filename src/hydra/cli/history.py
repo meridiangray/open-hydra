@@ -36,8 +36,8 @@ from __future__ import annotations
 import argparse
 import json
 
-from hydra import history as H
-from hydra import resources
+from hydra.archive import history as H
+from hydra.archive import resources
 from hydra.cli import style
 
 

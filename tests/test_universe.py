@@ -9,14 +9,13 @@ import shutil
 import zipfile
 
 import pytest
-import yaml
 
-from hydra import build as hbuild
-from hydra import layout
+from hydra.build import run as hbuild
+from hydra.archive import layout
 from hydra.cli import init as hinit
 from hydra.cli import main as cli
 from hydra.cli import pack as hpack
-from hydra.cli.answer import set_verdict
+from hydra.review.verdicts import set_verdict
 from hydra.universe import build, hid, layer, members, review, table
 from hydra.wiki import site
 

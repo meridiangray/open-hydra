@@ -4,7 +4,9 @@ from collections import Counter
 
 import pytest
 
-from hydra import entities, graphquery, labels, scope
+from hydra.structure import graphquery
+from hydra.enrich import labels
+from hydra.records import entities, scope
 from hydra.geo import query as gquery
 
 

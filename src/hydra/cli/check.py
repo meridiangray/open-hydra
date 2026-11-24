@@ -17,7 +17,11 @@ from pathlib import Path
 
 import yaml
 
-from hydra import freshness, layout, lint, resources, schema
+from hydra.checks import lint
+from hydra.build import freshness
+from hydra.schema import loader as schema
+from hydra.archive import layout
+from hydra.build.run import open_archive
 from hydra.cli import style
 from hydra.structure import fold
 
@@ -89,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("dir", nargs="?", help="the archive (default: the active one, or this folder)")
     ap.add_argument("--format", choices=("text", "json"), default="text")
     a = ap.parse_args(argv)
-    root = resources.archive(a.dir, read_only=True)
+    root = open_archive(a.dir, read_only=True)
     issues = run(root)
     extra, built, stands = last_build(root, issues)
     if a.format == "json":

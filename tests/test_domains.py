@@ -1,8 +1,9 @@
 """Domains presets (hydra/domains.py) and what the views' column offers of them (wiki/viewside.py)."""
 import pytest
 
-from hydra import domains
-from hydra.wiki import site, viewside
+from hydra.shape import domains
+from hydra.wiki import site
+from hydra.wiki.views import viewside
 
 from test_wiki import dynasty
 

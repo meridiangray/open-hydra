@@ -6,10 +6,12 @@ import time
 
 import pytest
 
-from hydra import enrichlog, history, layout, suggest, writelock
+from hydra.enrich import enrichlog, suggest
+from hydra.archive import history, layout, writelock
 from hydra.geo import basemap
-from hydra.safepath import safe_join
-from hydra.wiki import archiveconf as ac, site
+from hydra.archive.safepath import safe_join
+from hydra.wiki import site
+from hydra.wiki.pages import archiveconf as ac
 from test_suggest import body, case, register  # noqa: F401  (the fixtures)
 from test_suggest_enrich import FETCH, arch  # noqa: F401
 from test_wiki import dynasty
@@ -124,8 +126,8 @@ def test_probe_takes_the_write_lock_for_the_write_only(arch, monkeypatch):
 # ---- 5: the network before the lock ---------------------------------------------------------------------------------
 
 def test_fetching_a_source_holds_no_lock_until_it_writes(arch, monkeypatch):
-    from hydra.wiki import labelling
-    from hydra_mcp import sources
+    from hydra.wiki.labels import labelling
+    from hydra.api import sources
     seen = []
     monkeypatch.setattr(sources, "page", lambda url: seen.append(("page", writelock.status(arch) is not None))
                         or {"url": url, "title": "T", "text": "Some text.", "publisher": "P", "kind": "web"})
@@ -138,7 +140,7 @@ def test_fetching_a_source_holds_no_lock_until_it_writes(arch, monkeypatch):
 
 def test_the_posts_that_fetch_take_no_outer_lock(served, monkeypatch):
     root, port = served
-    from hydra.wiki import bazaar
+    from hydra.wiki.look import bazaar
     seen = []
     monkeypatch.setattr(bazaar, "act", lambda r, route, data: seen.append(writelock.status(root) is not None) or {"ok": True})
     for route in ("/bazaar/install", "/bazaar/registry", "/bazaar/remove"):
@@ -204,7 +206,7 @@ def test_a_config_write_waits_for_requests_in_flight():
 
 
 def test_building_a_wiki_never_shows_half_cleared_badge_rules(tmp_path):
-    from hydra.wiki import badges
+    from hydra.wiki.look import badges
     root = dynasty(tmp_path)
     site.Wiki(root)
     stop, empty = threading.Event(), []

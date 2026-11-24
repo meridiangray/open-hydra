@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import argparse
 
-from hydra import resources, upgrade
+from hydra.archive import upgrade
+from hydra.build.run import open_archive
 
 
 def main(argv: list[str] | None = None, say=print) -> int:
@@ -17,7 +18,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
     ap.add_argument("dir", nargs="?", help="the archive (default: the active one, or this folder)")
     ap.add_argument("--confirm", action="store_true", help="make the changes (without it, only say what they are)")
     a = ap.parse_args(argv)
-    return upgrade.run(resources.archive(a.dir, read_only=True), a.confirm, say)
+    return upgrade.run(open_archive(a.dir, read_only=True), a.confirm, say)
 
 
 if __name__ == "__main__":

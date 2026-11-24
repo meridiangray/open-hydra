@@ -11,14 +11,16 @@ license = "AGPL-3.0-only AND MIT"      # the program code is AGPL; the template 
 license-files = ["LICENSE", "NOTICE.md", "src/hydra/template/.hydra/LICENSE-template.txt"]
 authors = [{ name = "Meridian Gray", email = "gray.crested645@passfwd.com" }]
 requires-python = ">=3.11"
-dependencies = ["PyYAML>=6", "pydantic>=2,<3", "pycountry>=24"]
+dependencies = ["PyYAML>=6", "pydantic>=2,<3", "pycountry>=24", "Jinja2>=3.1", "networkx>=3.2"]
 
 [project.optional-dependencies]
 # ISO code lists (countries current and former, subdivisions, currencies, languages, scripts) for
-# names and checks; without it, codes are shown as written (src/hydra/standards.py)
+# names and checks; without it, codes are shown as written (src/hydra/schema/standards.py)
 standards = ["pycountry>=24"]
 # the suite: `pytest` runs it; `pytest -n auto` runs it in parallel (~4x faster)
 test = ["pytest>=8", "pytest-xdist>=3"]
+# lint: `ruff check src tests` (rules in [tool.ruff] below)
+lint = ["ruff>=0.15"]
 
 [project.urls]
 Homepage = "https://meridiangray.github.io/open-hydra/"
@@ -27,7 +29,7 @@ Issues = "https://github.com/meridiangray/open-hydra/issues"
 
 [project.scripts]
 hydra-ctl = "hydra.cli:run"
-hydra-desktop = "hydra.desktop:main"
+hydra-desktop = "hydra.desktop.app:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "hydra.__version__" }
@@ -40,9 +42,11 @@ hydra = [
     "guides/*.md", "guides/**/*.md",
     "workflows/*.yaml",
     "contexts/*.yaml",
-    "props.yaml",                                            # the themes of properties (props.py)
+    "pages/**/*",
+    "schema/props.yaml",                                     # the themes of properties (schema/props.py)
     "wiki/assets/*",
-    "desktop_chrome.js",                                     # the desktop window bar's extras (Save)
+    "wiki/themes/*.yaml",                                   # the shipped colour themes (wiki/look/themes.py)
+    "desktop/chrome.js",                                    # the desktop window bar's extras (Save)
     "geo/*.json",                                            # country label points (Natural Earth)
     "registry/*",                                            # the built-in Bazaar registry (index.yaml and .hydrapkg)
     "geo/*.json.gz",                                         # register layers packed at wheel build (adm0)
@@ -51,6 +55,17 @@ hydra = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = ["./build", "dist",                 # ./build: the wheel's output, not src/hydra/build/
+                  "packed", "prototypes", "archive-demos", "_s1scratch", "_s1scratchappdata"]
+
+[tool.ruff.lint]
+# lint only, no reformat yet (hydra-docs plans/imports.md §6). Baseline 2026-11-23: 126 findings
+# (F401 79, F811 28, F841 11, F541 5, W605 3); widen the rule set only once these are cleared
+select = ["F", "E9", "W605"]
 
 [tool.uv]
 # rebuild on `uv tool install .` when the code or template changes, not only pyproject.toml

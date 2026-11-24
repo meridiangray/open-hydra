@@ -7,10 +7,9 @@
 2. class_graph/resolve_order against the real, fully-loaded 72-schema set
    with real param files — not just Person/Organization/Membership.
 """
-from pathlib import Path
 
 
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import order  # noqa: E402
 
 from _paths import HYDRA as ROOT  # noqa: E402

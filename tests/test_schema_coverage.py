@@ -16,7 +16,7 @@ from pathlib import Path
 import yaml
 
 
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 
 from _paths import HYDRA as ROOT  # noqa: E402
 from _paths import DEMO as DEMO_DIR  # noqa: E402
@@ -123,7 +123,7 @@ import re  # noqa: E402
 
 import pytest  # noqa: E402
 
-from hydra import archivespec as spec  # noqa: E402
+from hydra.archive import archivespec as spec  # noqa: E402
 
 def archives(demos):
     """The template and a session copy of each demo (the tests never read the owner's `archive-demos/`)."""

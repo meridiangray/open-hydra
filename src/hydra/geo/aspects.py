@@ -13,7 +13,6 @@ machine's register and the archive's own build; no name leaves it.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 from hydra.geo import conf as gconf, register, shapes
 from hydra.geo.query import GeoError, load

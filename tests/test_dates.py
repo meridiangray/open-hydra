@@ -2,7 +2,7 @@
 mirror what reads.py relied on (same functions, same semantics)."""
 
 
-from hydra import dates  # noqa: E402
+from hydra.schema import dates  # noqa: E402
 
 
 def test_bounds_year_month_day():

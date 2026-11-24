@@ -10,9 +10,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from hydra import collections_io, history
+from hydra.shape import archetypes
+from hydra.machine import packages
+from hydra.archive import collections_io, history
 from hydra.geo import bind, draw, register, shapes
 from hydra.geo.query import GeoError, _active, _is, load
+from hydra.universe import review
 
 DRAWN = ("geometry", "coordinates")
 SKIP = ("Feature", "Place", "GeoLink")
@@ -23,7 +26,6 @@ def _own(m, body: str) -> dict:
 
 
 def _publish(root, body: str, by: str) -> None:
-    from hydra.universe import review
     review.publish_one(root, body, by=by)
 
 
@@ -120,7 +122,6 @@ def delete(root, feature, confirm: bool = False, who: str | None = None) -> dict
 
 def contexts(root) -> list[dict]:
     """[{package, version, licence, layers: [{name, label, features, levels, attribution}]}] of the installed contexts."""
-    from hydra import packages
     meta = {p["name"]: p["manifest"] for p in packages.active(root)}
     out: dict[str, dict] = {}
     for c in packages.context(root):
@@ -148,7 +149,6 @@ def _place_chain(m, store, locs: list[str]) -> list[dict]:
 
 def summarize(root, by: str, schema: str | None = None, tag: str | None = None, as_of: str | None = None,
               examples: int = 3, limit: int = 100) -> dict:
-    from hydra import archetypes, packages
     root = Path(root)
     by = str(by or "")
     ctx = by[8:] if by.startswith("context:") else None

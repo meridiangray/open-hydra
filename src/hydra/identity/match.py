@@ -7,7 +7,7 @@ compatibility helpers keep a merge group to one kind: a generic `LegalEntity`
 may become a `Person`, a `Person` and a `Company` never each other."""
 from __future__ import annotations
 
-from hydra import schema
+from hydra.schema import loader as schema
 from hydra.identity import index as index_mod, order, types
 
 
@@ -71,6 +71,22 @@ def resolve_reference(value: str, range_: str, schema_universe: list[str],
     return None, "unresolved", []
 
 
+_ID_HOWS = frozenset({"id", "pinned", "identifier"})
+
+
+def _by_id(res) -> bool:
+    """Was this reference resolved by an id, a pin or an identifier, not by a name?"""
+    return bool(res) and res[0] is not None and res[1] in _ID_HOWS
+
+
+def _ref_id(res) -> str | None:
+    """The record a reference may be compared as: resolved by id, pin, identifier or exact name. A unique
+    word-subset name (`name-subset`) is reported by resolve_reference but never used to match or to clash."""
+    if not res or res[0] is None or res[1] == "name-subset":
+        return None
+    return res[0]
+
+
 def compare_detail(rec_a: dict, rec_b: dict, prop_classes: dict, resolved: dict):
     """-> (conflict, match_hows, clashes). `resolved` maps (record id, prop) to
     that record's resolve_reference() result for entity-typed match/distinct
@@ -96,15 +112,15 @@ def compare_detail(rec_a: dict, rec_b: dict, prop_classes: dict, resolved: dict)
         if pc.ftm_type == "entity":
             ra = resolved.get((rec_a["id"], prop))
             rb = resolved.get((rec_b["id"], prop))
-            ida = ra[0] if ra else None
-            idb = rb[0] if rb else None
+            ida, idb = _ref_id(ra), _ref_id(rb)
             if ida is None or idb is None:
-                continue  # unresolved -> neutral, never a conflict (types.py philosophy)
+                continue  # unresolved, ambiguous or only a word-subset name -> neutral, never a conflict
             if pc.distinct and ida != idb:
                 conflict = True
                 clashes.append({"prop": prop, "a": va, "b": vb})
             if pc.match and ida == idb:
-                match_hows.append("entity-exact")
+                # proof only when both ends were resolved by id or pin; a name is no proof
+                match_hows.append("entity-exact" if _by_id(ra) and _by_id(rb) else "name-ref")
             continue
         for x in va:
             for y in vb:

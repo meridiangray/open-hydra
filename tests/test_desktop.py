@@ -11,7 +11,8 @@ import urllib.request
 
 import pytest
 
-from hydra import desktop, layout
+from hydra.archive import layout
+from hydra.desktop import app as desktop
 from hydra.cli.pack import pack
 from hydra.universe import build as ubuild
 from test_wiki import dynasty
@@ -201,7 +202,7 @@ def test_picker_uses_a_ui_process_not_the_http_thread(monkeypatch):
 
     monkeypatch.setattr(desktop.subprocess, "run", run)
     assert desktop.pick_archive("file") == "E:/archive.hydra"
-    assert calls[0][0] == [sys.executable, "-m", "hydra.desktop_picker", "file"]
+    assert calls[0][0] == [sys.executable, "-m", "hydra.desktop.picker", "file"]
     assert calls[0][1]["capture_output"] is True
 
 
@@ -217,7 +218,7 @@ def _rebuilt(app, timeout=120):
 def test_a_stale_folder_opens_at_once_and_is_rebuilt_behind_the_reader(tmp_path):
     """P6: no "rebuild?" for a stale archive whose last build this code made: it opens, the build runs in a child
     process, and the wiki reads the new generation when it is done. A folder with no build still asks."""
-    from hydra import rebuilder
+    from hydra.build import rebuilder
     root = dynasty(tmp_path)
     (root / "universe" / "wiki.yaml").write_text("title: changed\n", encoding="utf-8")
     pages = root / layout.UNIVERSE_PARSED / "pages.jsonl"
@@ -244,7 +245,7 @@ def test_a_stale_folder_opens_at_once_and_is_rebuilt_behind_the_reader(tmp_path)
 
 
 def test_changed_collections_are_rebuilt_behind_the_reader_and_after_a_write(tmp_path):
-    from hydra import build as archive_build, freshness
+    from hydra.build import run as archive_build, freshness
 
     root = dynasty(tmp_path)
     archive_build.build_archive(root)
@@ -398,7 +399,7 @@ def get_json(url):
 
 
 def test_save_endpoints_pending_and_save(tmp_path):
-    from hydra import history
+    from hydra.archive import history
     root = dynasty(tmp_path)
     with running_app(tmp_path) as (app, url):
         assert get_json(url + "/_desktop/pending") == {"dirty": False, "writable": False}      # nothing open
@@ -495,7 +496,7 @@ def post_desk(url, route, data):
 
 
 def test_save_dialog_routes_plan_hold_tag_discard_log_restore(tmp_path):
-    from hydra import history
+    from hydra.archive import history
     root = dynasty(tmp_path)
     with running_app(tmp_path) as (app, url):
         assert request(url, app, "open", {"path": str(root)})[0] == 200
@@ -534,7 +535,7 @@ def test_save_dialog_routes_plan_hold_tag_discard_log_restore(tmp_path):
 
 
 def test_landing_follows_the_look_of_the_archive_last_opened(tmp_path):
-    from hydra import desktop_look
+    from hydra.desktop import look as desktop_look
     root = dynasty(tmp_path)
     with running_app(tmp_path) as (app, url):
         def page(route="/_desktop/"):

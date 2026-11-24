@@ -6,8 +6,10 @@ import urllib.request
 
 import pytest
 
-from hydra import articles, history, layout
-from hydra.wiki import articleview, site
+from hydra.records import articles
+from hydra.archive import history, layout
+from hydra.wiki import site
+from hydra.wiki.views import articleview
 
 from test_wiki import dynasty
 

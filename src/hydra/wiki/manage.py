@@ -18,7 +18,9 @@ from pathlib import Path
 
 import yaml
 
-from hydra.wiki import badges, declared, views
+from hydra.wiki import declared
+from hydra.wiki.views import methods as views, methods as v
+from hydra.wiki.look import badges
 
 FILE = "wiki.yaml"
 BUILTIN_EDGES = lambda w: {w.reg.roles.OWNERSHIP, w.reg.roles.REPRESENTATION}
@@ -59,7 +61,6 @@ def sections(w) -> dict:
 
 def badge_report(w) -> list[dict]:
     """[{key, label, group, icon, pages, examples}] for each derived-badge rule, most pages first."""
-    from hydra.wiki import views as v
     hit: dict[str, list] = {k: [] for k in w.reg.badges.rules}
     for b, p in w.pages.items():
         if b not in w.listed:

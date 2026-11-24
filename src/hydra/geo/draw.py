@@ -25,9 +25,13 @@ from hydra.text import a as article
 import json
 from pathlib import Path
 
-from hydra import archetypes, collections_io, history
+from hydra.shape import archetypes
+from hydra.records import scope
+from hydra.schema import loader as hschema
+from hydra.archive import collections_io, history, layout
 from hydra.geo import bind, conf as gconf, shapes
 from hydra.geo.query import GeoError, load
+from hydra.universe import review
 
 PRECISION = "drawn"
 PLAIN = {"point": ("Point", "MultiPoint"), "line": ("LineString", "MultiLineString"), "area": ("Polygon", "MultiPolygon")}
@@ -107,7 +111,6 @@ def plan(root, data: dict) -> dict:
         if not isinstance(new, dict) or not str(new.get("name") or "").strip():
             raise GeoError("new: {name, schema?}: a new entry needs a name")
         schema = str(new.get("schema") or spec["schema"])
-        from hydra import schema as hschema
         hschema.load(root)
         if schema not in hschema.SCHEMA or hschema.is_a(schema, "Document"):
             raise GeoError(f"'{schema}' is not a kind of entry")
@@ -160,7 +163,6 @@ def _move(m, eb: str, name: str, frm: str, replace: str, kind: str) -> dict:
 
 
 def _scoped(root) -> bool:
-    from hydra import scope
     return scope.active(scope.load(root))
 
 
@@ -168,7 +170,6 @@ def _bring_into_scope(root, record: str) -> None:
     """An archive whose scope names what it is about leaves a new entry out as context, and the Atlas draws no context: the
     entry is named in the scope's `include` (by its record id, so it holds through merges)."""
     import yaml
-    from hydra import layout, scope
     f = Path(root) / layout.SCOPE
     doc = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}) if f.is_file() else {}
     if not f.is_file():                                      # the shipped scope is not the archive's own: keep what it says
@@ -203,7 +204,6 @@ def write(root, data: dict, who: str | None = None) -> dict:
             _bring_into_scope(root, bind._record_of(m, m.resolve(rid)))       # the record id as links name it: `<prefix>:<id>`
         entity = rid
     else:
-        from hydra.universe import review
         review.publish_one(root, p["entity"]["body"], by="draw")
         entity = p["entity"]["body"]
     done = bind.site(root, [_item(p, entity)], confirm=True, who=who)

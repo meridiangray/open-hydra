@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 
-from hydra import resources
+from hydra.archive import resources
 from hydra.cli import style
 
 

@@ -21,7 +21,8 @@ from pathlib import Path
 
 import yaml
 
-from hydra import layout
+
+from hydra.archive import layout, yamlcache
 from hydra.review import ids
 
 STATUSES = ("confirmed", "rejected")
@@ -71,7 +72,6 @@ def valid(key, v) -> bool:
 
 
 def _yaml(path: Path):
-    from hydra import yamlcache                    # parsed once per distinct text: every page reads these
     return (yamlcache.parse_kept(path.read_text(encoding="utf-8")) or {}) if path.is_file() else {}
 
 
@@ -132,3 +132,51 @@ def apply(row: dict, verdict) -> None:
         row["status"], row["stale"] = "rejected", True
     else:
         row["status"] = st
+
+
+def clear_everywhere(root, key: str, *also: str) -> list[Path]:
+    """Remove `key` (and any `also` forms of it) from every verdicts file under `.hydra/review/` that holds it,
+    nested ones included; files that do not hold it are not written. Returns the files changed."""
+    changed: list[Path] = []
+    for f in files(root):
+        doc = _yaml(f)
+        held = [k for k in dict.fromkeys((key, *also)) if isinstance(doc, dict) and k in doc]
+        for k in held:
+            set_verdict(f, k, None)
+        if held:
+            changed.append(f)
+    return changed
+
+
+def set_verdict(path: Path, key: str, value) -> str | None:
+    """Write `key: value` (or remove the key when value is None) in a verdicts
+    file, touching only that key's lines. Returns the line written."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = path.read_text(encoding="utf-8").split("\n") if path.is_file() else []
+    out, i, head = [], 0, re.compile(rf"^{re.escape(key)}\s*:")
+    while i < len(lines):
+        if head.match(lines[i]):
+            i += 1
+            while i < len(lines) and lines[i][:1] in (" ", "\t") and lines[i].strip():
+                i += 1                                    # the key's continuation lines
+            continue
+        out.append(lines[i])
+        i += 1
+    line = None
+    if value is not None:
+        if isinstance(value, dict):          # {status, basis} inline, on the key's one line
+            line = f"{key}: " + yaml.safe_dump(value, sort_keys=False, default_flow_style=True,
+                                               allow_unicode=True, width=10 ** 9).strip()
+        else:
+            line = yaml.safe_dump({key: value}, default_flow_style=False, allow_unicode=True,
+                                  width=10 ** 9).strip()
+        while out and out[-1] == "":
+            out.pop()
+        out.append(line)
+    text = "\n".join(out).rstrip("\n") + "\n"
+    parsed = yaml.safe_load(text) or {}
+    if value is not None and parsed.get(key) != value or value is None and key in parsed:
+        raise SystemExit(f"hydra: could not write {key} to {path} safely; file left unchanged")
+    path.write_text(text, encoding="utf-8")
+    return line
+

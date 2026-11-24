@@ -26,9 +26,10 @@ import json
 import re
 from pathlib import Path
 
-from hydra import layout, resources, schema
-from hydra.cli import style
-from hydra.wikidata import api, mapping, nominate, read, report
+from hydra.build import run as build
+from hydra.schema import loader as schema
+from hydra.archive import layout, resources, manifest
+from hydra.wikidata import api, mapping, nominate, read, report, catalog
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 QID = re.compile(r"^Q\d+$", re.I)
@@ -72,7 +73,6 @@ def main(argv: list[str] | None = None, say=print) -> int:
     a = ap.parse_args(argv)
     words = list(a.words)
     if a.action == "properties":
-        from hydra.wikidata import catalog
         if a.fetch:
             try:
                 got = catalog.fetch(say=say)
@@ -123,12 +123,10 @@ def main(argv: list[str] | None = None, say=print) -> int:
     cdir.mkdir(parents=True, exist_ok=True)
     out = cdir / f"{a.name}.json"
     out.write_text(json.dumps(records, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    from hydra import manifest
     manifest.pin_prefix(root, a.name)
     labels = {pid: p["label"] for pid, p in api.describe(sorted({pid for pid, _ in rep["mapped"]}), _cache(root)).items()}
     say("\n".join(report.imported(out, len(records), len(qids), rep, labels, qids)))
     if not a.no_build:
-        from hydra import build
         say("")
         say(build.report(root, build.build_archive(root), verb="Rebuilt"))
     return 0

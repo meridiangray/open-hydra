@@ -3,10 +3,9 @@ search() as the human-facing pick-list mechanism for exactly the cases
 merge.py's strict resolve_reference() refuses to guess on.
 """
 import json
-from pathlib import Path
 
 
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import classify, index as index_mod, merge as m  # noqa: E402
 
 from _paths import HYDRA as ROOT  # noqa: E402

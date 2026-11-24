@@ -6,8 +6,7 @@ import yaml
 
 
 import test_fold as t  # noqa: E402
-from hydra.identity import merge as m  # noqa: E402
-from hydra.review import ids, ledger as review  # noqa: E402
+from hydra.review import ids  # noqa: E402
 from hydra.shape import reads, rules  # noqa: E402
 from hydra.structure import fold  # noqa: E402
 

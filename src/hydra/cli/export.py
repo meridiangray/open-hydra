@@ -53,10 +53,15 @@ from pathlib import Path
 
 import yaml
 
-from hydra import dates, ingest, layout, resources, schema
+from hydra.build import run as build
+from hydra.records import ingest
+from hydra.schema import dates, loader as schema
+from hydra.archive import layout, resources, history
 from hydra.cli import style
 from hydra.cli.pack import _name as archive_name
 from hydra.shape import entities as entities_mod
+from hydra.shape.captions import first_name as _caption      # moved down (shape/captions.py); name kept
+from hydra.universe import bridge, review
 
 NODE_COLS = ("id", "schema", "caption", "position", "parent", "datasets")
 EDGE_COLS = ("source", "target", "type", "id", "directed", "status", "role", "start", "end", "prop")
@@ -64,17 +69,11 @@ READS = ("declared", "generic")
 NAME_PROPS = ("name", "title", "fileName", "alias")
 
 
-def _caption(e: dict) -> str:
-    props = e.get("properties") or {}
-    return next((props[p][0] for p in NAME_PROPS if props.get(p)), e["id"])
-
-
 FORMATS = ("ftm", "hydra-ftm", "csv", "graphml")
 
 
 def compile_(root: Path) -> dict:
     """The archive compiled in memory, as `build` does, writing nothing."""
-    from hydra import build
     cap: dict = {}
     build.build_archive(root, write=False, capture=cap)
     return cap
@@ -205,14 +204,11 @@ def by_h(ents: list[dict], hmap: dict) -> list[dict]:
 
 def export(root: Path, fmt: str, out: Path, read: str = "declared", ids: str = "record",
            publish: bool = False, with_sources: bool = False, orphans: bool = False) -> dict:
-    from hydra.universe import bridge
     cap, pin = compile_(root), schema_pin(root)
     r = cap["resolved"]
     hmap = bridge.body_keys(root, r.survivors, r.records) if ids == "h" or publish else {}
     extra = {}
     if publish:
-        from hydra import history
-        from hydra.universe import review
         extra["published"] = review.publish(root, sorted(set(hmap.values())))
         history.auto(root, f"export --publish: {extra['published']} H(s) published")
     if fmt in ("ftm", "hydra-ftm"):
@@ -261,7 +257,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
     a = ap.parse_args(argv)
     if a.publish and a.target and resources.is_pack(a.target):
         raise SystemExit(f"hydra: --publish writes the archive's H-table; open {a.target} first: init {a.target}")
-    root = resources.archive(a.target, read_only=True, built=False)
+    root = resources.archive(a.target, read_only=True)
     name = re.sub(r"[^\w.-]+", "-", Path(a.target).stem if a.target and resources.is_pack(a.target)
                   else archive_name(root)).strip("-.")
     out = Path(a.out) if a.out else Path.cwd() / {"ftm": f"{name}.ftm.jsonl", "hydra-ftm": f"{name}.hydra-ftm.jsonl",

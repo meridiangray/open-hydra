@@ -3,14 +3,15 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
 from _paths import HYDRA as ROOT  # noqa: E402
 
 import test_fold as t  # noqa: E402
-from hydra import build, cli, layout, resources  # noqa: E402
+from hydra import cli  # noqa: E402
+from hydra.build import run as build  # noqa: E402
+from hydra.archive import layout, resources  # noqa: E402
 from hydra.cli import defaults as defaults_cli  # noqa: E402
 from hydra.review import ids  # noqa: E402
 
@@ -655,7 +656,7 @@ def test_details_reads_a_folder_or_a_pack_without_building_or_unpacking(tmp_path
 def test_export_ftm_csv_graphml_agree_and_read_a_pack(tmp_path, capsys):
     import csv
     import xml.etree.ElementTree as ET
-    from hydra import schema
+    from hydra.schema import loader as schema
     arch = _built(tmp_path)
     out = tmp_path / "out"
     out.mkdir()
@@ -666,7 +667,7 @@ def test_export_ftm_csv_graphml_agree_and_read_a_pack(tmp_path, capsys):
     ents = [json.loads(l) for l in (out / "e.jsonl").read_text(encoding="utf-8").splitlines()]
     ids_ = {e["id"] for e in ents}
     schema.load(root=arch)
-    from hydra.ingest import FTM_RENAMES
+    from hydra.records.ingest import FTM_RENAMES
     for e in ents:                                                   # valid FtM: known schema, known props
         known = set(schema.resolve(e["schema"])["props"])
         known = (known - set(FTM_RENAMES.values())) | {f for f, ours in FTM_RENAMES.items() if ours in known}

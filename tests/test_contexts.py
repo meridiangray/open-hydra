@@ -4,7 +4,8 @@ import json
 import pytest
 import yaml
 
-from hydra import contexts, layout, tasks
+from hydra.agents import contexts, tasks
+from hydra.archive import layout
 from hydra.cli import init as hinit
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
@@ -36,7 +37,7 @@ def test_unknown_context_names_the_others():
 
 def test_rank_uses_collection_words_and_puts_general_last(arch):
     tid = tasks.create_task(arch, "Review the indictment", collection="main", confirm=True)["id"]
-    ranked = contexts.rank_contexts(arch, task=tid)
+    ranked = contexts.rank_contexts(arch, tasks._read(arch, tid)[1]["meta"])     # the caller reads the task (cycles F12)
     assert ranked[0]["name"] == "incident" and "Event" in ranked[0]["why"] and "indictment" in ranked[0]["why"]
     assert ranked[-1] == {"name": "general", "title": "General", "score": 0, "why": "the cautious default"}
     assert contexts.rank_contexts(arch, words="the sale of an estate")[0]["name"] == "assets"

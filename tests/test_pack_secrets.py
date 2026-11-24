@@ -3,7 +3,8 @@ import zipfile
 
 import pytest
 
-from hydra import history, packages as P, secretfiles
+from hydra.machine import packages as P
+from hydra.archive import history, secretfiles
 from hydra.cli import pack as hpack
 from test_packages import make
 
@@ -81,14 +82,15 @@ def test_history_snapshot_refuses_a_secret_by_name(arch):
 
 
 def test_citation_period_sits_inside_the_closing_quote():
-    from hydra.wiki import articleview, sourcebrowser
+    from hydra.wiki.views import articleview
+    from hydra.wiki.pages import sourcebrowser
 
     class L:
         static = False
         page = staticmethod(lambda b: "/p/" + b)
     class W:
         root = None
-    import hydra.wiki.icons as icons
+    import hydra.wiki.look.icons as icons
     icons_svg, icons.svg = icons.svg, lambda *a, **k: ""
     try:
         html = sourcebrowser.cite_html(W(), L, {"title": "A Title", "author": "Ann", "body": "", "url": "http://x.org/a", "publisher": "Pub"})

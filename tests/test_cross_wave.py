@@ -6,7 +6,7 @@ process, are decided by the same rules, and merge into the specific one."""
 import pytest  # noqa: E402
 
 import test_fold as t  # noqa: E402
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import merge as m, order  # noqa: E402
 from hydra.review import ids  # noqa: E402
 

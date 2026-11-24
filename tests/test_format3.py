@@ -5,7 +5,12 @@ import pytest
 import yaml
 
 from _template import copy_template  # noqa: E402
-from hydra import archetypes, build, cli, history, layout, lint, manifest, resources, schema  # noqa: E402
+from hydra import cli  # noqa: E402
+from hydra.shape import archetypes  # noqa: E402
+from hydra.checks import lint  # noqa: E402
+from hydra.build import run as build  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
+from hydra.archive import history, layout, manifest, resources  # noqa: E402
 import test_fold as t  # noqa: E402
 
 
@@ -119,7 +124,7 @@ def test_a_format_2_archive_opens_to_read_and_says_how_to_move_it(old):
         resources.archive(root)                                        # a command that writes
     assert resources.archive(root, read_only=True) == root             # one that reads
     assert [i["code"] for i in lint.check(root) if i["code"] == "archive.old-format"] == ["archive.old-format"]
-    from hydra import manifest as m
+    from hydra.archive import manifest as m
     assert m.prefix_conf(root)["collections"]                          # prefixes still come from manifest.json
 
 
@@ -160,7 +165,7 @@ def test_upgrade_previews_then_moves_everything_in_one_history_step(old, capsys)
 def test_the_ids_survive_the_upgrade(old):
     """The prefixes the manifest held are the prefixes hydra.yaml holds: every record keeps its id."""
     import shutil
-    from hydra import upgrade
+    from hydra.archive import upgrade
     root, _ = old
     twin = root.parent / "twin"
     shutil.copytree(root, twin)
@@ -179,7 +184,7 @@ def _ids(root):
 def test_a_new_collection_pins_its_prefix_with_its_first_write(tmp_path):
     """Ids never change because the archive's prefix or name changes later: the prefix is written to hydra.yaml
     by the write that makes the collection (not by the build), and only when it is not set yet."""
-    from hydra import collections_io
+    from hydra.archive import collections_io
     assert cli.main(["init", str(tmp_path / "a"), "--name", "First name", "--prefix", "alpha"]) == 0
     root = tmp_path / "a"
     rec = [{"id": "p1", "schema": "Person", "properties": {"name": ["Ann Lee"]}}]

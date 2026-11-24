@@ -33,9 +33,9 @@ from __future__ import annotations
 import argparse
 import json
 
-from hydra import resources
+from hydra.archive import resources
 from hydra.cli import style
-from hydra.universe import build as ubuild
+from hydra.universe import build as ubuild, backdrop
 from hydra.universe import layer, members, review
 
 SUBS = {"init", "status", "embed", "link", "refresh", "remove", "build", "review", "merge", "reject", "split",
@@ -91,13 +91,12 @@ def main(argv: list[str] | None = None, say=print) -> int:
     a = _ap().parse_args(rest)
     js = a.format == "json"
     read_only = a.cmd in ("status", "review", "show") or (a.cmd == "backdrop" and not a.init)
-    root = resources.archive(where, read_only=read_only, built=False)
+    root = resources.archive(where, read_only=read_only)
 
     if a.cmd == "init":
         say(f"{style.verb('Added')} a universe layer: {style.path(layer.init(root, a.title))}")
         return 0
     if a.cmd == "backdrop":
-        from hydra.universe import backdrop
         if a.init:
             say(f"{style.verb('Made')} {style.path(backdrop.init(root))}")
         r = backdrop.report(root)

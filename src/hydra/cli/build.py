@@ -13,21 +13,9 @@ import argparse
 
 import yaml
 
-from hydra import freshness, layout, resources, yamlcache
-
-
-
-def report(root, summary: dict, seconds: float | None = None, verb: str = "Built") -> str:
-    """The one line a build ends with: what went in, what came out, what is left."""
-    from hydra.cli import style, todo
-    left = sum(len(rows) for rows in todo.collect(root).values())
-    counts = summary["issue_counts"]
-    parts = [style.plural(summary["records"], "record"), style.plural(summary["entities"], "entity", "entities"),
-             style.plural(left, "open question")]
-    parts += [style.plural(counts[lv], lv) for lv in ("error", "warning") if counts.get(lv)]
-    took = style.aside(f" ({seconds:.1f}s)") if seconds is not None else ""
-    return f"{style.verb(verb)} {style.name(summary['name'])}: {', '.join(parts)}{took}"
-
+from hydra.build import freshness, run as build
+from hydra.archive import layout, resources, yamlcache
+from hydra.review.todo import report      # moved down (review/todo.py), light to load; name kept
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="hydra-ctl build", description="Compile collections/ into .hydra/parsed/.")
@@ -41,7 +29,6 @@ def main(argv: list[str] | None = None) -> int:
     if prefix and not a.force and freshness.up_to_date(root):   # nothing changed: the last build stands
         s = yaml.load((root / layout.BUILD_YAML).read_text(encoding="utf-8"), Loader=yamlcache._Loader)
     else:
-        from hydra import build                                     # the compiler, only when it runs
         s = build.build_archive(root, prefix=prefix)
     print(report(root, s))
     if a.verbose:

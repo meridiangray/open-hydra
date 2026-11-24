@@ -4,11 +4,13 @@ import json
 
 import pytest
 
-from hydra import labels, wdprops
+from hydra.enrich import labels
+from hydra.schema import wdprops
 from hydra.cli import init as hinit
 from hydra.geo import conf as gconf
 from hydra.universe import build as ubuild
-from hydra.wiki import labelling, labgeo, site
+from hydra.wiki import site
+from hydra.wiki.labels import labelling, labgeo
 from hydra_mcp import core
 
 P = lambda s, **p: {"schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}

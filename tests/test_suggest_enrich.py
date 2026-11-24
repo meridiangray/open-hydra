@@ -6,9 +6,11 @@ import shutil
 
 import pytest
 
-from hydra import enrichlog, layout, suggest
+from hydra.enrich import enrichlog, suggest
+from hydra.archive import layout
 from hydra.review import verdicts as vd
-from hydra.wiki import site, suggestview
+from hydra.wiki import site
+from hydra.wiki.labels import suggestview
 from hydra.wikidata import api
 from test_suggest import WP, body, case, register  # noqa: F401  (the fixtures)
 
@@ -80,13 +82,13 @@ def test_portrait_ledger_names_the_file_the_rule_and_delete_removes_them_all(arc
     pre = enrichlog.plan(arch, ann, row["id"])                                              # a preview writes nothing
     assert pre["files"] == ["portraits/Ann_Lee.png"] and (res / "Ann_Lee.png").is_file()
     assert any("image" in x for x in enrichlog.lines(pre))
-    steps = len(__import__("hydra.history", fromlist=["x"]).log(arch, limit=500))
+    steps = len(__import__("hydra.archive.history", fromlist=["x"]).log(arch, limit=500))
     out = enrichlog.delete(arch, ann, row["id"])
     assert out["files"] == ["portraits/Ann_Lee.png"]
     assert not (res / "Ann_Lee.png").exists() and not (res / "Ann_Lee.png.credit.json").exists()
     assert "Ann_Lee.png" not in (arch / layout.HINTS).read_text(encoding="utf-8")
     assert not wiki_page(arch, ann)["media"] and enrichlog.read(arch, ann) == []
-    from hydra import history
+    from hydra.archive import history
     assert len(history.log(arch, limit=500)) == steps + 1                                   # one step for the delete
 
 
@@ -137,8 +139,8 @@ def test_hidden_portrait_leaves_the_page_but_not_the_disk(arch):
 
 def test_lead_section_is_logged_and_deleted(arch, monkeypatch):
     pytest.importorskip("hydra_mcp")
-    from hydra import articles
-    from hydra_mcp import sources
+    from hydra.records import articles
+    from hydra.api import sources
     monkeypatch.setattr(sources, "fetch", lambda root, url: {"source_id": "doc-ann-lee"})
     ann = body(arch, "Ann Lee")
     suggest.probe(arch, ann, "wikipedia", fetchers=FETCH)
@@ -211,9 +213,9 @@ def test_preview_of_delete_and_reset(arch):
 
 
 def test_hide_leaves_a_value_the_archives_own_record_also_states(arch):
-    from hydra import build
+    from hydra.build import run as build
     from hydra.universe import build as ubuild
-    from hydra.wiki import reviewqueue
+    from hydra.wiki.pages import reviewqueue
     ann = body(arch, "Ann Lee")
     compare(arch, ann, {"birthDate"})
     (row,) = enrichlog.read(arch, ann)
@@ -234,7 +236,7 @@ def test_hide_leaves_a_value_the_archives_own_record_also_states(arch):
 
 def _pre_ledger_state(arch):
     """Compare run and Q42 pinned the way an older apply did: no ledger line says so."""
-    from hydra import build
+    from hydra.build import run as build
     from hydra.universe import build as ubuild
     ann = body(arch, "Ann Lee")
     compare(arch, ann, {"birthDate", "gender"})

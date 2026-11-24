@@ -184,7 +184,9 @@ def test_adding_titles_to_a_default_position_keeps_it_where_it_was():
 
 def test_each_shipped_recipe_compiles_clean_and_none_is_on_by_default(tmp_path):
     import yaml
-    from hydra import cli, lint, resources
+    from hydra import cli
+    from hydra.checks import lint
+    from hydra.archive import resources
     from hydra.shape import rules
     found = resources.recipes()
     assert set(found) == {"company", "agency", "criminal-organization"}

@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from hydra import history, layout
+from hydra.archive import history
 from hydra.cli import init as hinit
 from hydra.geo import crs, layers, register, registerdata
-from hydra.wiki import geomap, site
+from hydra.wiki import site
 
 from test_geo import P, make
 from test_register import RAW, box

@@ -1,8 +1,9 @@
 """The Review page's archetype cards: one card per entry, Both / Neither / one choice, undo per archetype."""
 import pytest
 
-from hydra import archetypes as A
-from hydra.wiki import reviewqueue as rq
+from hydra.shape import archetypes as A
+from hydra.review import decide
+from hydra.wiki.pages import reviewqueue as rq
 
 DEFS = """
 spy:
@@ -30,7 +31,7 @@ def root(tmp_path, monkeypatch):
     (r / ".hydra" / "rules").mkdir(parents=True)
     (r / ".hydra" / "rules" / "archetypes.yaml").write_text(DEFS, encoding="utf-8")
     pages = {"n": pg("n", "Naval Intelligence Navy")}
-    monkeypatch.setattr(rq, "_pages", lambda root: pages)
+    monkeypatch.setattr(decide, "_pages", lambda root: pages)
     real = A.definitions
     monkeypatch.setattr(A, "definitions", lambda root=None: {k: v for k, v in real(root).items() if k in ("spy", "army")})
     return r

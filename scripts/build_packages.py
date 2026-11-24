@@ -31,7 +31,7 @@ from pathlib import Path
 
 import yaml
 
-from hydra import packages
+from hydra.machine import packages
 from hydra.geo import registerdata, shapes
 
 THEME_BLURB = {
@@ -78,7 +78,7 @@ def standard_geo(out: Path, src: Path | None = None, say=print) -> Path:
 
 
 def example_symbols(out: Path) -> Path:
-    from hydra import resources
+    from hydra.archive import resources
     pkg = out / "src" / "symbols"
     shutil.rmtree(pkg, ignore_errors=True)
     (pkg / "icons").mkdir(parents=True)
@@ -99,7 +99,8 @@ def example_symbols(out: Path) -> Path:
 
 def themes(out: Path) -> list[Path]:
     """One package per theme hydra ships: the built-in palettes (written out in full) and the example theme files."""
-    from hydra.wiki import site, themes as T
+    from hydra.wiki import site
+    from hydra.wiki.look import themes as T
     built = []
     for name in list(site.THEMES) + sorted(f.stem for f in T._shipped().glob("*.yaml")):
         pkg = out / "src" / f"theme-{name}"
@@ -128,7 +129,7 @@ def themes(out: Path) -> list[Path]:
 
 
 def archetypes(out: Path) -> Path:
-    from hydra import archetypes as A
+    from hydra.shape import archetypes as A
     pkg = out / "src" / "archetypes"
     shutil.rmtree(pkg, ignore_errors=True)
     (pkg / "rules").mkdir(parents=True)
@@ -316,7 +317,7 @@ def context_kurdistan(out: Path, src: Path | None = None, say=print) -> Path:
 
 
 def icons_lucide(out: Path) -> Path:
-    from hydra import resources
+    from hydra.archive import resources
     pkg = out / "src" / "icons-lucide"
     shutil.rmtree(pkg, ignore_errors=True)
     (pkg / "icons").mkdir(parents=True)

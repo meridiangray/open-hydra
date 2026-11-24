@@ -39,10 +39,16 @@ import os
 import sys
 from pathlib import Path
 
-from hydra import build, layout, resources, schema
+from hydra.structure import tree
+from hydra.build import run as build
+from hydra.schema import loader as schema
+from hydra.archive import layout, resources
 from hydra.cli import style, todo
-from hydra.cli.answer import set_verdict
-from hydra.review import ids
+from hydra.review.verdicts import set_verdict
+from hydra.identity import types
+from hydra.review import verdicts as vd
+from hydra.structure import fold
+from hydra.universe import bridge
 
 
 class Quit(Exception):
@@ -395,7 +401,6 @@ class Session:
     # ---- references ----------------------------------------------------------
 
     def _ask_reference(self, r: dict, queue) -> str:
-        from hydra.identity import types
         cands = r.get("candidates") or []
         rec, prop, value = r.get("record") or "", r.get("prop") or "", str(r.get("value") or "")
         rs, rp = self._look(rec)
@@ -436,9 +441,6 @@ class Session:
     def _chart_data(self):
         """The declared read's nodes and every record's other parents, as `tree` shows them."""
         if self._chart is None:
-            from hydra import tree
-            from hydra.review import verdicts as vd
-            from hydra.structure import fold
             p = self.root / layout.READS["declared"]
             ir = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {"nodes": {}}
             schema.load(root=self.root)
@@ -496,7 +498,6 @@ class Session:
             if pick == cur:
                 changes = [(r["id"], "confirmed")]
             else:                                         # the new parent pinned; the old one let go
-                from hydra.universe import bridge         # by H when both have one: it outlives a survivor change
                 changes = [(bridge.placement_key(self.root, rid, pick), "confirmed"),
                            (r["id"], "rejected" if by_rule else None)]
             self.write(changes, f"{cap(rid)} under {cap(pick)}")
@@ -583,7 +584,7 @@ def main(argv: list[str] | None = None, ask=input, say=print) -> int:
     ap.add_argument("--only", choices=todo.KINDS, default="")
     ap.add_argument("--no-build", action="store_true", help="do not rebuild when leaving")
     a = ap.parse_args(argv)
-    root = resources.ensure_built(resources.archive(a.dir))
+    root = build.ensure_built(resources.archive(a.dir))
     before = counts(root)
     s = Session(root, ask, say, keys=read_key if ask is input and sys.stdin.isatty() and sys.stdout.isatty() else None)
     kinds = [k for k, n in before.items() if n and (not a.only or k == a.only)]

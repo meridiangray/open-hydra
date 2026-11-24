@@ -3,10 +3,11 @@ import json
 
 import pytest
 
-from hydra import guides, history, layout, tasks, workflows
+from hydra.agents import guides, tasks, workflows
+from hydra.archive import history, layout
 from hydra.cli import init as hinit, main as cli
 from hydra.geo import bind, query as gquery
-from hydra.wiki import viewcheck
+from hydra.wiki.views import viewcheck
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
 
@@ -132,8 +133,9 @@ def test_step_needs_result_and_check_gates_done(arch):
     assert len(history.log(arch)) == snaps                      # a tick takes no snapshot
     # O5 runs view_check org, which still finds undated tenure: refused without a reason
     with pytest.raises(tasks.TaskError, match="org.undated-tenure"):
-        tasks.step_task(arch, tid, "O5", result="checked", holder="agent:one")
-    ok = tasks.step_task(arch, tid, "O5", result="checked", reason="the source dates no term", holder="agent:one")
+        tasks.step_task(arch, tid, "O5", result="checked", holder="agent:one", check_view=viewcheck.check_view)
+    ok = tasks.step_task(arch, tid, "O5", result="checked", reason="the source dates no term", holder="agent:one",
+                         check_view=viewcheck.check_view)                 # the front end passes the view check in
     assert ok["verification"]["ok"] is False
     assert "accepted: the source dates no term" in ok["updated_step"]["result"]
     assert "org.undated-tenure" in ok["updated_step"]["result"]
@@ -199,7 +201,7 @@ def test_site_geolink_provenance_and_geo_report_entities(arch):
     assert geolink["properties"]["sourceUrl"] == ["https://example.org/brief"]
     assert feat["properties"]["precision"] == ["approximate"]
     assert feat["properties"]["sources"] == ["doc-abc1234567"]
-    from hydra import citations as hcite
+    from hydra.sources import citations as hcite
     assert any(src.endswith("doc-abc1234567") for (_, src) in hcite.load(arch))
 
 
@@ -230,7 +232,7 @@ def test_every_guide_topic_and_workflow_loads_and_validates():
         assert got["content"].strip() and got["title"]
         for s in got["sections"]:
             assert guides.read_guide(t, s)["content"].startswith("## ")
-    schema = yaml.safe_load((Path(guides.__file__).parent / "template/.hydra/schema/archive/workflow.schema.yaml")
+    schema = yaml.safe_load((Path(guides.__file__).parents[1] / "template/.hydra/schema/archive/workflow.schema.yaml")
                             .read_text(encoding="utf-8"))
     for f in glob.glob(str(workflows.WORKFLOWS_DIR / "[a-z]*.yaml")):
         jsonschema.validate(yaml.safe_load(Path(f).read_text(encoding="utf-8")), schema)

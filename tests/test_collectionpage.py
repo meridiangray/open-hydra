@@ -1,7 +1,8 @@
 """The Collections page: a card per collection, from the wiki's own data."""
 import re
 
-from hydra.wiki import collectionpage, site
+from hydra.wiki import site
+from hydra.wiki.pages import collectionpage
 from tests.test_wiki import dynasty, text  # noqa: F401
 
 
@@ -51,8 +52,8 @@ def test_each_collection_says_its_views_entries_and_scope(tmp_path):
 
 
 def test_the_side_panel_changes_preview_first(tmp_path):
-    from hydra import manifest
-    from hydra.wiki import collectionact as A
+    from hydra.archive import manifest
+    from hydra.wiki.pages import collectionact as A
     root, w, L = _wiki(tmp_path)
     assert A.act(root, {"op": "title", "collection": "dyn", "value": "The dynasty"})["said"]
     assert manifest.read(root)["collections"]["dyn"]["title"] == "The dynasty"
@@ -70,8 +71,8 @@ def test_the_side_panel_changes_preview_first(tmp_path):
 
 def test_the_scope_switch_previews_then_makes_the_collection_a_seed_or_background(tmp_path):
     import pytest
-    from hydra import collectionops, scope
-    from hydra.wiki import collectionact as A
+    from hydra.records import collectionops, scope
+    from hydra.wiki.pages import collectionact as A
     root, w, L = _wiki(tmp_path)
     collectionops.create(root, "side", None, True)
     assert not scope.active(scope.load(root))                       # no seeds: every collection is in scope
@@ -92,8 +93,8 @@ def test_every_page_carries_the_zoom_script(tmp_path):
 
 
 def test_a_collection_has_the_folder_until_an_icon_is_set_and_it_is_kept(tmp_path):
-    from hydra import collmeta, history
-    from hydra.wiki import collectionact as A
+    from hydra.archive import collmeta, history
+    from hydra.wiki.pages import collectionact as A
     root, w, L = _wiki(tmp_path)
     assert next(c for c in collectionpage.model(w, L) if c["name"] == "dyn")["icon"] == "tabler:folder"
     assert collmeta.collection_icon(root, "dyn") == "tabler:folder" and "cl-ico" in w.render_collections(L)
@@ -108,11 +109,11 @@ def test_a_collection_has_the_folder_until_an_icon_is_set_and_it_is_kept(tmp_pat
 
 
 def test_an_unknown_icon_name_is_refused(tmp_path):
-    from hydra import collmeta
-    from hydra.wiki import collectionact as A
+    from hydra.archive import collmeta
+    from hydra.wiki.pages import collectionact as A
     root, _, _ = _wiki(tmp_path)
     import pytest
-    from hydra import iconlib
+    from hydra.machine import iconlib
     for bad in ("crown", "tabler:Not Real!", "other:crown", *(["tabler:no-such-icon-zzz-9"] if iconlib.available() else [])):   # a name the library lacks, when this machine has one
         with pytest.raises(A.Refused):
             A.act(root, {"op": "icon", "collection": "dyn", "value": bad})

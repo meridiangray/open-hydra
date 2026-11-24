@@ -2,7 +2,7 @@
 rebuild runs, and overlapping builds once left every later read frozen until a restart."""
 import threading
 
-from hydra import yamlcache
+from hydra.archive import yamlcache
 
 
 def test_overlapping_frozen_blocks_on_two_threads_leave_nothing_frozen(tmp_path):

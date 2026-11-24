@@ -18,7 +18,11 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from hydra import layout
+from hydra.machine import packages
+from hydra.build import gencache
+from hydra.records import scope
+from hydra.schema import loader as schema
+from hydra.archive import layout, resources
 from hydra.geo import shapes
 
 
@@ -45,7 +49,6 @@ class Model:
         if ref in self.pages:
             return ref
         if self._names is None:
-            from hydra import scope
             self._names = scope._resolver(list(self.pages.values()))[0]
         got = sorted(self._names(ref))
         if not got:
@@ -54,7 +57,6 @@ class Model:
         if not got:
             raise GeoError(f"no entity '{ref}' in the last build")
         if len(got) > 1 and kind:
-            from hydra import schema
             schema.ensure()
             fits = {"entity": lambda s: s != "Feature",
                     "feature": lambda s: s == "Feature",
@@ -127,7 +129,6 @@ def load_kept(root) -> Model:
     """load(), shared while the build's files are unchanged: for readers that only read the model (an entry's Places
     tab and its Suggestions ask on every visit, each a full parse of pages.jsonl and the geo files otherwise)."""
     import os
-    from hydra import gencache
     root = Path(root)
     if gencache.generation(root) is not None:                 # a live wiki: kept for its generation, nothing stat'ed
         return gencache.kept(root, "geo.model", lambda: load(root))
@@ -214,7 +215,6 @@ def _area(m: Model, spec) -> list[dict]:
             raise GeoError("within needs an area; for a point or line, ask `near` with a distance")
         return [g]
     if spec.get("context"):                                        # a place of an installed geographic-context package
-        from hydra import packages
         got = [g for _, g in packages.context_find(m.root, spec["context"]) if shapes.kind(g) == "area"]
         if not got:
             raise GeoError(f"no context place {spec['context']!r} in this archive's packages (Bazaar: Geographic contexts)")
@@ -319,7 +319,6 @@ def query(root, within=None, near=None, containing=None, schema: str | None = No
 
 
 def _is(name: str, ancestor: str) -> bool:
-    from hydra import schema
     schema.ensure()
     return name == ancestor or (name in schema.SCHEMA and schema.is_a(name, ancestor))
 
@@ -369,7 +368,6 @@ PLACE_TEXT_PROPS = ("birthPlace", "address", "location", "registrationPort")
 def place_references(root, body_filter: set[str] | None = None) -> list[dict]:
     """In-scope entities carrying unplaced geographic text fields (birthPlace, address,
     Event.location, registrationPort) that have no non-country GeoLink yet."""
-    from hydra import resources, schema
     schema.load(root=Path(root))
     m = load(root)
     sited = {b for b, r in m.rows.items()
@@ -404,7 +402,6 @@ def place_references(root, body_filter: set[str] | None = None) -> list[dict]:
 
 
 def report(root, top: int = 25, include_entities: bool = False) -> dict:
-    from hydra import schema
     schema.load(root=Path(root))
     m = load(root)
     listed = [p for p in m.pages.values() if (p.get("scope") or {}).get("in", True)]

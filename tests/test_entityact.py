@@ -1,8 +1,9 @@
 """The action button's quick changes (wiki/entityact.py): an entity renamed on its own records, the old name kept."""
 import pytest
 
-from hydra import collections_io
-from hydra.wiki import entityact, site
+from hydra.archive import collections_io
+from hydra.wiki import site
+from hydra.wiki.pages import entityact
 from tests.test_wiki import dynasty  # noqa: F401
 
 
@@ -46,7 +47,7 @@ def test_rename_refuses_what_it_cannot_do(tmp_path):
 def test_a_kept_geo_build_still_takes_the_new_names(tmp_path):
     """A rename skips recomputing places (keep_geo) but the names stored beside them follow it."""
     import json
-    from hydra import layout
+    from hydra.archive import layout
     from hydra.geo import located
     d = tmp_path / layout.GEO_PARSED
     d.mkdir(parents=True)
@@ -71,7 +72,7 @@ def lab(built):
 
 
 def _ann(lab):
-    from hydra import labels
+    from hydra.enrich import labels
     w = site.Wiki(lab)
     body = next(b for b, p in w.pages.items() if p["title"] == "Ann Lee")
     src = next(s["id"] for s in labels.sources_of(lab, list(labels._pages(lab).values())) if s["title"] == "A note")

@@ -5,12 +5,12 @@ on the two demos, read-only; dismissals write only to copies."""
 import json
 import shutil
 import socket
-from pathlib import Path
 
 import pytest
 import yaml
 
-from hydra import layout, suggest
+from hydra.enrich import suggest
+from hydra.archive import layout
 from hydra.cli import init as hinit
 from hydra.cli import main as cli
 from hydra.review import verdicts as vd
@@ -283,7 +283,7 @@ def test_probes_keep_the_raw_answer_and_work_offline(case, monkeypatch):
 
 def test_the_lead_is_wikipedias_own_summary_never_infobox_wikitext(case, monkeypatch):
     pytest.importorskip("hydra_mcp")
-    from hydra_mcp import sources
+    from hydra.api import sources
     asked = []
     summary = {"title": "Ann Lee", "revision": "98765", "type": "standard", "extract": "Ann Lee (born 1952) is a person.\nMore.",
                "content_urls": {"desktop": {"page": WP}}}
@@ -298,8 +298,8 @@ def test_the_lead_is_wikipedias_own_summary_never_infobox_wikitext(case, monkeyp
 
 def test_applying_a_lead_keeps_the_article_and_writes_an_imported_section(case, tmp_path, monkeypatch):
     pytest.importorskip("hydra_mcp")
-    from hydra import articles
-    from hydra_mcp import sources
+    from hydra.records import articles
+    from hydra.api import sources
     copy = tmp_path / "c"
     shutil.copytree(case, copy)
     ann = body(copy, "Ann Lee")
@@ -369,8 +369,8 @@ def test_compare_import_keeps_the_entrys_own_title(case, tmp_path, monkeypatch):
 
 
 def test_resource_keeps_each_reference_and_swaps_it_in_when_it_states_the_fact(case, monkeypatch):
-    pytest.importorskip("hydra_mcp")
-    from hydra_mcp import agent, sources
+    from hydra.api import sources
+    from hydra.api import edits as agent          # suggest calls hydra.api.edits.swap_source (I2c)
     ann = body(case, "Ann Lee")
     recs = [{"collection": "case", "record": "ann", "url": WP, "quote": "Ann Lee was born in 1952.",
              "refs": [{"url": "https://news.example/a", "title": "Born", "publisher": "News", "date": "2001"}]},

@@ -2,7 +2,8 @@
 says what it carries. The page's stylesheet never styles the rail, and the rail's never styles the page."""
 import re
 
-from hydra.wiki import assets, site
+from hydra.wiki import site
+from hydra.wiki.look import assets
 
 from test_wiki import dynasty
 
@@ -57,7 +58,7 @@ def test_the_rail_has_two_variants_and_no_bar():
     assert "#hydra-act.embedded" in assets.text("minirail.css")
     from pathlib import Path
     import hydra
-    chrome = (Path(hydra.__file__).parent / "desktop_chrome.js").read_text(encoding="utf-8")
+    chrome = (Path(hydra.__file__).parent / "desktop" / "chrome.js").read_text(encoding="utf-8")
     assert "window-rail" not in chrome and "window-archives" in chrome and ".window-profile[data-rail]" in chrome
 
 

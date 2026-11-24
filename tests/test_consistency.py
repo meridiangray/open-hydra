@@ -1,5 +1,6 @@
 """consistency.check: facts that cannot all be true."""
-from hydra import consistency, schema
+from hydra.checks import consistency
+from hydra.schema import loader as schema
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
 

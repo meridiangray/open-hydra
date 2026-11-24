@@ -10,10 +10,9 @@
 import glob
 from pathlib import Path
 
-import pytest
 
 
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.identity import classify as c  # noqa: E402
 
 from _paths import HYDRA as ROOT  # noqa: E402

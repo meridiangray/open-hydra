@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent                          # the code under test: this repository
 FILES = ("claims.jsonl", "declared.json", "generic.json", "identical.jsonl", "ledger.jsonl", "parsed.yaml")
-CODE = ("import sys; sys.path.insert(0, %r); from hydra import build; "
+CODE = ("import sys; sys.path.insert(0, %r); from hydra.build import run as build; "
         "build.build_archive(sys.argv[1], now='2026-01-01T00:00:00+00:00')")
 
 

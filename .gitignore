@@ -14,6 +14,8 @@ __pycache__/
 dist/
 desktop/build-*/
 build/
+# ... but the hydra.build package (I6) is source, not build output
+!src/hydra/build/
 *.egg-info/
 
 # made while working with archives: activation markers, backups that reset /

@@ -1,5 +1,5 @@
 """softfork.py: what Hydra adds to FollowTheMoney, read from the extension files (owner, 2026-11-19: track the soft fork)."""
-from hydra import softfork
+from hydra.schema import softfork
 
 
 def test_the_soft_fork_lists_hydras_own_types_and_the_properties_it_adds_to_ftm_types():

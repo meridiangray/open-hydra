@@ -14,8 +14,8 @@ def test_a(word, want):
 
 
 def test_archetype_question_uses_an(tmp_path, monkeypatch):
-    from hydra import archetypes as A
-    from hydra.wiki import reviewqueue as rq
+    from hydra.shape import archetypes as A
+    from hydra.wiki.pages import reviewqueue as rq
     monkeypatch.setenv("HYDRA_CONFIG_DIR", str(tmp_path / "config"))
     r = tmp_path / "arch"
     (r / ".hydra" / "rules").mkdir(parents=True)
@@ -24,7 +24,8 @@ def test_archetype_question_uses_an(tmp_path, monkeypatch):
         '  signs: [{name: "embassy", weight: 1}]\n', encoding="utf-8")
     pages = {"e": {"body": "e", "schema": "PublicBody", "title": "Embassy of Saudi Arabia in Austria",
                    "aliases": [], "infobox": [], "relations": [], "keys": []}}
-    monkeypatch.setattr(rq, "_pages", lambda root: pages)
+    from hydra.review import decide
+    monkeypatch.setattr(decide, "_pages", lambda root: pages)          # arch_cards reads pages through review.decide
     real = A.definitions
     monkeypatch.setattr(A, "definitions", lambda root=None: {k: v for k, v in real(root).items() if k == "emb"})
     (card,) = rq.arch_cards(r)
@@ -34,7 +35,8 @@ def test_archetype_question_uses_an(tmp_path, monkeypatch):
 def test_lead_says_an_israeli_national(tmp_path):
     from hydra.cli import init as hinit
     from hydra.universe import build
-    from hydra.wiki import site, views
+    from hydra.wiki import site
+    from hydra.wiki.views import methods as views
     root = hinit.create(tmp_path / "p", name="p", prefix="p")
     (root / "collections" / "x.json").write_text(
         '[{"id":"j","schema":"Person","properties":{"name":["Jay Pollard"],"nationality":["il"],"birthDate":["1954"]}}]',
@@ -47,7 +49,7 @@ def test_lead_says_an_israeli_national(tmp_path):
 
 
 def test_new_entries_leave_out_kept_sources():
-    from hydra.wiki import landing
+    from hydra.wiki.pages import landing
     pages = {"s": {"schema": "Article"}, "w": {"schema": "Person"}}
 
     class W:
@@ -59,7 +61,7 @@ def test_new_entries_leave_out_kept_sources():
 
 
 def test_archetype_key_sign_uses_an():
-    from hydra import archetypes
+    from hydra.shape import archetypes
     assert archetypes.explain({"signs": [{"kind": "key", "key": "id"}]}, 0) == "has an id key"
 
 

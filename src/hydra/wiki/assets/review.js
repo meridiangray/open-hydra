@@ -14,6 +14,9 @@ const SECTIONS = [
   {h: "Done", items: [{id: "done", label: "Decided"}]},
 ];
 const TAG = Object.fromEntries(SECTIONS.flatMap(s => s.items).map(i => [i.id, i.label]));
+/* why an answer failed, in words: a busy archive (another writer holds its lock) says who and what to do */
+const failed = (d, r) => d.error === "busy" ? `Busy: ${d.why || "another writer is saving"}. ${d.do || "Try again."}`
+                                            : d.error || `The wiki answered ${r.status}`;
 const ENTITY = ["arch", "end", "date"], DOM = (DATA => DATA.dom || {labels: [], of: {}})(JSON.parse(document.getElementById("rv-data").textContent));
 /* the menu: Queue (the questions about records, and about entities no domain holds), a section per domain, Recheck, Done */
 const ALL = () => menu().flatMap(s => s.items);
@@ -75,7 +78,7 @@ async function answer(k, choice) {
     const r = await fetch("/review/answer", {method: "POST", body: JSON.stringify({key: k, choice}),
                                              headers: {"Content-Type": "application/json", "X-Hydra-Review": "1"}});
     const d = await r.json().catch(() => ({error: `The wiki answered ${r.status}`}));
-    if (!r.ok || !d.ok) throw new Error(d.error || `The wiki answered ${r.status}`);
+    if (!r.ok || !d.ok) throw new Error(failed(d, r));
     CARDS = d.cards; DONE = d.done; S.dv = null; number();
   } catch (e) { ERR = String(e.message || e); }
   BUSY = false; root.classList.remove("busy"); drawList();
@@ -291,7 +294,7 @@ $("rv-vlist").onclick = () => { S.view = "list"; render(); };
 if ($("rv-reset")) $("rv-reset").onclick = async () => {       // forget this page's answers: the count first, then the same rebuild an answer makes
   if (BUSY || !CAN) return;
   const post = body => fetch("/review/reset", {method: "POST", body: JSON.stringify(body), headers: {"Content-Type": "application/json", "X-Hydra-Review": "1"}})
-    .then(async r => { const d = await r.json().catch(() => ({error: `The wiki answered ${r.status}`})); if (!r.ok || !d.ok) throw new Error(d.error || `The wiki answered ${r.status}`); return d; });
+    .then(async r => { const d = await r.json().catch(() => ({error: `The wiki answered ${r.status}`})); if (!r.ok || !d.ok) throw new Error(failed(d, r)); return d; });
   try {
     const n = (await post({preview: true})).count;
     if (!n) return;

@@ -33,9 +33,32 @@ import hashlib
 import json
 from pathlib import Path
 
-from hydra import collections_io, history, layout
-from hydra.geo import conf as gconf, located, shapes
+from hydra.machine import (
+    packages,
+)
+from hydra.build import (
+    run as build,
+)
+from hydra.records import (
+    ingest as hingest,
+)
+from hydra.sources import (
+    citations as hcite,
+)
+from hydra.schema import (
+    loader as schema,
+)
+from hydra.archive import (
+    collections_io,
+    history,
+    layout,
+    resources,
+)
+from hydra.geo import conf as gconf, located, shapes, register
 from hydra.geo.query import GeoError, load
+from hydra.review import verdicts as vd
+from hydra.universe import review, build as ubuild
+from hydra.records.ingest import schema_name as current
 
 CAP = 256 * 1024                      # a geometry kept inline above this is refused: simplify it first
 COLLECTION = "geo"
@@ -43,8 +66,6 @@ OPS = ("simplify", "to_point", "to_bbox", "circle", "fix")
 
 
 def _rebuild(root) -> None:
-    from hydra import build
-    from hydra.universe import build as ubuild
     cap: dict = {}                                      # the archive is compiled once; the universe reads that result
     build.build_archive(root, capture=cap)
     ubuild.build(root, capture=cap)
@@ -52,7 +73,6 @@ def _rebuild(root) -> None:
 
 def require_schema(root) -> None:
     """An archive made before geo carries its own FtM types without Place, Feature and GeoLink."""
-    from hydra import schema
     schema.load(root)
     missing = [t for t in ("Place", "Feature", "GeoLink") if t not in schema.SCHEMA]
     if missing:
@@ -108,7 +128,6 @@ def _geometry(loc: dict) -> tuple[dict | None, str]:
 
 def _source_docs(root) -> dict[str, dict]:
     """{source id or local id: doc record} from .hydra/sources/entries/."""
-    from hydra import ingest as hingest, resources
     out = {}
     for f in resources.record_files(root)[1]:
         try:
@@ -289,7 +308,6 @@ def plan_site(root, items: list[dict], collection: str = COLLECTION) -> dict:
 
 def _register_hit(spec) -> dict:
     """A register location -> the one register place it names, or a GeoError listing what it could be."""
-    from hydra.geo import register
     reg = register.store()
     usage = 'register: a key, {"point": [lon, lat], "level": …} or {"name": …, "scope": …, "level"?: …}'
     try:
@@ -341,7 +359,6 @@ def _place_holding(m, keys) -> str | None:
 
 def _new_place(m, hit: dict) -> dict:
     """A Place record for a register place: what the register states of it, and the Place holding it, if any."""
-    from hydra.geo import register
     props = {"name": [hit["name"]], "placeType": [hit.get("placeType") or hit["level"]], "upstream": list(hit["keys"])}
     if hit["level"] == "adm0":
         props["adminLevel"] = ["2"]
@@ -366,7 +383,6 @@ def _new_place(m, hit: dict) -> dict:
 def _with_context(root, chain: list, point) -> list:
     """The register's chain with the places of this archive's geographic-context packages (packages.context) that hold the
     point added after the last region or district; one that shares a key with a register place marks it instead."""
-    from hydra import packages
     got = packages.context_chain(root, point)
     if not got:
         return chain
@@ -403,7 +419,6 @@ def _where(reg, c: dict) -> str:
 def resolve(root, point=None, entity=None, name=None, scope=None, level=None) -> dict:
     """The register's places for a point (the chain holding it) or a name (at most three, inside a scope), and
     which of them the archive already holds as a Place. An entity gives its own centre and its country."""
-    from hydra.geo import register
     m = load(root)
     out = {}
     if entity is not None:
@@ -460,7 +475,6 @@ def site(root, items: list[dict], collection: str = COLLECTION, confirm: bool = 
                   **({"quote": r["quote"][:2000]} if r.get("quote") else {})}
                  for r in plan["geolinks"] for sid in r.get("cite_sources") or ()]
     if cite_rows:
-        from hydra import citations as hcite
         hcite.add(root, cite_rows)
     chose = [r for r in plan["geolinks"] if r.get("primary")]
     if chose:
@@ -470,10 +484,8 @@ def site(root, items: list[dict], collection: str = COLLECTION, confirm: bool = 
             if loc:
                 eb = r["entity"]["body"]                # added to what the person already chose, in order
                 _write_choice(root, eb, list(dict.fromkeys([*(located.chosen(root).get(eb) or []), loc])))
-        from hydra.universe import build as ubuild
         ubuild.build(root)
     elif cite_rows:
-        from hydra.universe import build as ubuild
         ubuild.build(root)
     n = len(plan["records"])
     snap = history.auto(root, f"geo: linked {len(plan['geolinks'])} ({n} record{'s' if n != 1 else ''})", who=who)
@@ -497,18 +509,15 @@ def _body_of_record(m, rid: str) -> str | None:
 
 
 def _write_choice(root, entity_body: str, locations: list[str] | None) -> str | None:
-    from hydra.cli import answer
-    from hydra.review import verdicts as vd
     key = located.choice_key(entity_body)
     if locations:
-        from hydra.universe import review
         review.publish_one(root, entity_body, by="geo")
     if not locations:
         for f in vd.files(root) or [Path(root) / layout.VERDICTS]:
             if key in (vd._yaml(f) or {}):
-                answer.set_verdict(f, key, None)
+                vd.set_verdict(f, key, None)
         return None
-    return answer.set_verdict(Path(root) / layout.VERDICTS, key, ",".join(locations))
+    return vd.set_verdict(Path(root) / layout.VERDICTS, key, ",".join(locations))
 
 
 def set_primary(root, entity, locations, confirm: bool = False, who: str | None = None) -> dict:
@@ -538,7 +547,6 @@ def set_primary(root, entity, locations, confirm: bool = False, who: str | None 
     if not confirm:
         return {**out, "next": "confirm with the person, then call again with confirm=true"}
     line = _write_choice(root, eb, None if auto else chosen)
-    from hydra.universe import build as ubuild
     ubuild.build(root)
     snap = history.auto(root, f"geo: primary of {m.title(eb)} → {'auto' if auto else ', '.join(m.title(b) for b in chosen)}",
                         who=who)
@@ -549,7 +557,6 @@ def set_primary(root, entity, locations, confirm: bool = False, who: str | None 
 
 
 def _one_record(root, record: str, schema_name: str) -> tuple[str, dict]:
-    from hydra.ingest import schema_name as current
     got = [(c, r) for c, r in collections_io.find(root, record) if current(r.get("schema")) == schema_name]
     if not got:
         raise GeoError(f"no {schema_name} record '{record}' in this archive's collections")

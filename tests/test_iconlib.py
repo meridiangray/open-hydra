@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from hydra import iconlib
-from hydra.wiki import icons, symbology
+from hydra.machine import iconlib
+from hydra.wiki.look import icons, symbology
 
 BLACK_SQUARE = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M0 0h512v512H0z"/>'
                 '<path fill="#fff" d="M10 10h20v20z"/></svg>')
@@ -73,7 +73,7 @@ def test_symbology_adopts_a_library_name(lib, tmp_path):
 
 
 def test_defaults_exist_in_the_shipped_set():
-    from hydra import resources
+    from hydra.archive import resources
     d = resources.TEMPLATE / ".hydra" / "resources" / "icons"
     for t in [*icons.SCHEMA_ICON.values(), icons.EMBLEM, "plus", "arrow-up", "arrow-down", "eye-off", "cursor-text", "forms", "photo-plus"]:
         assert (d / f"{t}.svg").is_file(), t

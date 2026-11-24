@@ -1,11 +1,11 @@
 """The one address every graph view reads (wiki/viewurl.py, designs D1), on the Pollard demo."""
 import json
 import re
-from pathlib import Path
 
 import pytest
 
-from hydra.wiki import graph, org, radial, site, viewurl
+from hydra.wiki import site
+from hydra.wiki.views import graph, org, radial, viewurl
 
 JJP = "person-jonathan-jay-pollard"
 

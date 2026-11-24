@@ -1,10 +1,9 @@
 """cycles.py tests — the cycle map is derived from the live schema, so these
 pin the facts a human verified (the 20-row direct edge list, the DAG
 bucket, the SCCs) and the invariants that must hold for any schema set."""
-from pathlib import Path
 
 
-from hydra import schema  # noqa: E402
+from hydra.schema import loader as schema  # noqa: E402
 from hydra.structure import cycles, fold  # noqa: E402
 
 from _paths import HYDRA as ROOT  # noqa: E402

@@ -7,7 +7,7 @@ display choice. Only real `Position` records form chains; a plain `role:` is
 already the title on its direct placement."""
 from __future__ import annotations
 
-from hydra import schema
+from hydra.schema import loader as schema
 from hydra.structure import fold as fold_mod
 from hydra.structure.cycles import placement_label
 

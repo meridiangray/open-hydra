@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 
-from hydra import schema
+from hydra.schema import loader as schema
 from hydra.wikidata.api import label
 
 URL = "https://www.wikidata.org/wiki/{}"
