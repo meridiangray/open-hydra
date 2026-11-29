@@ -36,15 +36,16 @@ def test_lead_says_an_israeli_national(tmp_path):
     from hydra.cli import init as hinit
     from hydra.universe import build
     from hydra.wiki import site
-    from hydra.wiki.views import methods as views
+    from hydra.wiki.links import Links
+    from hydra.wiki.views import methods as views, pagectx
     root = hinit.create(tmp_path / "p", name="p", prefix="p")
     (root / "collections" / "x.json").write_text(
         '[{"id":"j","schema":"Person","properties":{"name":["Jay Pollard"],"nationality":["il"],"birthDate":["1954"]}}]',
         encoding="utf-8")
     build.build(root)
-    w, L = site.Wiki(root), site.Links(static=False)
+    w, L = site.Wiki(root), Links(static=False)
     p = next(p for p in w.pages.values() if p["title"] == "Jay Pollard")
-    lead = views.lead(p, views.Ctx(w, L, p))
+    lead = views.lead(p, pagectx.Ctx(w, L, p))
     assert " an Israeli national" in lead and " a Israeli" not in lead
 
 

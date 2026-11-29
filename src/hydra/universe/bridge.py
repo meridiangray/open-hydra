@@ -6,7 +6,7 @@ build turns them into the keys it has always read, for the records holding
 those Hs now (from the last universe build). Nothing here writes a file.
 
     cap-H-<body>: Name               a caption pin on whichever record holds that H
-    place-H-<child>-<parent>: ...    a placement decision between two Hs
+    plu-H-<child>-<parent>: ...      a placement decision between two Hs
     a row's `not: [body]`            its records and that H's are never merged (rejected)
 """
 from __future__ import annotations
@@ -14,12 +14,12 @@ from __future__ import annotations
 from collections import defaultdict
 
 from hydra.review import ids
-from hydra.universe import hid, layer, table
+from hydra.universe import hid, layer, redirects, table
 from hydra.schema import keys as hkeys
 from hydra.archive import resources
 
 CAP_H = "cap-H-"
-PLACE_H = "place-H-"
+PLACE_H = "plu-H-"
 
 
 def place_key(child_body: str, parent_body: str) -> str:
@@ -91,7 +91,7 @@ def before_resolve(root, verdicts: dict) -> dict:
     out = dict(verdicts)
     for k, v in verdicts.items():
         if isinstance(k, str) and k.startswith(CAP_H):
-            for rid in by_body.get(k[len(CAP_H):], ()):
+            for rid in by_body.get(redirects.live(root, k[len(CAP_H):]), ()):     # a merged H: its live one
                 out.setdefault(ids.caption_key(rid), v)
     rows = table.load(root)
     for body, row in rows.items():
@@ -113,7 +113,7 @@ def after_resolve(root, verdicts: dict, survivors: dict, live_ids: set[str] | No
     out = dict(verdicts)
     for k, v in hs:
         child, _, parent = k[len(PLACE_H):].partition("-")
-        sc, sp = surv(child), surv(parent)
+        sc, sp = surv(redirects.live(root, child)), surv(redirects.live(root, parent))
         if sc and sp:
             out.setdefault(ids.place_key(sc, sp), v)
     return out
@@ -156,10 +156,10 @@ def dead_keys(root, verdicts: dict) -> list[tuple[str, str]]:
     known = set(records_by_body(root))
     out = []
     for k in verdicts:
-        if isinstance(k, str) and k.startswith(CAP_H) and k[len(CAP_H):] not in known:
+        if isinstance(k, str) and k.startswith(CAP_H) and redirects.live(root, k[len(CAP_H):]) not in known:
             out.append((k, "no record holds this H (build the universe, or the H is gone)"))
         elif isinstance(k, str) and k.startswith(PLACE_H):
             child, _, parent = k[len(PLACE_H):].partition("-")
-            if child not in known or parent not in known:
+            if redirects.live(root, child) not in known or redirects.live(root, parent) not in known:
                 out.append((k, "no record holds one of these Hs"))
     return out

@@ -12,7 +12,7 @@ Every enrichment applied to an entry (Compare, Lead, Portrait, Match, Footnotes)
 
     read(root, body)                        -> the ledger, oldest first
     entries(root, body)                     -> newest first, each with `hidden`
-    hide(root, body, id, on=True)           -> the verdict `hide-<body>.<id>` (reversible; the data stays)
+    hide(root, body, id, on=True)           -> the verdict `hdn-<body>.<id>` (reversible; the data stays)
     plan(root, body, id)                    -> what a delete would remove and restore (writes nothing)
     delete(root, body, id)                  -> removes exactly that, one history step
     reset_plan / reset(root, body)          -> forget the entry's dismissed suggestions and kept probe answers
@@ -28,19 +28,21 @@ import time
 import uuid
 from pathlib import Path
 
+from hydra import media
 from hydra.shape import archetypes
 from hydra.enrich import suggeststate
 from hydra.build import run as build
-from hydra.records import articles
-from hydra.archive import collections_io, layout, history
+from hydra.records import articles, entities, keeping
+from hydra.archive import collections_io, layout
+from hydra.archive.history import store as history
 from hydra.review import decide, verdicts as vd
 from hydra.review.verdicts import set_verdict
-from hydra.universe import hid, layer, review, build as ubuild
+from hydra.universe import hid, redirects, review, build as ubuild
 from hydra.shape import rules
 from hydra.wikidata import collect
 
-DIR = f"{layout.INTERNAL}/enrich"
-HIDE = "hide-"
+DIR = layout.ENRICH_DIR
+HIDE = vd.HIDE
 
 
 def path(root, body: str) -> Path:
@@ -48,22 +50,29 @@ def path(root, body: str) -> Path:
 
 
 def read(root, body: str) -> list[dict]:
-    f = path(root, body)
-    if not f.is_file():
-        return []
-    out = []
-    for line in f.read_text(encoding="utf-8").splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict) and row.get("id"):
-            out.append(row)
-    return out
+    """The entry's ledger, oldest first: its live body's lines and those kept under the bodies redirected to it (a
+    merged entry, before `entities.rekey` moves them), each line once."""
+    out, seen = [], set()
+    for b in redirects.gathered(root, body):
+        f = path(root, b)
+        for line in f.read_text(encoding="utf-8").splitlines() if f.is_file() else ():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("id") and row["id"] not in seen:
+                seen.add(row["id"])
+                out.append(row)
+    return sorted(out, key=lambda r: str(r.get("at") or ""))
 
 
 def _write(root, body: str, rows: list[dict]) -> None:
-    f = path(root, body)
+    """The ledger `read` gave, changed, under the live body; the files of bodies redirected to it go (their lines are
+    in `rows`)."""
+    live, *olds = redirects.gathered(root, body)
+    for b in olds:
+        path(root, b).unlink(missing_ok=True)
+    f = path(root, live)
     if not rows:
         if f.is_file():
             f.unlink()
@@ -77,7 +86,8 @@ def empty(wrote: dict) -> bool:
 
 
 def append(root, body: str, enricher: str, label: str, source: dict, wrote: dict, who: str = "wiki") -> dict:
-    """One line for what an apply wrote. Returns it."""
+    """One line for what an apply wrote, in the ledger of the body `entities.keep` gives. Returns it."""
+    body = keeping.keep(root, body, by="enrich")
     row = {"id": "e" + uuid.uuid4().hex[:6], "enricher": enricher, "label": label, "source": source,
            "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "who": who,
            "wrote": {k: wrote[k] for k in ("claims", "records", "files", "rules", "sections") if wrote.get(k)}}
@@ -90,8 +100,8 @@ def hide_key(body: str, eid: str) -> str:
 
 
 def hidden_ids(root, body: str) -> set[str]:
-    pre = f"{HIDE}{body}."
-    return {k[len(pre):] for k, v in vd.load(root)[0].items() if isinstance(k, str) and k.startswith(pre)}
+    pres = tuple(f"{HIDE}{b}." for b in redirects.gathered(root, body))
+    return {k.split(".", 1)[1] for k in vd.load(root)[0] if isinstance(k, str) and k.startswith(pres)}
 
 
 def entries(root, body: str) -> list[dict]:
@@ -111,8 +121,10 @@ def hide(root, body: str, eid: str, on: bool = True) -> dict:
     """Hide (or show again) what one enrichment added: the page leaves its values out; nothing is deleted."""
     root = Path(root)
     _find(root, body, eid)
+    body = keeping.keep(root, body, by="hide")             # a key written by H body: the H table must hold it first
     key = hide_key(body, eid)
-    review.publish_one(root, body, by="hide")               # a key written by H body: the H table must hold it first
+    for b in redirects.gathered(root, body)[1:]:           # one kept under a body merged into this one: moved here
+        set_verdict(root / layout.VERDICTS, hide_key(b, eid), None)
     line = set_verdict(root / layout.VERDICTS, key, "rejected" if on else None)
     history.auto(root, f"{'hide' if on else 'show'} enrichment {eid} on {body}", who="enrich")
     return {"id": eid, "hidden": bool(on), "key": key, "written": line}
@@ -277,17 +289,20 @@ def delete(root, body: str, eid: str) -> dict:
             collections_io.write(f, out, lns)
         else:
             f.unlink(missing_ok=True)                     # a collection with no record is no collection
+    store = media.archive_store(root)
     for rel in p["files"]:
-        for g in (root / layout.RESOURCES_DIR / rel, root / layout.RESOURCES_DIR / f"{rel}.credit.json"):
-            if g.is_file():
-                g.unlink()
-        d = (root / layout.RESOURCES_DIR / rel).parent
-        if d.is_dir() and not any(d.iterdir()):
-            d.rmdir()
+        if not store.delete(rel):                         # a file the store does not hold: a named file in resources/
+            for g in (root / layout.RESOURCES_DIR / rel, root / layout.RESOURCES_DIR / f"{rel}.credit.json"):
+                if g.is_file():
+                    g.unlink()
+            d = (root / layout.RESOURCES_DIR / rel).parent
+            if d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
     for r in p["rules"]:
         _drop_rule(root, r)
     _write(root, body, _others(root, body, eid))
-    set_verdict(root / layout.VERDICTS, hide_key(body, eid), None)
+    for b in redirects.gathered(root, body):              # the hide may be kept under a body merged into this one
+        set_verdict(root / layout.VERDICTS, hide_key(b, eid), None)
     if p["claims"] or p["records"]:
         build.build_archive(root)
     ubuild.build(root)
@@ -320,7 +335,8 @@ def reset(root, body: str) -> dict:
     if p["dismissed"] or p["decided"]:
         review.publish_one(root, body, by="reset")
     for sid in p["dismissed"]:
-        set_verdict(root / layout.VERDICTS, suggeststate.dismissal_key(body, sid), None)
+        for b in redirects.gathered(root, body):
+            set_verdict(root / layout.VERDICTS, suggeststate.dismissal_key(b, sid), None)
     for rel in p["probes"]:
         (root / rel).unlink(missing_ok=True)
     merges = []
@@ -369,7 +385,7 @@ def purge_plan(root, body: str, forget_match: bool = True) -> dict:
         hbody = hid.body(body)
     except ValueError:
         hbody = body
-    page = next((p for p in layer.read_parsed(root, "pages.jsonl") if p["body"] == hbody), None)
+    page = entities.catalog(root).pages.get(hbody)
     if page is None:
         raise SystemExit(f"hydra: no page '{body}' in the last universe build (give a page body or an H)")
     qs = {q for q in [suggeststate._qid(page), *(str((r.get("source") or {}).get("qid") or "").upper() for r in ledger)]
@@ -483,9 +499,11 @@ def purge(root, body: str, forget_match: bool = True) -> dict:
     ids = set(p["ledger"])
     _write(root, body, [r for r in read(root, body) if r["id"] not in ids])
     for eid in ids:
-        set_verdict(root / layout.VERDICTS, hide_key(body, eid), None)
+        for b in redirects.gathered(root, body):
+            set_verdict(root / layout.VERDICTS, hide_key(b, eid), None)
     for sid in p["dismissed"]:
-        set_verdict(root / layout.VERDICTS, suggeststate.dismissal_key(body, sid), None)
+        for b in redirects.gathered(root, body):
+            set_verdict(root / layout.VERDICTS, suggeststate.dismissal_key(b, sid), None)
     for rel in p["probes"]:
         (root / rel).unlink(missing_ok=True)
     build.build_archive(root)
@@ -499,7 +517,7 @@ def purge(root, body: str, forget_match: bool = True) -> dict:
 
 def suppress(root, pages: dict[str, dict]) -> dict[str, dict]:
     """`pages` with what hidden enrichments added left out: their infobox values, lead lines, aliases and images.
-    Reads the ledger of an entry only when a `hide-` verdict names it."""
+    Reads the ledger of an entry only when an `hdn-` verdict names it."""
     try:
         given = vd.load(root)[0]
     except (OSError, ValueError):
@@ -508,7 +526,7 @@ def suppress(root, pages: dict[str, dict]) -> dict[str, dict]:
     for k in given:
         if isinstance(k, str) and k.startswith(HIDE):
             body, _, eid = k[len(HIDE):].partition(".")
-            hid_by.setdefault(body, set()).add(eid)
+            hid_by.setdefault(redirects.live(root, body), set()).add(eid)     # a merged entry's hides hold on its page
     for body, ids in hid_by.items():
         p = pages.get(body)
         if p is None:

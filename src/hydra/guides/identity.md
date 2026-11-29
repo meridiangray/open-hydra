@@ -13,6 +13,7 @@ One record per real entity, how to tell whether it already exists, and why it sh
 1. `find_entities(query)` before naming any entity. Each hit has its H, keys and the facts that tell it apart.
 2. Same entity only when its dates, parents or posts agree with your source. Then write its exact name in links, and pin your record with `"upstream": ["<its H>"]`.
 3. Unsure: make a new record. The build asks the person whether the two are one (`open_questions`). A wrong merge is much harder to undo than a missed one.
+4. Inside one source a short form ("Mr. Clark", "Tom Scott", "the Central", "Standard") refers to an entity the source itself names, and the passage is the evidence. It is the same entity when the page, or failing that the chapter, names exactly one candidate whose full name contains it. Two candidates (two Rockefellers on the page) is a question for the person, never a merge. `links_sweep` applies this rule and keeps both sentences with the merge.
 
 ## 3. Outside ids
 

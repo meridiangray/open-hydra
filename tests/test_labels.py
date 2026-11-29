@@ -6,12 +6,14 @@ import threading
 
 import pytest
 
+from hydra.api import mint
 from hydra.enrich import labels
 from hydra.archive import layout
 from hydra.cli import init as hinit
 from hydra.geo import aspects
 from hydra.universe import build as ubuild, review, table
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.labels import labelling
 from hydra_mcp import core
 
@@ -155,7 +157,7 @@ def test_a_post_joins_a_rung_or_sits_above_or_below_one(arch):
 
 # ---- place: through D5's `site`, a point or a register key ------------------------------------------------------------
 
-def test_a_point_is_sited_for_each_entry_under_the_fitting_aspect(arch):
+def test_a_point_is_linked_for_each_entry_under_the_fitting_aspect(arch):
     got = labels.plan(arch, ["Governor of Northmark", "Vale Holdings"], "place:seat@51.5,-0.12")
     assert got["ok"] and all("a point at 51.5000, -0.1200" in e["rows"][0]["line"] for e in got["entries"])
     labels.apply(arch, ["Governor of Northmark", "Vale Holdings"], "place:seat@51.5,-0.12")
@@ -187,12 +189,12 @@ def test_an_entry_is_named_by_h_body_or_title_and_must_be_one(arch):
 def test_the_page_carries_the_filter_the_list_and_every_section(arch):
     w = site.Wiki(arch)
     w.writable = True
-    html = labelling.render(w, site.Links(static=False))
+    html = labelling.render(w, Links(static=False))
     assert "class=vside" in html and "data-right-rail" in html and "id=lb-list" not in html and "id=lb-tabs" in html and "id=lb-cmd" not in html and "id=vside-data" in html
     data = json.loads(html.split("id=lb-data>")[1].split("</script>")[0])
     assert set(data["kinds"]) == {"place", "org", "post", "tag", "drop", "own", "evt", "kin"} and len(data["bodies"]) >= 5
     assert any(a["id"] == "government-body" for a in data["tags"]) and "id=lb-card" in html and "lb-secs" in html
-    assert "<a href='/labelling'" in w.render_home(site.Links(static=False)) and "/labelling" not in w.render_home(site.Links(static=True))
+    assert "<a href='/labelling'" in w.render_home(Links(static=False)) and "/labelling" not in w.render_home(Links(static=True))
 
 
 class Live:
@@ -368,7 +370,7 @@ def test_the_card_lists_affiliations_posts_held_and_fitting_tags(arch):
     labels.apply(arch, [ann], f"post:2017..2020@{gov}", sid)
     w = site.Wiki(arch)
     w.writable = True
-    c = labelling.card(w, site.Links(static=False), ann)
+    c = labelling.card(w, Links(static=False), ann)
     assert [(a["link"], a["name"], a["role"]) for a in c["affil"]] == [("member", "Vale Holdings", "Chair")] and c["affil"][0]["token"].startswith("drop:rec@")
     assert [(h["name"], h["start"], h["end"]) for h in c["holds"]] == [("Governor of Northmark", "2017", "2020")]
     m = labelling.model(w)
@@ -385,12 +387,12 @@ def test_a_drawn_shape_is_previewed_then_written_for_the_entry(arch):
     got = labelling.preview(arch, {"entries": [ann], "tokens": "draw:d1 draw:d2", "shapes": shapes})
     rows = got["entries"][0]["rows"]
     assert got["ok"] and rows[0]["line"].startswith("Residence: an area at") and "Ann estate" in rows[0]["line"] and rows[1]["line"].startswith("Location: a point at")
-    assert labelling._sited(site.Wiki(arch), ann) == []                                      # a preview writes nothing
+    assert labelling._linked(site.Wiki(arch), ann) == []                                      # a preview writes nothing
     bad = labelling.preview(arch, {"entries": [ann], "tokens": "draw:d9", "shapes": shapes})
     assert not bad["ok"] and "draw it again" in bad["errors"][0]
     out = labelling.apply(arch, {"entries": [ann], "tokens": "draw:d1", "shapes": shapes})
     assert out["written"] == ["draw:d1: 1 drawn place(s)"]
-    assert [s["name"] for s in labelling._sited(site.Wiki(arch), ann)] == ["Ann estate"]
+    assert [s["name"] for s in labelling._linked(site.Wiki(arch), ann)] == ["Ann estate"]
 
 
 def test_slots_of_the_page_are_not_confused_by_quoted_modifiers():
@@ -453,7 +455,9 @@ def test_an_event_takes_the_entry_as_involved_or_a_new_event_is_made(arch2):
     assert new["ok"] and "Annual meeting" in new["entries"][0]["rows"][0]["line"]
     labels.apply(arch2, [ann], 'evt:"name=Annual meeting;date=2022-05"@new', other(arch2))
     assert "Annual meeting" in {p["title"] for p in labels._pages(arch2).values()}
-    out = labels.apply(arch2, [ann], f"drop:evt@{next(r['id'] for _i, (_f, r) in labels._records(arch2).items() if r['schema'] == 'Event' and 'Annual' in r['properties']['name'][0])}")
+    made = next(r["id"] for _i, (_f, r) in labels._records(arch2).items() if r["schema"] == "Event" and "Annual" in r["properties"]["name"][0])
+    assert made.startswith("evt-") and mint.is_minted(made)                                  # minted, not the name's slug
+    out = labels.apply(arch2, [ann], f"drop:evt@{made}")
     assert out["written"]
 
 
@@ -477,7 +481,7 @@ def test_family_words_come_from_the_kinship_rules_and_a_second_tie_needs_other_d
 def test_a_fact_may_rest_on_sourceless_or_assumed_kept_with_the_step_never_cited(arch):
     """V3 (owner 2026-11-19): "Sourceless" and "Assumed" sit beside the kept sources. Not shown, never cited, but the
     history step says it and new records go to a collection named for it."""
-    from hydra.archive import history
+    from hydra.archive.history import store as history
     ann, vale = body(arch, "Ann Lee"), body(arch, "Vale Holdings")
     assert labels.plan(arch, [ann], f"org:Chair@{vale}", "~assumed")["ok"]
     out = labels.apply(arch, [ann], f"org:Chair@{vale}", "~assumed")
@@ -491,3 +495,21 @@ def test_a_fact_may_rest_on_sourceless_or_assumed_kept_with_the_step_never_cited
     base = json.loads((arch / layout.COLLECTIONS_DIR / "base.json").read_text(encoding="utf-8"))
     rec = next(r for r in base if r["properties"].get("name") == ["Ann Lee"])
     assert rec["properties"]["nationality"] == ["us"] and "~sourceless" not in (rec["properties"].get("sources") or [])
+
+
+def _asset(name):
+    from pathlib import Path
+    return (Path(labelling.__file__).resolve().parents[1] / "assets" / name).read_text(encoding="utf-8")
+
+
+def test_esc_leaves_every_labels_area_ready_for_the_next_entry():
+    """B80: what Esc (or an answer arriving after it) used to leave behind. The browser run is hydra-docs/docs/session/b80/labels-esc-check.json."""
+    js, geo, new = _asset("labelling.js"), _asset("labgeo.js"), _asset("labnew.js")
+    assert "try { c.redraw && c.redraw(); } catch" in js                      # one failing card never leaves the ones after it empty
+    assert "CARDJ = NOCARD; CARD++;" in js                                    # an entry's card still on its way is dropped once it is put down
+    assert "N[sel]?.t || (mine && mine.name) || sel" in js and "N[b]?.h || b" in js   # a post held in a body the page does not list still draws
+    assert "LOADING = null; ++SEQ;" in geo                          # nothing in hand: the Geography ask is forgotten, the next asks afresh
+    assert "if (LOADING === b) LOADING = null;" in geo                        # an old answer does not clear a newer ask
+    assert "ev.key === 'Escape' && menu" in geo                               # "+ Field" closes before the entry is put down, wherever the focus is
+    assert "t.blur(); return;" in js                                          # Esc in a field only leaves the field
+    assert "!S.pop" in new                                                    # the New entity menu closes on Esc

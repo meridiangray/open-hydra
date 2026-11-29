@@ -22,12 +22,12 @@ from pathlib import Path
 import yaml
 
 from hydra.shape import archetypes as A
-from hydra.archive import layout, resources
+from hydra.archive import resources
+from hydra.records import entities
 
 
 def _pages(root) -> dict:
-    return {p["body"]: p for p in resources.read_jsonl(Path(root) / layout.UNIVERSE_PARSED / "pages.jsonl")
-            if (p.get("scope") or {}).get("in", True)}
+    return entities.catalog(root).listed
 
 
 def _sign(kind: str, value: str, weight: float) -> dict:

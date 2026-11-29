@@ -11,8 +11,8 @@ from hydra.review import decide, verdicts as vd
 def _archive(tmp_path):
     top = tmp_path / ".hydra" / "review"
     (top / "sub").mkdir(parents=True)
-    (top / "verdicts.yaml").write_text("merge-a: confirmed\nmerge-b: rejected\n", encoding="utf-8")
-    (top / "sub" / "verdicts.yaml").write_text("merge-a: rejected\n# kept\n", encoding="utf-8")
+    (top / "verdicts.yaml").write_text("mrg-a: confirmed\nmrg-b: rejected\n", encoding="utf-8")
+    (top / "sub" / "verdicts.yaml").write_text("mrg-a: rejected\n# kept\n", encoding="utf-8")
     return tmp_path
 
 
@@ -26,25 +26,25 @@ def _cli(monkeypatch, root, *args):
 
 def test_clear_everywhere_returns_only_files_changed(tmp_path):
     root = _archive(tmp_path)
-    changed = vd.clear_everywhere(root, "merge-a")
+    changed = vd.clear_everywhere(root, "mrg-a")
     assert [f.parent.name for f in changed] == ["review", "sub"]
-    assert vd.load(root)[0] == {"merge-b": "rejected"}
-    assert vd.clear_everywhere(root, "merge-a") == []
+    assert vd.load(root)[0] == {"mrg-b": "rejected"}
+    assert vd.clear_everywhere(root, "mrg-a") == []
 
 
 def test_cli_clear_removes_nested_and_top_and_says_so(tmp_path, monkeypatch, capsys):
     root = _archive(tmp_path)
-    assert _cli(monkeypatch, root, "merge-a", "clear") == 0
+    assert _cli(monkeypatch, root, "mrg-a", "clear") == 0
     out = capsys.readouterr().out
     assert ".hydra/review/verdicts.yaml" in out and ".hydra/review/sub/verdicts.yaml" in out
-    assert "merge-a" not in vd.load(root)[0]
-    assert "merge-b" in vd.load(root)[0]
+    assert "mrg-a" not in vd.load(root)[0]
+    assert "mrg-b" in vd.load(root)[0]
 
 
 def test_cli_clear_of_unset_key_says_so_and_changes_nothing(tmp_path, monkeypatch, capsys):
     root = _archive(tmp_path)
     before = [f.read_text(encoding="utf-8") for f in vd.files(root)]
-    _cli(monkeypatch, root, "merge-zzz", "clear")
+    _cli(monkeypatch, root, "mrg-zzz", "clear")
     assert "not set" in capsys.readouterr().out
     assert [f.read_text(encoding="utf-8") for f in vd.files(root)] == before
 
@@ -71,6 +71,6 @@ def test_wiki_answer_while_archive_lock_held_is_busy_and_writes_nothing(tmp_path
     finally:
         release.set()
         t.join()
-    assert vd.load(root)[0] == {"sug-x": "rejected", "merge-a": "rejected"}
+    assert vd.load(root)[0] == {"sug-x": "rejected", "mrg-a": "rejected"}
     assert decide.answer(root, "sug-x", "clear") == "Cleared sug-x"       # free again: it goes through
-    assert vd.load(root)[0] == {"merge-a": "rejected"}
+    assert vd.load(root)[0] == {"mrg-a": "rejected"}

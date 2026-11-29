@@ -7,6 +7,7 @@ import pytest
 from hydra.cli import init as hinit
 from hydra.universe import build
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.views import facts, org
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
@@ -108,7 +109,7 @@ def test_pages_come_from_one_helper_and_ranges_and_lists_read(wiki):
 
 def test_the_card_json_and_the_org_data_carry_the_facts(wiki):
     t = by(wiki)
-    L = site.Links(static=False)
+    L = Links(static=False)
     card = wiki.card(L, t["Bureau of Tests"])
     assert facts.count(card["fx"]) == facts.count(facts.of(wiki, t["Bureau of Tests"])) >= 2
     json.dumps(card)

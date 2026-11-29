@@ -1,7 +1,7 @@
 packages:
 - name: example/symbols
   version: 1.0.0
-  sha256: 4971fb914b1bec3a748a40eca72f5b5b3579acac727ca5c63daebfdc85fc63af
+  sha256: 67fb9117ee35a8a25be09df845698a2819a53ae2ad60877b88208853f3f02b7d
   description: 'Five Lucide icons (anchor, award, book-open, crown, shield) and badge
     rules: an anchor on vessels, a crown on people titled king, queen or emperor.'
   licence:
@@ -11,16 +11,19 @@ packages:
   provides:
   - symbology
   path: example-symbols-1.0.0.hydrapkg
-  size: 3799
+  size: 3811
   summary: Five icons and badge rules that mark vessels and titled people.
   publisher: Hydra
   tags:
   - badges
   - icons
   category: symbology
+  shelves:
+  - symbology
+  - icons
 - name: hydra/archetypes
   version: 1.0.1
-  sha256: 53653798438e038790b7f5ef41f110c545fb80cb921c1c4e6d1b1043ff2a3677
+  sha256: 7be0446fc0cd343d4b1d95aa83c73af3e33948c5779c8c7bdcb44b3abdd93458
   description: The 20 kinds of entry hydra measures an archive against, each with
     its icon, colour and signs.
   licence:
@@ -30,7 +33,7 @@ packages:
   provides:
   - archetypes
   path: hydra-archetypes-1.0.1.hydrapkg
-  size: 3323
+  size: 3333
   summary: 'The 20 archetypes Hydra ships: services, missions, bodies and the people
     around them.'
   publisher: Hydra
@@ -38,9 +41,11 @@ packages:
   - archetypes
   - classification
   category: archetypes
+  shelves:
+  - archetypes
 - name: hydra/context-kurdistan
   version: 2023.12.1
-  sha256: 73334b17fad584a8941def7155f4f1336edce5f6bad463f11dd997a5b2fa2bcc
+  sha256: 1d277cbd62f95ae0b67a813ae02f3579c2e237315528843ce1cde6d15e79df62
   description: The governorates (Al-Sulaimaniyah, Dohuk, Erbil) and 20 districts of
     the Kurdistan Region of Iraq, cut from geoBoundaries. Installed, they sit on the
     Atlas as a quiet context layer and answer geo_resolve and geo_query for this archive.
@@ -54,7 +59,7 @@ packages:
   provides:
   - geo
   path: hydra-context-kurdistan-2023.12.1.hydrapkg
-  size: 17138
+  size: 17146
   summary: 'Kurdistan Region subnational geometries: governorates and districts.'
   publisher: Hydra
   tags:
@@ -63,9 +68,11 @@ packages:
   - iraq
   - kurdistan
   category: geographic-context
+  shelves:
+  - geographic-context
 - name: hydra/icons-lucide
   version: 1.0.0
-  sha256: 1f8443a8ab5596c5d57ff5ce122e91550413ef26b44e00b63ffbebc54e4e2eec
+  sha256: 49dbbfe9ea5aa7f2f4874ebe967ff6feb4085f45bded5a34543003f49fa6c576
   description: The 55 Lucide icons Hydra ships, as a set an archive can name and carry.
   licence:
   - ISC
@@ -74,7 +81,7 @@ packages:
   provides:
   - symbology
   path: hydra-icons-lucide-1.0.0.hydrapkg
-  size: 24110
+  size: 24116
   summary: 'Lucide line icons: the ones Hydra draws its chips, badges and archetypes
     with.'
   publisher: Hydra
@@ -82,9 +89,11 @@ packages:
   - icons
   - lucide
   category: icons
+  shelves:
+  - icons
 - name: hydra/theme-dune
   version: 1.0.0
-  sha256: d1fe4e9eb544a441cd2bb674d3e7c673fccc0bda6f8f8948cd3ab7a0b9c5d822
+  sha256: fda87c0cd046068d57ac7c63fb8141418dde92c609c91fd72feca68c9dbfe385
   description: 'Sand ground, forest-green links and a clay accent: the wiki''s own
     look. With a dark mode.'
   licence:
@@ -94,16 +103,18 @@ packages:
   provides:
   - themes
   path: hydra-theme-dune-1.0.0.hydrapkg
-  size: 986
+  size: 992
   summary: 'Sand ground, forest-green links and a clay accent: the wiki''s own look.'
   publisher: Hydra
   tags:
   - colour
   - light and dark
   category: theme
+  shelves:
+  - theme
 - name: hydra/theme-light
   version: 1.0.0
-  sha256: 7b18bbd112aeab4bf1a842968837b10c2f80247db14e0c8ab92f3cc910d1686d
+  sha256: 897eb9b23810948cd40864237701efd7df0fbdcf1b0cb8e14596623197695264
   description: Plain white, black text and blue links, as an encyclopedia page.
   licence:
   - AGPL-3.0-only
@@ -112,16 +123,18 @@ packages:
   provides:
   - themes
   path: hydra-theme-light-1.0.0.hydrapkg
-  size: 788
+  size: 791
   summary: Plain white, black text and blue links, as an encyclopedia page.
   publisher: Hydra
   tags:
   - colour
   - light
   category: theme
+  shelves:
+  - theme
 - name: hydra/theme-nord
   version: 1.0.0
-  sha256: ed06a91c7583ba9bc39e4aea929ee64a9355f70320336c1ecb22983c0e3f63ec
+  sha256: d398ae2dd1b8337b0ffeffdc3fa1d25a79788951e7f3feb0b9a382661f50e337
   description: Nord's arctic blues over a light snow ground, with its dark mode.
   licence:
   - MIT
@@ -130,7 +143,7 @@ packages:
   provides:
   - themes
   path: hydra-theme-nord-1.0.0.hydrapkg
-  size: 927
+  size: 933
   summary: Nord's arctic blues over a light snow ground, with its dark mode.
   publisher: Hydra
   tags:
@@ -138,9 +151,11 @@ packages:
   - light and dark
   category: theme
   featured: true
+  shelves:
+  - theme
 - name: hydra/theme-shore
   version: 1.0.0
-  sha256: c758ee30af5196315ad861c3f2b93380b04f1871198b290a889974341ed63906
+  sha256: 10a8f396d315ff18ffb7b564ea361b538d89d7b2ef0f02522d7f768ba640effb
   description: Warm paper white, teal links, a terracotta accent; rounded corners.
     With a dark mode.
   licence:
@@ -150,16 +165,18 @@ packages:
   provides:
   - themes
   path: hydra-theme-shore-1.0.0.hydrapkg
-  size: 974
+  size: 980
   summary: Warm paper white, teal links, a terracotta accent; rounded corners.
   publisher: Hydra
   tags:
   - colour
   - light and dark
   category: theme
+  shelves:
+  - theme
 - name: hydra/theme-solarized
   version: 1.0.0
-  sha256: 4c2d8ddae234b2ca0ea4224472bbb86eedc48207b67db58b3fd8e0e9e434db52
+  sha256: ef8d5b751297deb853c988e0bd4805b926a0f460b7117046444083702e868800
   description: Solarized's cream ground and cyan-blue links, with its dark mode.
   licence:
   - MIT
@@ -168,16 +185,18 @@ packages:
   provides:
   - themes
   path: hydra-theme-solarized-1.0.0.hydrapkg
-  size: 1128
+  size: 1133
   summary: Solarized's cream ground and cyan-blue links, with its dark mode.
   publisher: Hydra
   tags:
   - colour
   - light and dark
   category: theme
+  shelves:
+  - theme
 - name: hydra/theme-tan
   version: 1.0.0
-  sha256: 916278696308d3263fac8e9938e37be40e2d03312fa0da100c89546483ced72c
+  sha256: 7aecc0f2e14890d8a22f39ba7c4df57f68b5890c4c85d3e39e052d5edecdbaf8
   description: Parchment ground, brown links and a classic square layout.
   licence:
   - AGPL-3.0-only
@@ -186,16 +205,18 @@ packages:
   provides:
   - themes
   path: hydra-theme-tan-1.0.0.hydrapkg
-  size: 789
+  size: 793
   summary: Parchment ground, brown links and a classic square layout.
   publisher: Hydra
   tags:
   - colour
   - light
   category: theme
+  shelves:
+  - theme
 - name: hydra/theme-tide
   version: 1.0.0
-  sha256: 2579853dfec9a0d8eaf24c6040e1c45ce675c231bb23f223e0bbbf401ea3d1b4
+  sha256: 4be69236822e9ad2b9ff8e1f399cf4c1aab6d2c569e1d979f93e9ba4e9dcb1ea
   description: Pale grey-blue ground with teal links; tighter corners. With a dark
     mode.
   licence:
@@ -205,16 +226,18 @@ packages:
   provides:
   - themes
   path: hydra-theme-tide-1.0.0.hydrapkg
-  size: 942
+  size: 950
   summary: Pale grey-blue ground with teal links; tighter corners.
   publisher: Hydra
   tags:
   - colour
   - light and dark
   category: theme
+  shelves:
+  - theme
 - name: hydra/timeline-dossier
   version: 1.0.0
-  sha256: fb1d72f59c752e23ce060a861ec6c6ba61bf4e8308747992d8977555ec20e244
+  sha256: 8cbe52a484fd739a1638b1d4316264a661d350a7c37b06b921e969e5a66f3d1d
   description: 'Holdings as solid bars with a diamond start, directorships hatched,
     diplomatic posts as a line; events marked by what they were: a sale, a purchase,
     a contract, a share transfer, an arrest.'
@@ -225,7 +248,7 @@ packages:
   provides:
   - timeline
   path: hydra-timeline-dossier-1.0.0.hydrapkg
-  size: 1478
+  size: 1482
   summary: 'Dossier: the Timeline in the colours and marks of holdings, offices and
     deals.'
   publisher: Hydra
@@ -234,3 +257,93 @@ packages:
   - deals
   - offices
   category: timeline
+  shelves:
+  - timeline
+- name: hydra/atlas-standard
+  version: 0.0.2
+  sha256: 714c6b8b1e8cc78f6beb87e5144156b882d5a22657b86b9e4c4b556e0397f0fa
+  description: The Atlas drawn with road, rail, river, border and land-use classes
+    in a muted map palette, and a specific icon for every aspect role, geo tool and
+    place type (cities, airports, ports, embassies, bases, prisons, campuses, mosques
+    and churches, mines, power and oil sites). Installed, the Atlas and the Streets
+    basemap take their colours and widths from it, and the aspect chips and geo tools
+    their icons.
+  licence:
+  - MIT
+  attribution: Tabler Icons 3.52.0 (MIT); the map palette and class table are Hydra's,
+    after OpenStreetMap's tag classes
+  depends: []
+  provides:
+  - symbology
+  path: hydra-atlas-standard-0.0.2.hydrapkg
+  size: 42553
+  summary: 'An OSM-like Atlas style: 97 point classes with their own icons, 17 lines
+    and 12 areas, light and dark.'
+  publisher: Hydra
+  tags:
+  - atlas
+  - icons
+  - map
+  - osm
+  category: symbology
+  shelves:
+  - icons
+  - symbology
+- name: hydra/military-insignia-saudi-arabia
+  version: 0.0.1
+  sha256: e6f416a174514b228ab0d52bb178621ed7a523b0cff2342afd21a072c6095b36
+  description: 'The 139 ranks the Saudi armed forces list across 9 branches: Arabic
+    and English names, aliases, a rank insignia badge on people whose post title holds
+    one, and rarity archetypes by rank tier.'
+  licence:
+  - CC-BY-SA-4.0
+  attribution: 'Rank list: Wikipedia, Military ranks of Saudi Arabia, revision 1376071565
+    (CC BY-SA 4.0). Insignia: Wikimedia Commons; author and licence of each file in
+    icons/credits.yaml.'
+  depends: []
+  provides:
+  - archetypes
+  - symbology
+  path: hydra-military-insignia-saudi-arabia-0.0.1.hydrapkg
+  size: 727516
+  title: Saudi Arabian Military Insignia
+  summary: 'Saudi military ranks: names, aliases, insignia badges and rarity by tier.'
+  publisher: Hydra
+  tags:
+  - military
+  - ranks
+  - insignia
+  - saudi arabia
+  category: symbology
+  shelves:
+  - insignia
+  - symbology
+- name: hydra/eez
+  version: 2023.10.25
+  sha256: d6d4d6ded7f119561b7c1f7e65c5db57bc259c593afabe79a544480dae3a5a4f
+  description: 'The lines that separate the world''s Exclusive Economic Zones: treaty,
+    median, court-ruled and unsettled boundaries, joint regimes and the 200 NM limits,
+    775 lines from Marine Regions'' Maritime Boundaries v12 (2023-10-25). Baselines
+    and connection lines are left out. Installed, the Atlas draws them as maritime
+    borders.'
+  licence:
+  - CC-BY-4.0
+  attribution: 'Flanders Marine Institute (2026): MarineRegions.org. Available online
+    at www.marineregions.org. Consulted on 2026-11-28. Maritime Boundaries and Exclusive
+    Economic Zones (200NM), version 12, 2023-10-25 (CC BY 4.0).'
+  depends: []
+  provides:
+  - geo
+  path: hydra-eez-2023.10.25.hydrapkg
+  size: 258504
+  title: Exclusive Economic Zones
+  summary: The 775 boundary lines of the world's Exclusive Economic Zones (Marine
+    Regions v12).
+  publisher: Hydra
+  tags:
+  - map
+  - boundaries
+  - atlas
+  category: reference-layers
+  shelves:
+  - reference-layers

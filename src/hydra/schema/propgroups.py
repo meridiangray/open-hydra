@@ -5,7 +5,7 @@ The data behind the Labels page's New entity panel (wiki/labnew.py, assets/labne
     types(root=None)             -> [{name, label, group, icon, start, props, common}]   one per concrete FtM type
     relations(schema)            -> [[label, edge schema, other end's range, code, side]]   the links the type can take
     group_of(prop, ftm_type)     -> the property group a property sits in
-    code_of(prop, schema, root)  -> the Wikidata property code, or ""
+    code_of(prop, schema, root)  -> the Wikidata property code (the Wikidata layer, through wdprops), or ""
 
 A type is a non-abstract, non-edge descendant of Thing, minus documents and notes (those are sources, not entities)
 and Feature (drawn on the map). `start` is the schema's own `featured` minus identifier-typed properties and the name:
@@ -32,11 +32,11 @@ ICON = {"Person": "user", "Organization": "building-2", "Company": "building", "
 NOT_ENTRY = {"name", "sources", "upstream", "createdAt", "modifiedAt", "retrievedAt"}     # the name has its own box; the rest the app writes
 NOT_TYPES = {"Feature"}
 
-# Wikidata codes checked on wikidata.org that hydra/wdprops.py does not hold (2026-11-19); `title` of a Person is the honorific
-EXTRA_CODES = {"email": "P968", "phone": "P1329", "website": "P856", "title": "P1476", "Person.title": "P511", "politicalAssociation": "P102",
-               "height": "P2048", "weight": "P2067", "portOfRegistration": "P532", "flag": "P8047", "operator": "P137", "owner": "P127",
-               "countryOfOrigin": "P495", "legalForm": "P1454", "full": "P6375", "latitude": "P625", "longitude": "P625",
-               "imoNumber": "P458", "isin": "P946"}
+# Every code comes from the Wikidata layer (wdprops.table: .hydra/schema/wikidata/properties.yaml). Held here, for the owner:
+# a non-organization's `address` reads as P6375 (a street address) on this panel while the layer stamps P159 (headquarters
+# location) for every type; and `latitude`/`longitude` P625, which the layer leaves to the geo additions (plans/wikidata-
+# layer.md WD5). As before, the address case is asked first and the held codes last, under the layer's.
+HELD = {"latitude": "P625", "longitude": "P625"}
 
 # the group of a property by its name, before its FtM type decides
 BY_NAME = {
@@ -65,7 +65,7 @@ def code_of(prop: str, sname: str | None = None, root=None) -> str:
     t = wdprops.table(root)
     if prop == "address" and sname and not schema.is_a(sname, "Organization"):
         return "P6375"                     # a street address; P159 (headquarters location) is an organization's alone
-    return EXTRA_CODES.get(f"{sname}.{prop}") or t.get(f"{sname}.{prop}") or t.get(prop) or EXTRA_CODES.get(prop) or ""
+    return t.get(f"{sname}.{prop}") or t.get(prop) or HELD.get(prop) or ""
 
 
 def names(root=None) -> list[str]:

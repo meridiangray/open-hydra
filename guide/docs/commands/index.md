@@ -24,7 +24,7 @@ hydra-ctl review                          # answer them one by one
 | [`init`](setup.md#init) | Creates an archive, or opens a `.hydra` file into one | The new folder |
 | [`activate`, `deactivate`](setup.md#activate-deactivate) | Set the archive to use when none is given | `.hydra-activate` in this folder |
 | [`import`](setup.md#import) | Loads FtM JSON (standard or Hydra's), or a CSV or GraphML export, as a collection | The collection file, then rebuilds |
-| [`build`](setup.md#build) | Compiles the collections and sources into a build | `.hydra/parsed/` and `collections/manifest.json` |
+| [`build`](setup.md#build) | Compiles the collections and sources into a build | `.hydra/parsed/` |
 | [`check`](inspect.md#check) | Lists the problems in the archive's files, without building | Nothing |
 | [`details`](inspect.md#details) | One screen of records, types, tree size and open questions | Nothing |
 | [`tree`](inspect.md#tree) | Draws the record tree, from a type, a relationship or a search | Nothing |
@@ -39,6 +39,6 @@ hydra-ctl review                          # answer them one by one
 | [`stubs`](review.md#stubs) | Lists names that links point at but no record has, and graduates one | `verdicts.yaml`, then rebuilds |
 | [`pack`, `unpack`](share.md#pack-unpack) | Turn an archive into one `.hydra` file, and back | The `.hydra` file, or the folder |
 | [`export`](share.md#export) | Writes the archive for other tools | The output file or folder |
-| [`collections`](settings.md#collections) | Lists collections and their id prefixes, and changes one | `collections/manifest.json`, then rebuilds |
+| [`collections`](settings.md#collections) | Lists collections and their id prefixes, and changes one | `hydra.yaml` (`collections.<name>.prefix`), then rebuilds |
 | [`defaults`](settings.md#defaults) | Checks, switches off or restores the default config files | `hydra.yaml`, or the restored files |
 | [`hints`](settings.md#hints) | Lists the image and badge rules, and links an image file by one | `.hydra/resources/` and `hints.yaml`, then rebuilds |

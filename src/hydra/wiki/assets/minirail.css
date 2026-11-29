@@ -57,15 +57,11 @@
 #hydra-act .act-pill .strip .si.idle{opacity:.45}
 #hydra-act .act-pill .strip .si.idle:hover,#hydra-act .act-pill .strip .si.idle:focus-visible{opacity:.8}
 /* the unroll (CE3): with nothing carried the three tools are folded into the pill until the main circle is hovered or pressed */
-#hydra-act .act-pill .strip .mr-fold{display:flex;align-items:center;gap:.15rem;overflow:hidden;max-width:9rem;opacity:1;
+#hydra-act .act-pill .strip .mr-fold{display:flex;align-items:center;gap:.15rem;overflow:hidden;max-width:18rem;opacity:1;
   transition:max-width .24s cubic-bezier(.3,.9,.4,1),opacity .18s ease,visibility 0s}
 #hydra-act.can-fold:not(.unrolled) .act-pill .strip .mr-fold{max-width:0;opacity:0;visibility:hidden;margin-right:-.15rem;transition:max-width .2s ease,opacity .12s ease,visibility 0s .2s}
-#hydra-act.can-fold:not(.unrolled) .act-pill .strip .sg-sep{display:none}
-#hydra-act.can-fold:not(.unrolled) .act-pill .strip:not(:has(.sg-chat-btn)){display:none}   /* no chat icon docked: nothing shows but the circle */
+#hydra-act.can-fold:not(.unrolled) .act-pill .strip:not(:has(.mr-hinge)){display:none}   /* B90: the bell and the hinge always stay; without them (no live wiki) nothing shows but the circle */
 @media (prefers-reduced-motion:reduce){#hydra-act .act-pill .strip .mr-fold,#hydra-act.can-fold:not(.unrolled) .act-pill .strip .mr-fold{transition:none}}
-#hydra-act .act-pill .strip .sg-sep{width:1px;align-self:stretch;margin:.7rem .2rem;background:var(--line)}
-#hydra-act .act-pill .strip .sg-chat-btn{touch-action:none}
-#hydra-act .act-pill .strip .sg-chat-btn.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 #hydra-act .act-pill.ch-drop .strip{outline:2px solid var(--accent);outline-offset:2px;background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
 
 /* the layer: over the page, transparent to the pointer except for its windows */
@@ -162,9 +158,10 @@
 .sg-chat .ch-choice:disabled{opacity:.5;cursor:default}
 .sg-chat .ch-clear{flex:none;width:1.7rem;height:1.7rem;display:grid;place-items:center;padding:0;border:1px solid var(--line);border-radius:calc(var(--radius) * .7);background:var(--bg);color:var(--ink);cursor:pointer}
 .sg-chat .ch-clear:hover{border-color:var(--accent);color:var(--accent)}
-/* in the right rail's tab row the same button is styled like the swap and fold icons */
-.sg-chat.vs-chclear{display:inline-grid;place-items:center;width:24px;height:28px;padding:0;border:0;background:none;color:var(--muted);cursor:pointer}
-.sg-chat.vs-chclear:hover{color:var(--link)}/* CO1/CO2 (owner 2026-11-22): the composer is one rounded box, as a desktop chat's: the message on top, then a foot row with
+/* B161: in the Chat tab Clear sits beside Attach in the composer foot row, quiet like it */
+.sg-chat .ch-bar>.ch-clear{width:1.7rem;border:0;border-radius:50%;background:none;color:var(--muted)}
+.sg-chat .ch-bar>.ch-clear:hover{color:var(--accent);background:var(--panel)}
+/* CO1/CO2 (owner 2026-11-22): the composer is one rounded box, as a desktop chat's: the message on top, then a foot row with
    Attach, the Model and Method pills (each names itself before its choice) and Send at the right end */
 .sg-chat .ch-compose{flex:none;padding-top:.5rem;border-top:1px solid var(--line)}
 .sg-chat .ch-form{display:flex;flex-direction:column;gap:.25rem;margin:0;padding:.5rem .5rem .45rem;border:1px solid var(--line);border-radius:calc(var(--radius) * 1.1);
@@ -188,7 +185,7 @@
 .sg-chat .ch-attach{flex:none;width:1.7rem;height:1.7rem;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer}
 .sg-chat .ch-attach:hover,.sg-chat .ch-attach.on{color:var(--accent);background:var(--panel)}
 .sg-chat .ch-send{flex:none;width:1.95rem;height:1.95rem;display:grid;place-items:center;padding:0;border:0;border-radius:calc(var(--radius) * .7);
-  background:var(--accent);color:var(--bg);cursor:pointer}
+  background:var(--accent);color:var(--on-accent,var(--bg));cursor:pointer}
 .sg-chat .ch-send:hover{filter:brightness(1.08)}
 /* the floating chat window glows softly in the accent while the pointer is over it */
 #hydra-act-layer>.ch-win.up:not(.ch-pull){transition:transform .2s ease-out,opacity .16s,box-shadow .2s}
@@ -200,13 +197,13 @@
 
 /* notifications (notify.js; hydra-docs plans/notifications.md, designs/notifications-v2.html): one badge on the chat bubble, the
    menu above it (one row per waiting type: icon and number), and a type's list in the window layer. Tokens only */
-#hydra-act-layer>.ch-btn .nb,#hydra-act .sg-chat-btn .nb{position:absolute;top:-3px;right:-3px;box-sizing:border-box;min-width:.95rem;height:.95rem;padding:0 .25rem;
-  border-radius:999px;background:var(--accent);color:var(--bg);font:700 .62rem/.95rem var(--sans);text-align:center;box-shadow:0 0 0 2px var(--panel);pointer-events:none}
-#hydra-act .sg-chat-btn .nb{top:1px;right:1px}
-#hydra-act-layer>.ch-btn .nb.dotonly,#hydra-act .sg-chat-btn .nb.dotonly{min-width:.6rem;width:.6rem;height:.6rem;padding:0;top:2px;right:2px}
-#hydra-act .sg-chat-btn .nb.dotonly{top:6px;right:6px}
-#hydra-act-layer>.ch-btn .nb.err,#hydra-act .sg-chat-btn .nb.err{background:var(--red)}
-#hydra-act-layer>.ch-btn .nb.ask,#hydra-act .sg-chat-btn .nb.ask{background:var(--warnline);animation:nt-pulse 1.8s ease-in-out infinite}
+#hydra-act-layer>.ch-btn .nb,#hydra-act .sg-chat-btn .nb,#hydra-act .mr-bell .nb{position:absolute;top:-3px;right:-3px;box-sizing:border-box;min-width:.95rem;height:.95rem;padding:0 .25rem;
+  border-radius:999px;background:var(--accent);color:var(--on-accent,var(--bg));font:700 .62rem/.95rem var(--sans);text-align:center;box-shadow:0 0 0 2px var(--panel);pointer-events:none}
+#hydra-act .sg-chat-btn .nb,#hydra-act .mr-bell .nb{top:1px;right:1px}
+#hydra-act-layer>.ch-btn .nb.dotonly,#hydra-act .sg-chat-btn .nb.dotonly,#hydra-act .mr-bell .nb.dotonly{min-width:.6rem;width:.6rem;height:.6rem;padding:0;top:2px;right:2px}
+#hydra-act .sg-chat-btn .nb.dotonly,#hydra-act .mr-bell .nb.dotonly{top:6px;right:6px}
+#hydra-act-layer>.ch-btn .nb.err,#hydra-act .sg-chat-btn .nb.err,#hydra-act .mr-bell .nb.err{background:var(--red)}
+#hydra-act-layer>.ch-btn .nb.ask,#hydra-act .sg-chat-btn .nb.ask,#hydra-act .mr-bell .nb.ask{background:var(--warnline);animation:nt-pulse 1.8s ease-in-out infinite}
 @keyframes nt-pulse{0%,100%{box-shadow:0 0 0 2px var(--panel),0 0 0 2px transparent}50%{box-shadow:0 0 0 2px var(--panel),0 0 0 6px color-mix(in srgb,var(--warnline) 35%,transparent)}}
 #hydra-act-layer>.nt-menu{position:fixed;z-index:2;box-sizing:border-box;min-width:92px;padding:.25rem;display:flex;flex-direction:column;gap:1px;pointer-events:auto;
   border:1px solid var(--line);border-radius:calc(var(--radius) * .7);background:var(--panel);box-shadow:var(--mr-win-shadow)}
@@ -253,12 +250,87 @@
 #hydra-act.embedded .act-pill{bottom:auto;top:calc(50% - 18px);height:36px}
 #hydra-act.embedded .act-pill .strip{padding:0 .3rem;gap:.1rem;box-shadow:0 0 0 1px var(--line)}
 #hydra-act.embedded .act-pill .strip .si{width:30px;height:30px}
-#hydra-act.embedded .act-pill .strip .sg-sep{margin:.45rem .15rem}
 #hydra-act.embedded .act-pill .strip .si .dot{top:-4px;right:-6px;min-width:.8rem;height:.8rem;font-size:.55rem;line-height:.8rem}
-#hydra-act.embedded .sg-chat-btn .nb{top:-4px;right:-6px;min-width:.8rem;height:.8rem;font-size:.55rem;line-height:.8rem}
-#hydra-act.embedded .sg-chat-btn .nb.dotonly{top:0;right:0;min-width:.5rem;width:.5rem;height:.5rem}
+#hydra-act.embedded .sg-chat-btn .nb,#hydra-act.embedded .mr-bell .nb{top:-4px;right:-6px;min-width:.8rem;height:.8rem;font-size:.55rem;line-height:.8rem}
+#hydra-act.embedded .sg-chat-btn .nb.dotonly,#hydra-act.embedded .mr-bell .nb.dotonly{top:0;right:0;min-width:.5rem;width:.5rem;height:.5rem}
 #hydra-act .mr-initials{display:grid;place-items:center;width:100%;height:100%;color:#fff;font:600 .72rem/1 var(--sans);letter-spacing:.02em}
 
-@media(prefers-reduced-motion:reduce){#hydra-act-layer>.ch-btn .nb.ask,#hydra-act .sg-chat-btn .nb.ask{animation:none}}
+@media(prefers-reduced-motion:reduce){#hydra-act-layer>.ch-btn .nb.ask,#hydra-act .sg-chat-btn .nb.ask,#hydra-act .mr-bell .nb.ask{animation:none}}
 @media(prefers-reduced-motion:reduce){#hydra-act .act-btn,#hydra-act .act-it,#hydra-act .act-tool,#hydra-act-layer>.act-win,#hydra-act-layer>.ch-btn{transition:none}}
 @media print{#hydra-act,#hydra-act-layer{display:none}}
+/* B68: the pill's inner padding matches on both sides (the chat's dot hangs past its icon) and the pill stands clear of the circle */
+#hydra-act .act-pill .strip{padding:0 .6rem}
+#hydra-act.embedded .act-pill .strip{padding:0 .5rem}
+#hydra-act.embedded .act-pill{left:calc(100% + .75rem)}
+#hydra-act.embedded.right .act-pill{left:auto;right:calc(100% + .75rem)}
+/* B90 (owner 2026-11-27; hydra-docs plans/designs/minirail-panels.html): the pill is the actions, the bell and the hinge ‹ ›; the chat
+   is its own circle at the pill's end and always opens the chat. ‹ (and the bell) opens Waiting, › opens More (act.js `moreItems`):
+   both are `.nt-menu` panels in the layer (minirail.js `menu`), a word on each line, theme colours only */
+#hydra-act .act-pill .strip .mr-hinge{display:flex;align-items:center;margin-left:.1rem}
+#hydra-act .act-pill .strip .mr-hinge button{display:grid;place-items:center;width:22px;height:36px;padding:0;border:1px solid transparent;border-radius:999px;background:none;color:var(--muted);cursor:pointer}
+#hydra-act .act-pill .strip .mr-hinge button svg{width:16px;height:16px}
+#hydra-act .act-pill .strip .mr-hinge button:hover{color:var(--accent)}
+#hydra-act .act-pill .strip .mr-hinge button:focus-visible,#hydra-act .act-pill>.mr-chat:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#hydra-act .act-pill .strip .mr-hinge button[aria-expanded=true],#hydra-act .act-pill .strip .mr-bell[aria-expanded=true]{background:var(--soft);border-color:var(--line);color:var(--accent)}
+#hydra-act .act-pill>.mr-chat{position:relative;flex:none;box-sizing:border-box;width:var(--mr-size);height:var(--mr-size);margin-left:.6rem;display:grid;place-items:center;padding:0;touch-action:none;
+  border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--link);box-shadow:var(--mr-shadow);cursor:pointer}
+#hydra-act .act-pill>.mr-chat svg{width:24px;height:24px}
+#hydra-act .act-pill>.mr-chat.on{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 60%,transparent),var(--mr-shadow)}
+#hydra-act .act-pill>.mr-chat .nb{top:-3px;right:-3px}
+#hydra-act .act-pill>.mr-chat .nb.dotonly{top:2px;right:2px}
+#hydra-act .act-pill.ch-drop>.mr-chat{outline:2px solid var(--accent);outline-offset:2px}
+#hydra-act-layer>.nt-menu.mr-panel{width:10.5rem}
+#hydra-act-layer>.nt-menu.mr-panel .mi{width:100%;padding:.32rem .55rem;color:var(--link)}
+#hydra-act-layer>.nt-menu.mr-panel .mi .nm{font-weight:500;color:var(--ink)}
+#hydra-act-layer>.nt-menu.mr-panel .mi:hover,#hydra-act-layer>.nt-menu.mr-panel .mi:focus-visible{background:var(--soft)}
+#hydra-act-layer>.nt-menu.mr-panel .mi[aria-disabled=true]{opacity:.5;cursor:default}
+#hydra-act-layer>.nt-menu.mr-panel .mi[aria-disabled=true]:hover{background:none}
+#hydra-act.embedded .act-pill>.mr-chat{margin-left:.45rem}
+#hydra-act.embedded .act-pill>.mr-chat svg{width:16px;height:16px}
+#hydra-act.embedded .act-pill .strip .mr-hinge button{width:18px;height:30px}
+#hydra-act.embedded .act-pill>.mr-chat .nb{top:-4px;right:-6px}
+@media(max-width:640px){
+  #hydra-act,#hydra-act-layer{--mr-size:48px}
+  #hydra-act .act-btn .ico,#hydra-act .act-btn .ico svg{width:20px;height:20px}
+  #hydra-act .act-pill{left:calc(100% + .45rem)}
+  #hydra-act.right .act-pill{left:auto;right:calc(100% + .45rem)}
+  #hydra-act .act-pill .strip{padding:0 .3rem}
+  #hydra-act .act-pill .strip .si{width:36px;height:36px}
+  #hydra-act .act-pill .strip .mr-hinge button{width:18px;height:32px}
+}
+
+/* B98 */
+/* Top-bar mode: the button stood 4px from the bar's right edge; it keeps the bar's own inner gap (14px, the left content's padding) */
+#hydra-act.embedded{margin-left:-11px}
+
+/* B105: Top-bar mode: ‹ Waiting and › More pop out to the left of the rail, growing leftward from its edge */
+@keyframes mr-out-left{from{opacity:0;transform:scaleX(.55)}to{opacity:1;transform:none}}
+#hydra-act-layer>.nt-menu.mr-panel[data-from=right]{transform-origin:100% 0;animation:mr-out-left .14s ease-out}
+@media(prefers-reduced-motion:reduce){#hydra-act-layer>.nt-menu.mr-panel[data-from=right]{animation:none}}
+
+/* B113 */
+/* Settings > Bar: Bottom and Desktop. Desktop: the taskbar's tray stands in for the rail (windows open above it), so the rail and the chat's bubble stay out of sight; a bar at the foot lifts the chat's sheet */
+#hydra-act{display:var(--mr-rail-display,block)}
+#hydra-act[hidden]{display:none}
+#hydra-act-layer>.ch-btn{display:var(--mr-chatbtn,grid)}
+#hydra-act-layer>.ch-btn[hidden]{display:none}
+@media(max-width:640px){#hydra-act-layer>.ch-win.ch-sheet{bottom:calc(var(--ch-bot,0px) + var(--bar-lift,0px))}}
+#hydra-act-layer>.nt-menu.mr-panel[data-from=up]{transform-origin:100% 100%}
+
+/* B123 */
+/* Top bar: the rail and its panels lie over the window bar, whose drag region (app-region) would take every press in it: they are no-drag */
+#hydra-act,#hydra-act *,#hydra-act-layer>*,#hydra-act-layer>* *{app-region:no-drag;-webkit-app-region:no-drag}
+/* a count's bubble sits above the pill's border and every neighbour: its own stacking, and the panel colour round it so the border does not meet its edge */
+#hydra-act .act-pill .strip .si:has(>.dot){z-index:5}
+#hydra-act .act-pill .strip .mr-bell:has(>.nb){z-index:5}
+#hydra-act .act-pill .strip .si .dot,#hydra-act .act-pill .strip .nb{z-index:5;box-shadow:0 0 0 2px var(--panel)}
+#hydra-act.embedded .act-pill .strip .si .dot{top:-6px;right:-7px}
+#hydra-act.embedded .mr-bell .nb:not(.dotonly){top:-6px;right:-7px}
+
+/* B128 */
+/* ‹ folds the pill's actions into the hinge (bell, hinge and chat stay); pressing it again (now ›) extends them */
+#hydra-act .act-pill .strip>.si:not(.mr-bell){transition:width .22s ease,margin .22s ease,opacity .16s ease,visibility 0s}
+#hydra-act.hf .act-pill .strip>.si:not(.mr-bell){width:0;min-width:0;margin-inline:-.075rem;padding:0;border-width:0;opacity:0;overflow:hidden;visibility:hidden;pointer-events:none;transition:width .2s ease,margin .2s ease,opacity .12s ease,visibility 0s .2s}
+#hydra-act.hf .act-pill .strip .mr-fold{max-width:0;opacity:0;visibility:hidden;margin-right:-.15rem;transition:max-width .2s ease,opacity .12s ease,visibility 0s .2s}
+#hydra-act .act-pill .strip .mr-hinge button[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){#hydra-act .act-pill .strip>.si:not(.mr-bell),#hydra-act.hf .act-pill .strip>.si:not(.mr-bell){transition:none}}

@@ -38,6 +38,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from hydra.records import query
+from hydra.api import sources as kept
+from hydra.sources import structure
 from hydra.schema import loader as schema
 from hydra.archive import layout, resources
 from hydra.build.run import ensure_built
@@ -210,6 +212,28 @@ def show_for(root, ids, fmt: str = "text") -> dict | None:
     return None
 
 
+def structure_main(root: Path, ids: list[str], rebuild: bool, fmt: str) -> int:
+    """`hydra-ctl sources [<dir>] structure <source-id>... [--rebuild]`: build (or show) each kept source's
+    `structure.json` (spans by rules; see hydra.sources.structure) and say how many spans of each kind it holds."""
+    if not ids:
+        raise SystemExit("hydra: structure: give a source id (`hydra-ctl sources` lists them)")
+    out = []
+    for sid in ids:
+        try:
+            doc = kept.build_structure(root, sid, rebuild)
+        except kept.IngestError as e:
+            raise SystemExit(f"hydra: {e}") from None
+        out.append({"source": sid, "adapter": doc["adapter"], "built": doc["built"], "spans": len(doc["spans"]),
+                    "kinds": structure.counts(doc["spans"])})
+    if fmt == "json":
+        sys.stdout.write(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
+    else:
+        for o in out:
+            print(f"{o['source']}: {o['adapter']}, {o['spans']} spans: "
+                  + ", ".join(f"{k} {n}" for k, n in o["kinds"].items()))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="hydra-ctl sources",
                                  description="The sources the archive's entities cite, and who cites each.")
@@ -220,9 +244,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--format", choices=("text", "json"), default="text")
     ap.add_argument("--ascii", action="store_true", help="|-- \\-- | instead of box-drawing")
     query.add_search_flags(ap)
+    ap.add_argument("--rebuild", action="store_true", help="with `structure`: build again even when the stored one is current")
     a = ap.parse_intermixed_args(argv)
     words = list(a.words)
     lead = words.pop(0) if words and resources.names_archive(words[0]) else None
+    if words and words[0] == "structure":
+        return structure_main(resources.archive(lead), words[1:], a.rebuild, a.format)
     root = ensure_built(resources.archive(lead, read_only=True))
     schema.load(root=root)
     kinds, text = query.split(words)

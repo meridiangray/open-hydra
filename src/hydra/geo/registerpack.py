@@ -21,6 +21,7 @@ import gzip
 import io
 import json
 import re
+import struct
 import zipfile
 from pathlib import Path
 
@@ -178,6 +179,152 @@ def pack_boundaries(raw: Path, dest: Path, adm0_packed: bytes, say=print) -> dic
     spool.rmdir()
     _gz(dest / "index.json.gz", {"version": registerdata.LAYERS["boundaries"]["version"], "units": index})
     return {**counts, "countries": len({u[2] for u in index})}
+
+
+LINE_TYPES, POLYGON_TYPES = (3, 13, 23), (5, 15, 25)
+
+
+def _shp_parts(shp: bytes, kinds):
+    """The parts of a shapefile's polylines (types 3, 13, 23) or polygons (5, 15, 25), one list of parts [[lon, lat], ...]
+    per record, in order (None for a null shape or another type): the format's header, then each record's box, part
+    starts and points."""
+    pos = 100
+    while pos + 8 <= len(shp):
+        n = struct.unpack(">i", shp[pos + 4:pos + 8])[0] * 2
+        body = shp[pos + 8:pos + 8 + n]
+        pos += 8 + n
+        if len(body) < 44 or struct.unpack("<i", body[:4])[0] not in kinds:
+            yield None
+            continue
+        parts, points = struct.unpack("<ii", body[36:44])
+        starts = list(struct.unpack(f"<{parts}i", body[44:44 + 4 * parts])) + [points]
+        xy = struct.unpack(f"<{2 * points}d", body[44 + 4 * parts:44 + 4 * parts + 16 * points])
+        yield [[[xy[2 * i], xy[2 * i + 1]] for i in range(a, b)] for a, b in zip(starts, starts[1:])]
+
+
+def _shp_lines(shp: bytes):
+    return _shp_parts(shp, LINE_TYPES)
+
+
+def _dbf_rows(dbf: bytes, want, encoding: str = "latin-1"):
+    """The `want` fields of a dBase file's rows, as strings."""
+    n, head, size = struct.unpack("<xxxxIHH", dbf[:12])
+    fields, i = [], 32
+    while dbf[i] != 0x0D:
+        fields.append((dbf[i:i + 11].split(bytes(1))[0].decode("ascii"), dbf[i + 16]))
+        i += 32
+    for r in range(n):
+        rec, p, row = dbf[head + r * size:head + (r + 1) * size], 1, {}
+        for name, ln in fields:
+            if name in want:
+                row[name] = rec[p:p + ln].decode(encoding, "replace").strip(" \x00")
+            p += ln
+        yield row
+
+
+MAJOR_ROADS = ("Major Highway", "Beltway", "Bypass")
+
+
+def pack_roads(raw: bytes) -> bytes:
+    """Natural Earth 1:10m roads (the zip of its shapefile) -> lines with their class `c`: "a" a major highway (a
+    beltway, a bypass), "b" any other road. Ferry routes are not roads and are left out. Coordinates to 3 decimals."""
+    shp, dbf = _shp_zip(raw)
+    out = []
+    for lines, row in zip(_shp_lines(shp), _dbf_rows(dbf, ("featurecla", "type"))):
+        if not lines or row["featurecla"] == "Ferry":
+            continue
+        lines = [[[round(x, DECIMALS - 2), round(y, DECIMALS - 2)] for x, y in ln] for ln in lines if len(ln) > 1]
+        if lines:
+            out.append({"type": "Feature", "geometry": {"type": "LineString", "coordinates": lines[0]} if len(lines) == 1
+                        else {"type": "MultiLineString", "coordinates": lines},
+                        "properties": {"c": "a" if row["type"] in MAJOR_ROADS else "b"}})
+    return registerdata._doc("roads", out)
+
+
+def _shp_zip(raw: bytes):
+    """A zip's shapefile and dBase file, as bytes."""
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        names = {Path(n).suffix.lower(): n for n in z.namelist()}
+        return z.read(names[".shp"]), z.read(names[".dbf"])
+
+
+def _ring_area(r: list) -> float:
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(r, r[1:])) / 2
+
+
+def _polygons(parts: list) -> list:
+    """A shapefile polygon's rings as polygons [exterior, hole, ...]: a clockwise ring (negative area) is an exterior,
+    a counter-clockwise one a hole of the exterior before it."""
+    out = []
+    for r in parts:
+        if len(r) < 4:
+            continue
+        if _ring_area(r) < 0 or not out:
+            out.append([r])
+        else:
+            out[-1].append(r)
+    return out
+
+
+def _box_of(poly: list) -> list:
+    xs, ys = [p[0] for p in poly[0]], [p[1] for p in poly[0]]
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def _same_lake(a: dict, b: dict) -> bool:
+    """A lake of a supplement that is one of the 10m set's: the same name over boxes that meet, or a box within 0.01 degree
+    of the same."""
+    (n0, x), (n1, y) = a, b
+    meet = x[0] <= y[2] and y[0] <= x[2] and x[1] <= y[3] and y[1] <= x[3]
+    return meet and ((bool(n0) and n0.lower() == n1.lower()) or all(abs(u - v) < 0.01 for u, v in zip(x, y)))
+
+
+def pack_lakes(*raws: bytes) -> bytes:
+    """Natural Earth's lakes (the zips of their shapefiles: the 10m set first, then its supplements) -> polygons with their
+    `z`, the map zoom Natural Earth shows the lake from. A supplement's lake that is already in an earlier set is left
+    out. Coordinates to 4 decimals."""
+    out, seen = [], []
+    for raw in raws:
+        shp, dbf = _shp_zip(raw)
+        got = []
+        for parts, row in zip(_shp_parts(shp, POLYGON_TYPES), _dbf_rows(dbf, ("name", "min_zoom"), "utf-8")):
+            polys = _polygons(parts) if parts else []
+            if not polys:
+                continue
+            box = [min(b[i] for b in map(_box_of, polys)) if i < 2 else max(b[i] for b in map(_box_of, polys)) for i in range(4)]
+            if any(_same_lake((row["name"], box), s) for s in seen):
+                continue
+            try:
+                z = float(row["min_zoom"])
+            except ValueError:
+                z = 7.0
+            polys = [[[[round(x, DECIMALS - 1), round(y, DECIMALS - 1)] for x, y in r] for r in poly] for poly in polys]
+            got.append((row["name"], box))
+            out.append({"type": "Feature", "geometry": {"type": "Polygon", "coordinates": polys[0]} if len(polys) == 1
+                        else {"type": "MultiPolygon", "coordinates": polys}, "properties": {"z": z}})
+        seen += got
+    return registerdata._doc("lakes", out)
+
+
+def pack_rivers(*raws: bytes) -> bytes:
+    """Natural Earth's rivers (the zips of their shapefiles: the 1:10m centerlines first, then its North America and Europe
+    supplements) -> lines with their `z`, the map zoom Natural Earth shows the river from. A lake's centerline and a canal
+    are left out (the lakes layer draws the lake; a canal is no river). Coordinates to 3 decimals."""
+    out = []
+    for raw in raws:
+        shp, dbf = _shp_zip(raw)
+        for lines, row in zip(_shp_lines(shp), _dbf_rows(dbf, ("featurecla", "min_zoom"), "utf-8")):
+            if not lines or not row["featurecla"].startswith(("River", "Intermittent")):
+                continue
+            try:
+                z = float(row["min_zoom"])
+            except ValueError:
+                z = 7.0
+            lines = [[[round(x, DECIMALS - 2), round(y, DECIMALS - 2)] for x, y in ln] for ln in lines if len(ln) > 1]
+            if lines:
+                out.append({"type": "Feature", "geometry": {"type": "LineString", "coordinates": lines[0]} if len(lines) == 1
+                            else {"type": "MultiLineString", "coordinates": lines}, "properties": {"z": z}})
+    return registerdata._doc("rivers", out)
 
 
 def pack_settlements(raw: Path, dest: Path, say=print) -> dict:

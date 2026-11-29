@@ -8,7 +8,8 @@ from typing import Literal
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from hydra.archive import history, io, layout, writelock
+from hydra.archive import io, layout, writelock
+from hydra.archive.history import store as history
 from hydra.api import Ctx, Plan, Registry, operation
 from hydra.cli import init as hinit
 

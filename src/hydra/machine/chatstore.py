@@ -22,7 +22,10 @@ import time
 from pathlib import Path
 
 from hydra.machine import userdirs
-from hydra.archive import history, layout
+from hydra.archive import layout
+from hydra.archive.history import store as history
+from hydra.records import keeping
+from hydra.universe import redirects
 
 SUB = "chats"
 ARCHIVE_THREAD = "archive"
@@ -128,6 +131,8 @@ def attach(root, entity, who: str | None = None) -> str:
         raise ChatError("There is no chat to attach yet.")
     rel = f"{layout.INTERNAL}/{SUB}/{sid}.jsonl"
     with history.hold(root, "Attach chat", who=who):
+        if _thread(entity) != ARCHIVE_THREAD:
+            keeping.keep(root, _thread(entity), by="chat")    # the archive keeps it under the entry's body: published first
         dest = Path(root) / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text("".join(json.dumps(m, ensure_ascii=False) + "\n" for m in msgs), encoding="utf-8")
@@ -135,5 +140,8 @@ def attach(root, entity, who: str | None = None) -> str:
 
 
 def attached(root, entity) -> list[tuple[str, list[dict]]]:
-    d = Path(root) / layout.INTERNAL / SUB
-    return [(f.stem, _read(f)) for f in _files(d, _thread(entity))]
+    """The sessions attached to the archive for this entry, oldest first; a merged entry's include those attached under
+    the bodies redirected to it."""
+    d, thread = Path(root) / layout.INTERNAL / SUB, _thread(entity)
+    threads = redirects.gathered(root, thread) if thread != ARCHIVE_THREAD else [thread]
+    return [(f.stem, _read(f)) for f in sorted((f for t in threads for f in _files(d, t)), key=lambda f: f.name)]

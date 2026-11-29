@@ -6,6 +6,7 @@ import shutil
 
 import pytest
 
+from hydra import media
 from hydra.enrich import enrichlog, suggest
 from hydra.archive import layout
 from hydra.review import verdicts as vd
@@ -47,12 +48,12 @@ def compare(root, ann, rows):
     suggest.probe(root, ann, "wikidata", fetchers=FETCH)
     diff = suggest._read_probe(root, "wikidata", ann)["mapped"]["diff"]
     pick = [i for i, d in enumerate(diff) if d["property"] in rows]
-    return suggestview.apply(root, ann, "wikidata", {"rows": pick})
+    return suggestview.apply(root, ann, "wkd", {"rows": pick})
 
 
 def portrait(root, ann):
     suggest.probe(root, ann, "commons", fetchers=FETCH)
-    return suggestview.apply(root, ann, "commons", {})
+    return suggestview.apply(root, ann, "cmn", {})
 
 
 def wiki_page(root, ann):
@@ -75,20 +76,22 @@ def test_portrait_ledger_names_the_file_the_rule_and_delete_removes_them_all(arc
     ann = body(arch, "Ann Lee")
     portrait(arch, ann)
     (row,) = enrichlog.read(arch, ann)
-    assert row["wrote"]["files"] == ["portraits/Ann_Lee.png"] and row["wrote"]["rules"][0]["set"] == {"portrait": "portraits/Ann_Lee.png"}
-    res = arch / layout.RESOURCES_DIR / "portraits"
-    assert (res / "Ann_Lee.png").is_file() and (res / "Ann_Lee.png.credit.json").is_file()
+    store = media.archive_store(arch)
+    (kept,) = store.list()
+    rel = f"media/{kept.name}"
+    assert row["wrote"]["files"] == [rel] and row["wrote"]["rules"][0]["set"] == {"portrait": rel}
+    assert store.head(kept.key) and store.credit(kept.key)
     assert wiki_page(arch, ann)["media"]
     pre = enrichlog.plan(arch, ann, row["id"])                                              # a preview writes nothing
-    assert pre["files"] == ["portraits/Ann_Lee.png"] and (res / "Ann_Lee.png").is_file()
+    assert pre["files"] == [rel] and store.head(kept.key)
     assert any("image" in x for x in enrichlog.lines(pre))
-    steps = len(__import__("hydra.archive.history", fromlist=["x"]).log(arch, limit=500))
+    steps = len(__import__("hydra.archive.history.store", fromlist=["x"]).log(arch, limit=500))
     out = enrichlog.delete(arch, ann, row["id"])
-    assert out["files"] == ["portraits/Ann_Lee.png"]
-    assert not (res / "Ann_Lee.png").exists() and not (res / "Ann_Lee.png.credit.json").exists()
-    assert "Ann_Lee.png" not in (arch / layout.HINTS).read_text(encoding="utf-8")
+    assert out["files"] == [rel]
+    assert store.head(kept.key) is None and list(store.list()) == []
+    assert kept.key not in (arch / layout.HINTS).read_text(encoding="utf-8")
     assert not wiki_page(arch, ann)["media"] and enrichlog.read(arch, ann) == []
-    from hydra.archive import history
+    from hydra.archive.history import store as history
     assert len(history.log(arch, limit=500)) == steps + 1                                   # one step for the delete
 
 
@@ -118,7 +121,7 @@ def test_hide_keeps_the_data_and_the_page_leaves_it_out(arch):
     shown = lambda: {b["prop"]: [v["value"] for v in b["values"]] for b in wiki_page(arch, ann)["infobox"]}
     assert shown()["birthDate"] and shown()["deathDate"]
     out = enrichlog.hide(arch, ann, row["id"])
-    assert out["hidden"] and f"hide-{ann}.{row['id']}" in vd.load(arch)[0]
+    assert out["hidden"] and f"hdn-{ann}.{row['id']}" in vd.load(arch)[0]
     assert "birthDate" not in shown() and "deathDate" not in shown() and shown()                  # the rest of the page stays
     assert enrichlog.entries(arch, ann)[0]["hidden"]
     assert any(r["id"] == "Q42" for r in json.loads((arch / "collections" / "wikidata.json").read_text(encoding="utf-8")))
@@ -134,7 +137,7 @@ def test_hidden_portrait_leaves_the_page_but_not_the_disk(arch):
     (row,) = enrichlog.read(arch, ann)
     enrichlog.hide(arch, ann, row["id"])
     assert not wiki_page(arch, ann)["media"] and not wiki_page(arch, ann)["images"]
-    assert (arch / layout.RESOURCES_DIR / "portraits" / "Ann_Lee.png").is_file()
+    assert list(media.archive_store(arch).list())                                         # the file stays in the store
 
 
 def test_lead_section_is_logged_and_deleted(arch, monkeypatch):
@@ -144,7 +147,7 @@ def test_lead_section_is_logged_and_deleted(arch, monkeypatch):
     monkeypatch.setattr(sources, "fetch", lambda root, url: {"source_id": "doc-ann-lee"})
     ann = body(arch, "Ann Lee")
     suggest.probe(arch, ann, "wikipedia", fetchers=FETCH)
-    suggestview.apply(arch, ann, "wikipedia", {})
+    suggestview.apply(arch, ann, "wkp", {})
     (row,) = enrichlog.read(arch, ann)
     assert row["label"] == "Lead" and row["source"]["rev"] == "1234" and len(row["wrote"]["sections"]) == 1
     assert articles.load(arch, ann)
@@ -162,7 +165,7 @@ def test_match_pin_is_logged_through_the_mcp_path(arch, monkeypatch):
     kept = json.loads(f.read_text(encoding="utf-8"))
     kept["mapped"] = {"candidates": [cand]}
     f.write_text(json.dumps(kept), encoding="utf-8")
-    out = ms.apply(arch, bo, "wikidata-find", {"candidate": 0}, confirm=True)
+    out = ms.apply(arch, bo, "wkf", {"candidate": 0}, confirm=True)
     assert out["tool"] == "pin_upstream"
     (row,) = enrichlog.read(arch, bo)
     assert row["label"] == "Match" and any(c["property"] == "upstream" and "wikidata:Q43" in c["added"] for c in row["wrote"]["claims"])
@@ -174,11 +177,11 @@ def test_match_pin_is_logged_through_the_mcp_path(arch, monkeypatch):
 def test_reset_forgets_dismissals_and_kept_answers_and_writes_no_records(arch):
     ann = body(arch, "Ann Lee")
     suggest.probe(arch, ann, "wikidata", fetchers=FETCH)
-    suggest.dismiss(arch, ann, "wikipedia")
+    suggest.dismiss(arch, ann, "wkp")
     recs = (arch / "collections" / "case.json").read_text(encoding="utf-8")
     assert "wikipedia" not in {s["rule"] for s in suggest.suggestions(arch, ann)}
     plan = enrichlog.reset_plan(arch, ann)
-    assert plan["dismissed"] == ["wikipedia"] and any("wikidata" in p for p in plan["probes"])
+    assert plan["dismissed"] == ["wkp"] and any("wikidata" in p for p in plan["probes"])
     enrichlog.reset(arch, ann)
     assert "wikipedia" in {s["rule"] for s in suggest.suggestions(arch, ann)}
     assert not suggest._cache_file(arch, "wikidata", ann).exists()
@@ -191,8 +194,9 @@ def test_the_band_has_all_tabs_and_added_rows_with_hide_and_delete(arch):
     compare(arch, ann, {"birthDate"})
     page = suggest._page(arch, ann)[1]
     got = suggestview.band(arch, page)
-    for t in ("graduate", "enrich", "link"):
+    for t in ("graduate", "enrich"):
         assert f"data-tab='{t}'" in got
+    assert "data-tab='link'" not in got                                 # Link folded into Enrich (owner, CZ543)
     assert "<details class=sg-hist><summary>Added <small>1</small>" in got and "class=ad-hide" in got and "class=ad-del" in got and "class=sg-reset" in got
     assert "row sg-rename" in got                                           # Transform's Rename, the first row of its list
     assert "Compare" in got and "Born 1952-03-11" in got or "Born" in got
@@ -206,8 +210,8 @@ def test_preview_of_delete_and_reset(arch):
     portrait(arch, ann)
     (row,) = enrichlog.read(arch, ann)
     pv = suggestview.preview(arch, ann, "delete", row["id"])
-    assert pv["apply"]["enabled"] and "Ann_Lee.png" in pv["html"] and pv["op"] == "/suggest/delete"
-    assert (arch / layout.RESOURCES_DIR / "portraits" / "Ann_Lee.png").is_file()
+    assert pv["apply"]["enabled"] and row["wrote"]["files"][0].rsplit("/", 1)[-1] in pv["html"] and pv["op"] == "/suggest/delete"
+    assert list(media.archive_store(arch).list())                                         # the file stays in the store
     rs = suggestview.preview(arch, ann, "reset")
     assert rs["op"] == "/suggest/reset" and rs["apply"]["enabled"]                     # the kept Commons answer
 
@@ -230,7 +234,7 @@ def test_hide_leaves_a_value_the_archives_own_record_also_states(arch):
     assert shown() == ["1952-03-11"]
     enrichlog.hide(arch, ann, row["id"])
     assert shown() == ["1952-03-11"]                                                       # still stated by the own record
-    d = next(x for x in reviewqueue.decided(arch) if x["key"] == f"hide-{ann}.{row['id']}")
+    d = next(x for x in reviewqueue.decided(arch) if x["key"] == f"hdn-{ann}.{row['id']}")
     assert d["g"] == "hide" and d["said"] == "Hidden" and d["q"].startswith("Compare from Wikidata Q42 on Ann Lee")
 
 
@@ -281,8 +285,8 @@ def test_purge_keeps_the_match_when_asked_and_what_an_own_source_states(arch):
 def test_purge_preview_and_ledger_lines_go_too(arch):
     ann = body(arch, "Ann Lee")
     compare(arch, ann, {"birthDate"})
-    suggest.dismiss(arch, ann, "wikipedia")
-    suggest.dismiss(arch, ann, "wikidata")
+    suggest.dismiss(arch, ann, "wkp")
+    suggest.dismiss(arch, ann, "wkd")
     assert enrichlog.read(arch, ann)
     pv = suggestview.preview(arch, ann, "purge")
     assert pv["op"] == "/suggest/purge" and pv["apply"]["enabled"] and "pg-forget" in pv["html"]

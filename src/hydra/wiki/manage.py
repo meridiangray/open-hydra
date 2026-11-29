@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml
 
 from hydra.wiki import declared
-from hydra.wiki.views import methods as views, methods as v
+from hydra.wiki.views import methods as views, pagectx
 from hydra.wiki.look import badges
 
 FILE = "wiki.yaml"
@@ -65,7 +65,7 @@ def badge_report(w) -> list[dict]:
     for b, p in w.pages.items():
         if b not in w.listed:
             continue
-        for k in badges.derive(w, p, v.Ctx(w, None, p)):
+        for k in badges.derive(w, p, pagectx.Ctx(w, None, p)):
             hit.setdefault(k, []).append(w.title(b))
     rs = w.reg.badges
     return sorted(({"key": k, "label": r.get("label", k), "group": r["group"], "icon": r.get("icon", ""), "tip": r.get("tip", ""),

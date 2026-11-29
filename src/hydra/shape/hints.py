@@ -4,13 +4,12 @@ Moved down from cli/hints.py so the wiki, the MCP server and the suggestions sha
 argv parsing and the numbered listing. `flow` (one-line YAML) lives in rules.py, which enrichlog also reads."""
 from __future__ import annotations
 
-import filecmp
 import re
-import shutil
 from pathlib import Path
 
 import yaml
 
+from hydra import media
 from hydra.checks import lint
 from hydra.build import run as build
 from hydra.schema import loader as schema
@@ -29,8 +28,9 @@ def _hits(root: Path) -> dict[int, int] | None:
     return rules.image_reach(root)
 
 
-def place_image(root: Path, image: Path, kind: str) -> str:
-    """The image's path inside .hydra/resources/, copying it there if it is not."""
+def place_image(root: Path, image: Path, kind: str, credit: dict | None = None) -> str:
+    """The image's path inside .hydra/resources/: `media/<sha256>.<ext>`, put in the archive's media store (with its
+    `credit` beside it) unless it already is a named file there (an icon, a brand file) and has no credit to keep."""
     base = (root / layout.RESOURCES_DIR).resolve()
     src = image.expanduser().resolve()
     if not src.is_file() and not image.is_absolute() and (base / image).is_file():
@@ -39,16 +39,9 @@ def place_image(root: Path, image: Path, kind: str) -> str:
         raise SystemExit(f"hydra: {image} not found (here or in {layout.RESOURCES_DIR}/)")
     if src.suffix.lower() not in IMAGE_TYPES:
         raise SystemExit(f"hydra: {image.name} is not an image ({', '.join(IMAGE_TYPES)})")
-    if src.is_relative_to(base):
+    if src.is_relative_to(base) and not credit:
         return src.relative_to(base).as_posix()
-    dest = base / FOLDER[kind] / src.name
-    if dest.exists() and not filecmp.cmp(src, dest, shallow=False):
-        raise SystemExit(f"hydra: a different {dest.name} is already in {layout.RESOURCES_DIR}/{FOLDER[kind]}/; "
-                         "rename your file, or point at the one there")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if not dest.exists():
-        shutil.copyfile(src, dest)
-    return dest.relative_to(base).as_posix()
+    return media.resource_path(media.archive_store(root).put(src, credit=credit))
 
 
 def set_rule(root: Path, kind: str, image: Path, match: dict, no_build: bool, say) -> int:

@@ -1,13 +1,13 @@
 exit 0
 merges   7
-    row                      record                          record                         conflict   group
-    merge-066d9939fe71d116   fairbank-condensed:re-lantern   operations:re-casa-tranquila              grp-f02b35b32e4f
-    merge-3598fff283eb78c8   dce:p-hawthorne-dce             hawthorne:p-wal                           grp-61d982602391
-    merge-3748255fe8342c41   operations:re-casa-tranquila    sess-96cfcd44:re-lantern                  grp-f02b35b32e4f
-    merge-5da8c9fc07d8e6d9   hawthorne:re-wright             sess-96cfcd44:re-lantern                  grp-e204750ecfd1
-    merge-769e331edc25fd7b   fairbank-condensed:re-lantern   hawthorne:re-wright                       grp-e204750ecfd1
-    merge-94f635c0a0c838c2   hawthorne:re-wright             operations:re-casa-tranquila              grp-e204750ecfd1
-    merge-edfc1285293ae43d   hawthorne:org-hawthorne         hawthorne:p-wal                           grp-61d982602391
+    row                    record                          record                         conflict   group
+    mrg-066d9939fe71d116   fairbank-condensed:re-lantern   operations:re-casa-tranquila              grp-f02b35b32e4f
+    mrg-3598fff283eb78c8   dce:p-hawthorne-dce             hawthorne:p-wal                           grp-61d982602391
+    mrg-3748255fe8342c41   operations:re-casa-tranquila    sess-96cfcd44:re-lantern                  grp-f02b35b32e4f
+    mrg-5da8c9fc07d8e6d9   hawthorne:re-wright             sess-96cfcd44:re-lantern                  grp-e204750ecfd1
+    mrg-769e331edc25fd7b   fairbank-condensed:re-lantern   hawthorne:re-wright                       grp-e204750ecfd1
+    mrg-94f635c0a0c838c2   hawthorne:re-wright             operations:re-casa-tranquila              grp-e204750ecfd1
+    mrg-edfc1285293ae43d   hawthorne:org-hawthorne         hawthorne:p-wal                           grp-61d982602391
 
 references   3
     row                    record                            field                  value            candidates
@@ -25,25 +25,25 @@ references   3
         3  Hawthorne Organization   Organization   hawthorne:org-hawthorne
 
 placements   20
-    row                      record                        parent                       placed by
-    place-19202a95a80fdbb2   sess-96cfcd44:p-linda         hawthorne:org-hawthorne      Membership (several parents)
-    place-2288236df9cd1e45   hawthorne:p-tyler             hawthorne:p-jordan           rules: Member below Leader
-    place-2ca7765dc7156c69   consortium:p-gizmo            consortium:p-elias           rules: Member below Leader
-    place-47cac83bd48b8db8   hawthorne:p-sasha             hawthorne:co-carwash         Employment (several parents)
-    place-49b92199653edbd0   hawthorne:re-wright           hawthorne:p-sasha            Ownership (several parents)
-    place-568c63c058486365   hawthorne:p-mitch             hawthorne:p-jake             rules: Member below Leader
-    place-5b169226dffa4869   hawthorne:p-kemp              hawthorne:p-jordan           rules: Member below Leader
-    place-614cb3271fae2774   hawthorne:p-kyle              hawthorne:p-jake             rules: Second-in-command below Leader
-    place-664f8eab2a47cdb5   hawthorne:p-jordan            hawthorne:org-hawthorne      Membership (several parents)
-    place-75aa9f5c4c3d61ab   consortium:p-nino             consortium:p-elias           rules: Member below Leader
-    place-7688e39b8950ab38   hawthorne:p-wal               hawthorne:org-hawthorne      Membership (several parents)
-    place-ab2bdb1e5dd80682   sess-96cfcd44:p-glen          sess-96cfcd44:org-fairbank   Membership (several parents)
-    place-afb54845b2385cd6   hawthorne:p-leroy             hawthorne:p-jake             rules: Member below Leader
-    place-c23e68ca2a6df2ee   consortium:p-nodune           consortium:p-elias           rules: Member below Leader
-    place-c44be4e038731f34   hawthorne:p-hugh              hawthorne:p-jordan           rules: Member below Leader
-    place-ce34932344a9f6a0   sess-96cfcd44:p-fairbank      sess-96cfcd44:org-fairbank   Membership (several parents)
-    place-d19d8da95986f1fe   sess-96cfcd44:p-marty         sess-96cfcd44:co-loyal       Employment (several parents)
-    place-d3771981d44f8773   hawthorne:p-freddie           hawthorne:p-jake             rules: Member below Leader
-    place-f538bf87fe28dde5   sess-96cfcd44:p-chad-maddox   sess-96cfcd44:p-fairbank     rules: Member below Leader
-    place-f7ef5439ab4c1150   sess-96cfcd44:p-dexter        sess-96cfcd44:p-fairbank     rules: Member below Leader
+    row                    record                        parent                       placed by
+    plu-19202a95a80fdbb2   sess-96cfcd44:p-linda         hawthorne:org-hawthorne      Membership (several parents)
+    plu-2288236df9cd1e45   hawthorne:p-tyler             hawthorne:p-jordan           rules: Member below Leader
+    plu-2ca7765dc7156c69   consortium:p-gizmo            consortium:p-elias           rules: Member below Leader
+    plu-47cac83bd48b8db8   hawthorne:p-sasha             hawthorne:co-carwash         Employment (several parents)
+    plu-49b92199653edbd0   hawthorne:re-wright           hawthorne:p-sasha            Ownership (several parents)
+    plu-568c63c058486365   hawthorne:p-mitch             hawthorne:p-jake             rules: Member below Leader
+    plu-5b169226dffa4869   hawthorne:p-kemp              hawthorne:p-jordan           rules: Member below Leader
+    plu-614cb3271fae2774   hawthorne:p-kyle              hawthorne:p-jake             rules: Second-in-command below Leader
+    plu-664f8eab2a47cdb5   hawthorne:p-jordan            hawthorne:org-hawthorne      Membership (several parents)
+    plu-75aa9f5c4c3d61ab   consortium:p-nino             consortium:p-elias           rules: Member below Leader
+    plu-7688e39b8950ab38   hawthorne:p-wal               hawthorne:org-hawthorne      Membership (several parents)
+    plu-ab2bdb1e5dd80682   sess-96cfcd44:p-glen          sess-96cfcd44:org-fairbank   Membership (several parents)
+    plu-afb54845b2385cd6   hawthorne:p-leroy             hawthorne:p-jake             rules: Member below Leader
+    plu-c23e68ca2a6df2ee   consortium:p-nodune           consortium:p-elias           rules: Member below Leader
+    plu-c44be4e038731f34   hawthorne:p-hugh              hawthorne:p-jordan           rules: Member below Leader
+    plu-ce34932344a9f6a0   sess-96cfcd44:p-fairbank      sess-96cfcd44:org-fairbank   Membership (several parents)
+    plu-d19d8da95986f1fe   sess-96cfcd44:p-marty         sess-96cfcd44:co-loyal       Employment (several parents)
+    plu-d3771981d44f8773   hawthorne:p-freddie           hawthorne:p-jake             rules: Member below Leader
+    plu-f538bf87fe28dde5   sess-96cfcd44:p-chad-maddox   sess-96cfcd44:p-fairbank     rules: Member below Leader
+    plu-f7ef5439ab4c1150   sess-96cfcd44:p-dexter        sess-96cfcd44:p-fairbank     rules: Member below Leader
 

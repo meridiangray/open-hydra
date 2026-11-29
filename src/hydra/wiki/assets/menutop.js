@@ -37,7 +37,7 @@
         if (old) old.remove();
         var f = document.getElementById('mt-find'); if (f) f.remove();
         root.removeAttribute('data-menutop-bar');
-        if (root.getAttribute('data-menu') !== 'top') return;
+        if (root.getAttribute('data-menu') !== 'top' || root.getAttribute('data-bar') === 'desktop') return;       // B113: the launcher is the menu under Bar: Desktop
         var h = document.getElementById('site'); if (!h) return;
         var s = mk('nav', {id: ID, 'aria-label': 'Main menu'});     // the strip's gaps still drag the window; only its buttons are ignored (below)
         var sep = function () { if (s.lastChild && !s.lastChild.classList.contains('mt-sep')) s.appendChild(mk('span', {class: 'mt-sep', 'aria-hidden': 'true'})); };
@@ -57,18 +57,32 @@
         var si = h.querySelector('.find-ic'); if (si) sb.innerHTML = si.innerHTML;
         sb.addEventListener('click', function () { search(sb, h); });
         s.appendChild(sb);
-        [].forEach.call(h.querySelectorAll('.tools .row>a, .tools .row>button.mode'), function (x) {
-            s.appendChild(copy(x, x.classList.contains('mode') ? 'Light or dark' : ''));
-        });
+        [].forEach.call(h.querySelectorAll('.tools .row>a'), function (x) { s.appendChild(copy(x, '')); });
         [].forEach.call(s.querySelectorAll('a, button'), function (x) { x.setAttribute('data-webview-ignore', ''); });   // owner 2026-11-20: the window must drag from the bar around the icons
         var bar = root.hasAttribute('data-hydra-desktop') && document.getElementById('hydra-windowbar');
         if (bar) { bar.insertBefore(s, bar.querySelector('.window-title')); root.setAttribute('data-menutop-bar', ''); }
         else document.body.insertBefore(s, document.body.firstChild);
     }
+    /* B113: every entry of the rail's nav table as the page drew it (frame.py `group`: the list and its icon tiles come from one loop); the
+       taskbar's launcher reads this, it keeps no menu of its own: [{group, title, href, soon, cur, svg}] */
+    window.hydraNavEntries = function () {
+        var out = [], h = document.getElementById('site');
+        if (!h) return out;
+        [].forEach.call(h.querySelectorAll('nav .navgroup'), function (g) {
+            var head = g.querySelector('h2'), tiles = g.querySelector('.ri');
+            if (!tiles) return;
+            [].forEach.call(tiles.children, function (t) {
+                var a = t.tagName === 'A', tl = t.querySelector('.tl'), svg = t.querySelector('svg');
+                out.push({group: head ? head.textContent.trim() : '', title: tl ? tl.textContent : (t.getAttribute('aria-label') || ''), href: a ? t.getAttribute('href') : '',
+                          soon: !a, cur: t.hasAttribute('aria-current'), svg: svg ? svg.outerHTML : ''});
+            });
+        });
+        return out;
+    };
     window.hydraMenuTop = build;
     var tries = 0;
     function start() {
-        if (root.getAttribute('data-menu') !== 'top') return;
+        if (root.getAttribute('data-menu') !== 'top' || root.getAttribute('data-bar') === 'desktop') return;
         if (root.hasAttribute('data-hydra-desktop') && !document.getElementById('hydra-windowbar') && tries++ < 60) { setTimeout(start, 50); return; }
         build();
     }

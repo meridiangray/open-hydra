@@ -1,0 +1,24 @@
+name: timeline
+title: Date the events and ties a run created, as the kept sources state them
+use_when: This flow runs through Apollo and the page-flow engine; it is not done by hand. Each event and tie gets the dates its kept sentence states, at the precision written.
+guides: [rules, sources, fields, views/timeline]
+authorize: [run_check, amend_records, ask_person]
+blocks:
+  E:
+    title: The engine's steps
+    steps:
+      - code: E0
+        text: Gather the pages, records and how the text writes them
+        tool: read_source
+        do: The engine reads the run's pages, the archive's records and the shape card.
+        done: The page, record and gathered counts are in the result.
+      - code: E1
+        text: Judge each chunk of pages for dates
+        tool: check_records
+        do: The engine's model judges each chunk of pages; code checks every decision and repairs or drops the ones that fail.
+        done: Each chunk's decisions, failed checks and repairs are in the result.
+      - code: EA
+        text: Apply the checked decisions in one history step
+        tool: amend_records
+        do: The engine applies the checked decisions together.
+        done: The applied counts are in the result.

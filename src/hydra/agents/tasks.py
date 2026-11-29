@@ -31,9 +31,11 @@ import yaml
 from hydra.agents import contexts, workflows
 from hydra.machine import userdirs
 from hydra.sources import citations as hcite
-from hydra.archive import history, layout, resources, manifest, collmeta
+from hydra.archive import layout, resources, manifest, collmeta
+from hydra.archive.history import store as history, branches, rewrite
 from hydra.geo import query as gquery
 from hydra.records.holders import PROCESS_ID, _cli_holder, process_holder  # noqa: F401  (moved down; kept here)
+from hydra.records import entities
 from hydra.records.recparse import parse_records
 from hydra.universe import layer
 
@@ -483,7 +485,7 @@ def _baseline_snapshot(root: Path, task_id: str, holder: str) -> str | None:
         cur = history.auto(root, f"task {task_id}: start", who=holder)
     tag_name = f"task/{task_id}/start"
     if cur and tag_name not in history.tags(root):
-        history.tag(root, tag_name, cur)
+        branches.tag(root, tag_name, cur)
     return cur
 
 
@@ -644,7 +646,7 @@ def _known_evidence_ids(root: Path) -> set[str]:
                     known.add(v)
                     known.add(v.split(":", 1)[-1])
     if layer.is_universe(root):
-        for row in layer.read_parsed(root, "canon.jsonl", missing=[]):
+        for row in entities.built(root).rows:
             for k in ("h", "body"):
                 if row.get(k):
                     known.add(str(row[k]))
@@ -713,6 +715,23 @@ def _run_verify_hook(root: Path, task: dict, step_code: str, check_view=None) ->
         issues = _issues(rep["findings"]) + [{"code": k, "level": "error", "count": v if isinstance(v, int) else len(v)}
                                              for k, v in bad.items()]
         return {"hook": hook, "ok": rep["ok"] and not bad, "issues": issues}
+    if hook == "links_left":                           # Suggest links: every open suggestion handled, none sampled
+        from hydra.enrich import links  # lazy: cycle
+        rep = links.left(root, None, task["meta"].get("id"))
+        if not rep["swept"]:
+            return {"hook": hook, "ok": False, "hard": True,
+                    "issues": [{"code": "links_sweep not run in this task", "level": "error", "count": 1}]}
+        return {"hook": hook, "ok": rep["open"] == 0, "hard": True,
+                "issues": [{"code": "suggestions left unhandled", "level": "error", "count": rep["open"]}] if rep["open"] else []}
+    if hook.startswith("run_left:"):                   # Timeline and Finance: every date or amount finding fixed or asked
+        from hydra.structure import runcheck  # lazy: cycle
+        name = hook.split(":", 1)[1]
+        rep = runcheck.left(root, task["meta"].get("id"), name)
+        if not rep["swept"]:
+            return {"hook": hook, "ok": False, "hard": True,
+                    "issues": [{"code": f"run_check({name}) not confirmed in this task", "level": "error", "count": 1}]}
+        return {"hook": hook, "ok": rep["open"] == 0, "hard": True,
+                "issues": [{"code": f"{name} findings left", "level": "error", "count": rep["open"]}] if rep["open"] else []}
     return None
 
 
@@ -747,6 +766,7 @@ def _locate_step(task: dict, step: str, subject: str | None = None) -> tuple[dic
 
 
 EXIT_KINDS = ("skip", "resume", "goto", "fail", "use")
+HARD_HOOKS = ("links_left", "run_left:dates", "run_left:amounts")   # a step checked by one of these ticks only at 0
 
 
 def _check_exit(exit) -> str | None:
@@ -788,9 +808,15 @@ def step_task(root, task_id: str, step: str, status: str = "done", result: str =
         raise TaskError(f"say what step {it['code']} found: `result` (counts, ids, names)")
     if st in ("blocked", "skipped") and not (reason or result):
         raise TaskError(f"marking step {it['code']} {st} needs a `reason`")
+    if st in ("blocked", "skipped") and ((_spec(root, task, it["code"]) or {}).get("verify") in HARD_HOOKS):
+        raise TaskError(f"step {it['code']} has a count that must reach 0; it cannot be {st}. Run it, and ask the person "
+                        "(ask_person) about what you cannot settle")
     verification = _run_verify_hook(root, task, it["code"], check_view) if verify and st == "done" else None
     if verification and verification.get("ok") is False:
         found = ", ".join(f"{i['code']} ({i['count']})" for i in verification["issues"])
+        if verification.get("hard"):                   # a count that must be 0: no reason ticks it
+            raise TaskError(f"step {it['code']} is checked by {verification['hook']}, which still finds: {found}. "
+                            "It ticks only at 0: handle every one (fix or apply it, ask it, or find it waiting in Review)")
         if not reason:
             raise TaskError(f"step {it['code']} is checked by {verification['hook'].replace(':', ' ')}, which still "
                             f"finds: {found}. Fix them, or tick it again with `reason` explaining why each remaining "
@@ -904,7 +930,7 @@ def verify_task(root, task_id: str, check_view=None) -> dict:
     diff_summary = None
     if start_ref and head_sid:
         try:
-            diff_summary = history.describe_range(root, start_ref, head_sid)
+            diff_summary = rewrite.describe_range(root, start_ref, head_sid)
         except history.HistoryError:
             diff_summary = None
     view_reports = {}
@@ -1005,7 +1031,7 @@ def close_task(root, task_id: str, status: str = "done", summary: str = "",
         end_sid = history.auto(root, f"task {task_id}: record end_snapshot", who=holder or cur_holder) or end_sid
         tag_name = f"task/{task_id}/{status}"
         if tag_name not in history.tags(root):
-            history.tag(root, tag_name, end_sid)
+            branches.tag(root, tag_name, end_sid)
     rep = verify_task(root, task_id, check_view)
     rep["closed"] = True
     rep["end_snapshot"] = m.get("end_snapshot")

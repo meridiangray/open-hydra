@@ -6,13 +6,16 @@ An issue is `{level, code, file, where, message}`:
     warning  probably a mistake
     info     worth knowing; nothing was skipped
 
-`check(root)` finds what the files and the schema alone show (no build needed);
+`check(root)` finds what the files and the schema alone show (no build needed), among them a file the format does
+not name (`archive.unknown-file`), a rule-file key its loader does not read (`rules.unknown-key`) and, by the last
+universe build, data kept under a computed or dead H (`stores.computed-body`, `stores.dead-body`: `store_issues`);
 `build_issues(...)` adds what only a build can see (orphan verdicts, dead pins,
 hint rules that match nothing, literal and duplicate ids). Only a file that is
 not valid YAML or JSON stops a build; everything else lands here."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -20,13 +23,22 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from hydra.schema import dates, loader as schema
-from hydra.archive import archivespec, layout, resources, yamlcache, collmeta, manifest as manifest_mod
+from hydra.archive import archivespec, layout, resources, rulekeys, yamlcache, collmeta, manifest as manifest_mod
+from hydra.agents import launchers
+from hydra.enrich import castrules, suggeststate
+from hydra.geo import atlasstyle, conf as geo_conf
+from hydra.rarity import layer as rarity_layer
+from hydra.records import entities, scope, stubs
+from hydra.schema import keys as keys_mod, kinship, standards, vocab
+from hydra.shape import archetypes, domains
+from hydra.sources import kinds as source_kinds
 from hydra.identity import classify
 from hydra.identity.types import norm_text
 from hydra.records.ingest import resolve_prefixes, SCHEMA_RENAMES, parse_records, raw_records
 from hydra.review import verdicts as vd
 from hydra.shape import rules
 from hydra.structure import fold as fold_mod
+from hydra.universe import bridge, table
 
 LEVELS = ("error", "warning", "info")
 
@@ -133,6 +145,68 @@ def check(root, direction: dict | None = None) -> list[dict]:
     out += _old_layout(root)
     out += _archive_manifest(_yaml(root, layout.MANIFEST, out), root)
     out += _rules_files(root)
+    out += _rule_keys(root)
+    out += _unknown_files(root)
+    out += store_issues(root)
+    out += _unlogged(root)
+    return out
+
+
+def _unlogged(root: Path) -> list[dict]:
+    """An H-table row the change log does not explain (universe/table.unexplained): edited by hand, or written by a
+    writer that does not log."""
+    return [issue("warning", "universe.unlogged", layout.CANON, f"H-{b}",
+                  f"H-{b} changed outside the log ({layout.CHANGES}): its last row there is not its row in the H-table")
+            for b in table.unexplained(root)] if (root / layout.CANON).is_file() else []
+
+
+# The rule files whose loaders name the keys they read (archive/rulekeys.py), with each loader's READS. hints.yaml and
+# positions.yaml are held to HintsFile and PositionModel above (their keys are declared in shape/rules.py POSITION_DESC / HINT_DESC);
+# badges.yaml's loader refuses a key it does not know (wiki/look/badges.py DESC: the wiki layer, above this one). rarity.yaml and
+# atlas-style.yaml take their READS from the descriptions beside their loaders (rarity/layer.py, geo/atlasstyle.py).
+# capacity.yaml and groups.yaml are read by the wiki (wiki/model.py), above this layer; wikidata.yaml's loader
+# (wikidata/mapping.py) must stay out of the build's imports (test_freshness_code): none of the three is listed.
+RULE_KEYS = ((layout.KEYS, keys_mod.READS), (layout.KINSHIP, kinship.READS), (layout.STANDARDS, standards.READS),
+             (layout.VOCABULARIES, vocab.READS), (layout.SCOPE, scope.READS),
+             (layout.GEO, geo_conf.READS), (archetypes.OWN, archetypes.READS), (domains.OWN, domains.READS),
+             (launchers.OWN, launchers.READS), (castrules.CASTS, castrules.CAST_READS),
+             (castrules.ENRICHERS, castrules.ENRICHER_READS), (source_kinds.OWN, source_kinds.READS),
+             (layout.RARITY, rarity_layer.READS), (layout.ATLAS_STYLE, atlasstyle.READS))
+
+
+def _rule_keys(root: Path) -> list[dict]:
+    """`rules.unknown-key`: a key of a rule file its loader never reads. A file that does not parse is reported by
+    the reader that loads it, not again here."""
+    out = []
+    for rel, reads in RULE_KEYS:
+        p = root / rel
+        if not yamlcache.is_file(p) or resources.is_off(root, rel):
+            continue
+        try:
+            doc = yamlcache.load(p)
+        except yaml.YAMLError:
+            continue
+        for where, key, known in rulekeys.unread(doc, reads):
+            out.append(issue("warning", "rules.unknown-key", rel, where,
+                             f"'{key}' is not read here; ignored (read: {', '.join(known)})"))
+    return out
+
+
+def _unknown_files(root: Path) -> list[dict]:
+    """`archive.unknown-file`: a file the format (archive/files.yaml) does not name. hydra never reads it; it may be a
+    leftover, or a feature that shipped without its line in the spec. Folders the spec names whole are not walked."""
+    whole = tuple(f["path"][:-2] for f in archivespec.catalogue()
+                  if f["path"].endswith("/**") and "*" not in f["path"][:-3])
+    out = []
+    for dirpath, dirs, names in os.walk(root):
+        rel_dir = Path(dirpath).relative_to(root).as_posix()
+        rel_dir = "" if rel_dir == "." else rel_dir + "/"
+        dirs[:] = sorted(d for d in dirs if d not in (".git", "__pycache__") and f"{rel_dir}{d}/" not in whole)
+        for n in sorted(names):
+            rel = rel_dir + n
+            if not n.endswith((".bak", ".part")) and archivespec.lookup(rel) is None:
+                out.append(issue("warning", "archive.unknown-file", rel, "",
+                                 "not a file of the archive format (archive/files.yaml names no such file); hydra does not read it"))
     return out
 
 
@@ -492,6 +566,36 @@ def _collections(root: Path) -> list[dict]:
     return out
 
 
+# ---- stores on a body that may move (records/entities.py; reads the last universe build, never builds) ---------
+
+_DEAD_ELSEWHERE = ("cap-H", "plu-H")          # their dead keys: universe/bridge.dead_keys (verdicts.dead-h)
+
+
+def store_issues(root) -> list[dict]:
+    """A store (records/entities.STORES) keeping data under a body that may move or is gone, by the last universe
+    build: `stores.computed-body` (nothing holds the H: a key or an earlier record joining the entry moves it, and the
+    data is left behind; `hydra-ctl upgrade` publishes it) and `stores.dead-body` (no H of the last build or the
+    H-table is that body, or its H holds no record now)."""
+    out = []
+    for u, why in entities.unsafe(root):
+        if why == "computed":
+            out.append(issue("warning", "stores.computed-body", u.file, u.key,
+                             f"{u.store} keeps data under H-{u.body}, which the last build only computed; it moves when "
+                             "the entry gains a key or an earlier record: `hydra-ctl upgrade` publishes it"))
+        elif u.store not in _DEAD_ELSEWHERE:
+            out.append(issue("warning", "stores.dead-body", u.file, u.key,
+                             f"{u.store} keeps data under H-{u.body}, which no entry of the last build holds"))
+    merged = dict(entities.redirected(root))            # read through the merge already; a rekey moves it for good
+    kept = [u.body for u in entities.uses(root, (entities.ARCHIVE,)) if u.body in merged] if merged else []
+    for old, new in sorted(merged.items()):
+        n = kept.count(old)
+        if n:
+            out.append(issue("info", "stores.merged-body", layout.CANON, f"H-{old}",
+                             f"{n} kept item(s) under H-{old}, which is merged into H-{new}; they are read there, and "
+                             f"`hydra-ctl universe rekey H-{old} H-{new} --confirm` moves them"))
+    return out
+
+
 # ---- after a build -----------------------------------------------------------
 
 
@@ -511,18 +615,20 @@ def build_issues(*, compile_issues, verdict_disagreements, verdicts, ledger, nod
     rows = {e["id"] for e in ledger}
     by_id = {r["id"]: r for r in records}
     for k, v in sorted(verdicts.items()):
-        if k.startswith(("cap-H-", "place-H-", "geo-H-")):   # decisions by H: universe/bridge.dead_keys and
+        if k.startswith((bridge.CAP_H, bridge.PLACE_H, "geo-H-")):   # decisions by H: universe/bridge.dead_keys and
                                                              # the geo build (geo.dead-primary) check them
             continue
-        if k.startswith("stub-"):                     # a graduated name: stubs.py
+        if k.startswith((suggeststate.KEY, vd.HIDE)):  # kept under an H body, no ledger row: store_issues checks them
+            continue
+        if k.startswith(stubs.KEY):                   # a graduated name: records/stubs.py
             if v not in schema.SCHEMA:
                 out.append(issue("warning", "verdicts.bad-stub", layout.VERDICTS, k, f"no schema '{v}'; ignored"))
-            elif "stub:" + k[len("stub-"):] not in by_id:
+            elif "stub:" + k[len(stubs.KEY):] not in by_id:
                 out.append(issue("warning", "verdicts.dead-pin", layout.VERDICTS, k,
                                  "no link value names it any more; ignored"))
             continue
-        if k.startswith("date-"):                     # a missing date nobody could give: review/missing.py
-            if k[5:].rpartition(".")[0] not in by_id:
+        if k.startswith(vd.DATE):                 # a missing date nobody could give: review/missing.py
+            if k[len(vd.DATE):].rpartition(".")[0] not in by_id:
                 out.append(issue("warning", "verdicts.dead-pin", layout.VERDICTS, k, "no such record; ignored"))
             continue
         if k.startswith(vd.END):                      # an open end's answer: the relationship record it is about

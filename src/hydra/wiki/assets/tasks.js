@@ -28,7 +28,7 @@
   var MS = function (m) { return (ML[m] || m || '').replace(/^Claude /, '').replace(/ 5\.5$/, ''); };
   var COLS = ['actors', 'bodies', 'events', 'material', 'places'];
   var CT = {actors: 'People', bodies: 'Agencies, units and posts', events: 'Events', material: 'Material and money passed', places: 'Places'};
-  var TN = {'Ties per entity': 'Ties', 'Persons with no tie': 'Untied', 'Events with a date and >= 1 involved': 'Dated', 'Places sited': 'Sited',
+  var TN = {'Ties per entity': 'Ties', 'Persons with no tie': 'Untied', 'Events with a date and >= 1 involved': 'Dated', 'Places linked': 'Linked',
     'Duplicate entities (audit samename)': 'Dupes', 'Notes full sentences, word for word': 'Quotes', 'Content pages with >= 1 record': 'Pages'};
   var RIC = function (r) { return r.runner === 'pageflow' ? (/smoke/.test(r.id) ? 'smoke' : 'flow') : (r.readonly ? 'rate' : 'agent'); };
   var sel = D.recipes.length ? D.recipes[0].id : '', traceOf = '', stage = '';

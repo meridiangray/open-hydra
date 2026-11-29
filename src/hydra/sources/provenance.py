@@ -12,7 +12,7 @@ agent or a person can replace each citation with the source Wikipedia itself cit
 `wikipedia_footnotes` finds it, `swap_source` makes the change once the new source's own words are
 quoted). Context entries (scope.yaml) are not counted.
 
-    report(root, top=25) -> {w, citations, origins, collections, entries: [...], suggestions: [...]}
+    report(pages, top=25) -> {w, citations, origins, collections, entries: [...], suggestions: [...]}
     origin(url) -> "wikipedia.org", "reuters.com", ...
 """
 from __future__ import annotations
@@ -21,7 +21,6 @@ import re
 import urllib.parse
 from collections import Counter, defaultdict
 
-from hydra.universe import layer
 
 # V3 (owner 2026-11-19): what a fact rests on when no kept source is cited. Chosen beside the kept sources ("Sourceless",
 # "Assumed"); never written into a record's `sources` and never shown, but kept with the step, so it can be found later: the
@@ -80,12 +79,12 @@ def _origins(c: dict, pages: dict) -> list[str]:
                 for v in b["values"] if v.get("value")]
         pub = [v.get("value") for b in (doc or {}).get("infobox") or [] if b["prop"] == "publisher"
                for v in b["values"] if v.get("value")]
-        out += [origin(u) for u in vals] or [str(p).lower() for p in pub] or ([] if out else ["kept document"])
+        out += [origin(u) for u in vals] or [str(p).lower() for p in pub] or ([] if out else ["unknown"])
     return list(dict.fromkeys(out)) or ["unsourced"]
 
 
-def report(root, top: int = 25) -> dict:
-    pages = {p["body"]: p for p in layer.read_parsed(root, "pages.jsonl", missing=[])}
+def report(pages: dict, top: int = 25) -> dict:
+    """`pages`: {body: page} of the last build (`entities.catalog(root).pages`)."""
     listed = [p for p in pages.values() if (p.get("scope") or {}).get("in", True)]
     origins, by_coll = Counter(), defaultdict(lambda: [0, 0, 0])      # per collection: sourced, Wikipedia-only, unsourced
     seen_rec, total, wiki_only, unsourced = set(), 0, 0, 0

@@ -26,8 +26,7 @@ SHELL_NETS = {"curl", "wget"}
 
 # (module, function) -> why. Today (2026-11-23).
 CALLS = {
-    ("hydra.desktop.app", "serve_desktop"): "loopback: the desktop shell proxies to its own wiki on 127.0.0.1",
-    ("hydra.geo.basemap", "_get"): "map: build list + font/sprite assets from protomaps hosts; sends tile/asset paths only; gated by basemap online (default ON, see audit)",
+    ("hydra.geo.basemap", "_get"): "map: build list + font/sprite assets from protomaps hosts, satellite tiles from the imagery host (basemap.IMAGERY); sends tile/asset paths only; asked only after the person picks Streets, Satellite or Hybrid in the Atlas's Layers tab (the default, Atlas, fetches nothing)",
     ("hydra.geo.basemap", "Store.install_planet"): "person starts `geo basemap` download of the planet file from build.protomaps.com",
     ("hydra.geo.pmtiles", "Source.read"): "map: HTTP range read of the remote tile build; sends byte ranges only; gated by basemap online",
     ("hydra.geo.registerdata", "download_raw"): "person installs a register layer (hydra-ctl geo / bazaar); pinned sha256; sends nothing",
@@ -39,19 +38,21 @@ CALLS = {
     ("hydra.wiki.look.mapvendor", "fetch"): "build time: `python -m hydra.wiki.look.mapvendor` npm tarballs; sends nothing",
     ("hydra.wiki.site", "serve.warm_up.run"): "loopback: the wiki warms its own pages on 127.0.0.1",
     ("hydra.wikidata.api", "_get"): "Wikidata API; the person's Cast click or `hydra-ctl wikidata`; sends item ids, and the entry name for a search (the Wikidata check)",
-    ("hydra.wikidata.catalog", "_get"): "Wikidata property catalogue; only `hydra-ctl wikidata properties --fetch`; sends nothing about the archive",
+    ("hydra.wikidata.api", "wikipedia"): "Rarity flow, wiki-aware mode the person turns on per run; sends the entry name as a Wikipedia title",
+    ("hydra.machine.models", "_open"): "a call to a chat model's provider, only when the person asks (a chat turn, a run, the Settings Test click); sends their messages and the row's key",
+    ("hydra.wikidata.catalog", "_get"):"Wikidata property catalogue; only `hydra-ctl wikidata properties --fetch`; sends nothing about the archive",
     ("hydra_mcp.pipeline", "_get"): "loopback: the agent tool talks to the wiki it started on 127.0.0.1",
-    ("hydra.api.sources", "_get"): "agent tool fetch_source/page/wikipedia: the web page the agent was told to read; sends the URL (and a Wikipedia title)",
+    ("hydra.api.sources", "_get"): "agent tool fetch_source/page/wikipedia: the web page the agent was told to read; sends the URL (and a Wikipedia title); also Documents' Retrieve click (wiki/pages/wikipull.py, the source's own Wikipedia title)",
 }
 
 # (module) -> why: modules allowed to import a network module (a new importer must be added with a reason).
 IMPORTS = {
-    "hydra.desktop.app": "loopback proxy to its own wiki",
     "hydra.geo.basemap": "see CALLS",
     "hydra.geo.pmtiles": "see CALLS",
     "hydra.geo.registerdata": "see CALLS",
     "hydra.machine.iconlib": "see CALLS",
     "hydra.machine.packages": "see CALLS",
+    "hydra.machine.models": "urllib, the chat's own provider client; see CALLS",
     "hydra.enrich.suggest": "see CALLS",
     "hydra.wiki.look.flagdata": "see CALLS",
     "hydra.wiki.look.mapvendor": "see CALLS",

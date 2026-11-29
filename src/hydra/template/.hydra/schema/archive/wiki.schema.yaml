@@ -20,11 +20,13 @@ properties:
           text: {type: string}
           sub: {type: string}
   rail_image:
-    description: How the left rail's image is drawn, a `square` (default) or a `circle` mask over the same square crop.
+    description: How the left rail's header is drawn. `shape`, a `square` (default) or a `circle` mask over the same square crop of the image; `shade`, the header's ground from the theme; `art`, a vector graphic behind the image and name.
     type: object
     additionalProperties: false
     properties:
       shape: {enum: [square, circle]}
+      shade: {description: "The header's ground: tint (default), plain, soft, link or ink.", enum: [plain, tint, soft, link, ink]}
+      art: {description: "The SVG in `.hydra/resources/brand/` drawn behind the image and name, scaled to cover the header.", enum: [rail-art.svg]}
   title_style:
     description: How the left rail's title is set in type. Only keys that differ from the defaults are written; the theme still sets the colour.
     type: object
@@ -143,6 +145,11 @@ properties:
         additionalProperties: false
         properties:
           max: {type: integer, minimum: 0}
+  chart_palette:
+    description: >-
+      The categorical palette the charts (Radial, Graph, Timeline, Org Chart) draw in until a reader picks another: field
+      (default), ink or pair (wiki/look/palettes.py).
+    type: string
   link_colours:
     description: Relationship family to a colour, as the Symbology page sets them.
     type: object

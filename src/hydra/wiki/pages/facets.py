@@ -24,7 +24,8 @@ from collections import defaultdict
 from urllib.parse import urlsplit
 from hydra.schema import loader as schema
 from hydra.archive import collmeta
-from hydra.wiki.views import methods as views
+from hydra.wiki.views import pagectx
+from hydra.wiki.look import rarity
 from hydra.geo.countries import countries
 from hydra.wiki.links import Links
 
@@ -36,6 +37,7 @@ from hydra.wiki.links import Links
 FACETS = {
     "status":         {"label": "Status", "icon": "circle-dot", "group": "state", "slot": "pill"},
     "type":           {"label": "Type", "icon": "layout-grid", "group": "state", "slot": "hidden"},
+    "rarity":         {"label": "Rarity", "icon": "gem", "group": "role", "slot": "hidden", "order": rarity.ORDER, "k": rarity.COLOURS},
     "role":           {"label": "Role", "icon": "award", "group": "role", "slot": "subtitle"},
     "body":           {"label": "Organisation", "icon": "building-2", "group": "org", "slot": "footer", "limit": 2},
     "house":          {"label": "Group", "icon": "castle", "group": "kin", "slot": "meta"},
@@ -57,7 +59,7 @@ class Archive:
     def __init__(self, wiki):
         self.wiki = wiki
         self.pages = wiki.pages
-        self.listed = {b: wiki.pages[b] for b in wiki.listed if b in wiki.pages}
+        self.listed = {b: wiki.pages[b] for b in sorted(wiki.listed) if b in wiki.pages}
         kin = wiki.kin
         self.parents: dict = defaultdict(list)
         self.children: dict = defaultdict(list)
@@ -280,7 +282,7 @@ def role(a: Archive, p) -> list[str]:
     for a post, the one its own title earns its holders."""
     if p["schema"] != "Person" and not _is(p, "Position"):
         return []
-    c = views.Ctx(a.wiki, Links(static=False), p)
+    c = pagectx.Ctx(a.wiki, Links(static=False), p)
     bd = c.reg.badges
     keys = bd.derive(a.wiki, p, c) if p["schema"] == "Person" else [k for k in [bd.of_post(p.get("title") or "")] if k]
     return [bd.rules[k].get("label") or k for k in keys]
@@ -315,7 +317,7 @@ def placed(a: Archive, p) -> list[str]:
     names = countries()
     out = []
     for r in p["relations"]:
-        if r["edge"] not in ("GeoLink", "Siting") or r["side"] != "source" or not r.get("other"):
+        if r["edge"] != "GeoLink" or r["side"] != "source" or not r.get("other"):
             continue
         g = a.pages.get(r["other"]) or {"infobox": [], "keys": []}
         codes = [str(v.get("value") or "").lower() for v in prop(g, "country")]
@@ -324,7 +326,12 @@ def placed(a: Archive, p) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-RULES = {"placed": placed, "status": status, "type": type_, "role": role, "generation": generation, "branch": branch, "maternal_house": maternal_house,
+def rarity_(a: Archive, p) -> list[str]:
+    """Legendary ... Common, set on the entry or from a position or archetype; Unrated for the rest (a facet that starts unticked)."""
+    return rarity.facet(a.wiki, p["body"])
+
+
+RULES = {"rarity": rarity_, "placed": placed, "status": status, "type": type_, "role": role, "generation": generation, "branch": branch, "maternal_house": maternal_house,
          "decade": decade, "body": body, "source": source, "image": image, "keys": keys, "house": house,
          "collection": collection, "country": country}
 
@@ -332,10 +339,13 @@ RULES = {"placed": placed, "status": status, "type": type_, "role": role, "gener
 def compute(wiki) -> dict:
     """Every listed entry's facet values (a facet with none is left out), and the facets that have any."""
     a = Archive(wiki)
+    rated = bool(rarity.resolver(wiki).all())          # no rating anywhere: no facet, as no value leaves a facet out
     ents = []
-    for b, p in sorted(a.listed.items(), key=lambda kv: kv[1].get("title", "").casefold()):
+    for b, p in sorted(a.listed.items(), key=lambda kv: (kv[1].get("title", "").casefold(), kv[0])):
         vals = {}
         for k in FACETS:
+            if k == "rarity" and not rated:
+                continue
             try:
                 got = RULES[k](a, p)
             except Exception:                          # a rule that cannot read this page says nothing about it
@@ -350,6 +360,8 @@ def compute(wiki) -> dict:
     for k, v in FACETS.items():
         if k in used:
             f = {"key": k, **v}
+            if k == "rarity":
+                f["m"] = rarity.gems(wiki)             # a level shows as its gem, the name in the hover
             if named.get(k):
                 f["label"] = named[k]
                 if "prefix" in f:

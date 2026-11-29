@@ -111,3 +111,7 @@ GeoLink:
     role:
       label: Role
       type: string
+    kind:
+      label: Kind
+      description: "The GeoLink kind it was saved as (a key of kinds: in .hydra/rules/geo.yaml: office, home, port, vessel...)"
+      type: string

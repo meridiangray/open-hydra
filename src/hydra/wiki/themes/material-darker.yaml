@@ -1,0 +1,28 @@
+# Material Darker, as a hydra theme file: the Material Theme's Darker palette (Material Theme by Mattia Astorino, MIT licence): ground #212121,
+# text #EEFFFF, orange accent #FF9800, blue #82AAFF, purple #C792EA, border #2A2A2A.
+label: Material Darker
+base: tide
+mode: dark
+radius: 6px
+dark:
+  bg: "#212121"
+  ink: "#eeffff"
+  muted: "#b0bec5"
+  line: "#363636"
+  soft: "#1a1a1a"
+  panel: "#1a1a1a"
+  head: "#1a1a1a"
+  headink: "#eeffff"
+  link: "#82aaff"
+  visited: "#c792ea"
+  accent: "#ff9800"
+  accent2: "#ffcb6b"
+  red: "#ff5370"
+  warn: "#2f2a22"
+  warnline: "#ffcb6b"
+  chip: "#303030"
+  chip_c: "#3a2d22"
+  chip_d: "#203235"
+  input: "#2a2a2a"
+  tint: "#2f2f2f"
+  th: "#1a1a1a"

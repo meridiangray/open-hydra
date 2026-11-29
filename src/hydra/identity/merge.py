@@ -8,12 +8,14 @@ decide each pair with `match.decide()`:
     a match, but a distinct field differs  proposed, never auto
     nothing matched                     no row, whatever differs
     identifier or resolved-entity match auto
-    exact name                          proposed: a name is no proof
-    exact name, one side a stub, or     auto, unless both records are scope-
-      the type says `same_name: merge`  bearing; then shared organization
+    exact name, a stub's included       proposed: a name is no proof, even when
+                                        one entity alone has the stub's name
+    exact name, the type says           auto, unless both records are scope-
+      `same_name: merge`                bearing; then shared organization
                                         scope decides (scope.py)
-    a stub two or more entities share   proposed, every row (match.guard_stubs):
-      the exact name with               a stub never bridges two namesakes
+    a stub two or more entities share   proposed, every row (match.guard_stubs),
+      the exact name with               under `same_name: merge` too: a stub
+                                        never bridges two namesakes
     soft exact (address, date) only     proposed, or auto if neither is named
     word-subset name                    proposed
 
@@ -107,6 +109,10 @@ def _merge(records: list[dict], schema_names: list[str],
                     if pc.ftm_type != "entity" or not (pc.match or pc.distinct):
                         continue
                     for v in (r.get("properties") or {}).get(prop) or []:
+                        if vd.said_none(pins, r["id"], prop, v):      # a person said: it names nothing here
+                            resolved[(r["id"], prop)] = (None, "unresolved", [])
+                            report["unresolved_references"].append({"record": r["id"], "prop": prop, "value": v})
+                            continue
                         pin = vd.pin_target(pins, r["id"], prop, v, _exists)
                         if pin:
                             report["pinned_references"].append(

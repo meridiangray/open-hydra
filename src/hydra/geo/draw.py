@@ -25,13 +25,15 @@ from hydra.text import a as article
 import json
 from pathlib import Path
 
+from hydra.api import mint
 from hydra.shape import archetypes
-from hydra.records import scope
+from hydra.records import entities, scope
 from hydra.schema import loader as hschema
-from hydra.archive import collections_io, history, layout
+from hydra.archive import collections_io, layout
+from hydra.archive.history import store as history
 from hydra.geo import bind, conf as gconf, shapes
 from hydra.geo.query import GeoError, load
-from hydra.universe import review
+
 
 PRECISION = "drawn"
 PLAIN = {"point": ("Point", "MultiPoint"), "line": ("LineString", "MultiLineString"), "area": ("Polygon", "MultiPolygon")}
@@ -181,6 +183,21 @@ def _bring_into_scope(root, record: str) -> None:
                  + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
+def _new_entry_id(root, e: dict, g: dict) -> str:
+    """The id of a new entry drawn here: minted (api/mint.py: the code of its schema, `per-` for a Person, and ten random
+    characters). The one exception is this same drawing confirmed again: a record of the geo collection with this name and
+    schema, linked to the Feature this geometry makes, keeps its id, so the entry is not written twice."""
+    recs = [r for r in collections_io.read(collections_io.path(root, bind.COLLECTION))[0] or [] if isinstance(r, dict)]
+    local = lambda v: str(v).rpartition(":")[2]
+    feature = f"fea-{bind._hash(bind._geometry({'geometry': g})[0])}"
+    linked = {local(v) for r in recs if r.get("schema") == "GeoLink"
+              and feature in {local(x) for x in (r.get("properties") or {}).get("location") or ()}
+              for v in (r.get("properties") or {}).get("entity") or ()}
+    same = [str(r["id"]) for r in recs if str(r.get("id")) in linked and r.get("schema") == e["schema"]
+            and (r.get("properties") or {}).get("name") == [e["name"]]]
+    return same[0] if same else mint.mint_id(e["schema"], {local(r.get("id")) for r in recs})
+
+
 def _item(p: dict, entity: str) -> dict:
     return {"entity": entity, "role": p["role"], "name": p["name"], "primary": p["primary"],
             "location": {"geometry": p["geometry"], "precision": PRECISION,
@@ -196,7 +213,7 @@ def write(root, data: dict, who: str | None = None) -> dict:
         return {**shown, "written": 0}
     if p["entity"].get("new"):
         e = p["entity"]
-        rid = f"ent-{bind._hash(e['name'], e['schema'], p['geometry'])}"
+        rid = _new_entry_id(root, e, p["geometry"])
         collections_io.upsert(root, bind.COLLECTION, [{"id": rid, "schema": e["schema"], "properties": {"name": [e["name"]]}}])
         bind._rebuild(root)
         if _scoped(root):
@@ -204,7 +221,7 @@ def write(root, data: dict, who: str | None = None) -> dict:
             _bring_into_scope(root, bind._record_of(m, m.resolve(rid)))       # the record id as links name it: `<prefix>:<id>`
         entity = rid
     else:
-        review.publish_one(root, p["entity"]["body"], by="draw")
+        entities.keep(root, p["entity"]["body"], by="draw")      # a primary choice may be kept under it (geo-H)
         entity = p["entity"]["body"]
     done = bind.site(root, [_item(p, entity)], confirm=True, who=who)
     if done["errors"]:
@@ -218,7 +235,7 @@ def write(root, data: dict, who: str | None = None) -> dict:
         if fb:
             bind.set_primary(root, entity, [fb], confirm=True, who=who)       # the new shape is the place, not the old one
         row["primary_after"] = [{"location": x["location"]} for x in (load(root).rows.get(entity) or {}).get("primary") or ()]
-    return {**shown, "written": done["written"], "snapshot": done.get("snapshot"), "geolink": row["geolink"],
+    return {**shown, "written": done["written"], "snapshot": done.get("snapshot"), "geolink": row["geolink"], "body": row["entity"]["body"],
             "feature_record": row["location"]["record"], "primary": row.get("primary_after") or []}
 
 

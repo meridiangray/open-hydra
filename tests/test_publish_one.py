@@ -64,8 +64,9 @@ def test_article_survives_a_key_joining_the_entry(case, tmp_path):
     assert body(root, "Cy Moss") == b
     assert articles.load(root, b)[0]["text"] == "Cy cooked."
     from hydra.wiki import site
+    from hydra.wiki.links import Links
     w = site.Wiki(root)
-    html = w.render_page(site.Links(static=True), b)
+    html = w.render_page(Links(static=True), b)
     assert "Cy cooked." in html
 
 

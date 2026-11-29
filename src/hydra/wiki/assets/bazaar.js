@@ -1,5 +1,5 @@
-/* bazaar.js — the Bazaar (wiki/bazaar.py builds the data): one small widget per package, shelved by kind (Themes, Icon sets,
-   Symbology, Archetypes, Reference layers, Geographic contexts) under a Featured row, a Themes view of its own, and a
+/* bazaar.js — the Bazaar (wiki/bazaar.py builds the data): one small widget per package, shelved by row (`p.lanes`, from bazaar.py; the chips pick which rows show: Themes, Icon sets,
+   Insignia, Archetypes, Symbology, Reference layers, Geographic contexts) under a Featured row, a Themes view of its own, and a
    detail sheet on click. Get adds
    the package to THIS archive (bytes into the machine store, a line in the archive's lock); Remove takes the line out.
    With no archive open the page only browses. State rides in the URL hash (c, q, open). */
@@ -9,7 +9,8 @@ const LIVE = !!window.BZ_LIVE, root = document.getElementById('bz');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const COLOUR = /^[#\w(),.%\s-]+$/, FONT = /^[\w\s,'"-]+$/;
 let err = '', busy = '', srcOpen = false;
-const view = {c: 'all', q: '', open: ''};
+const view = {c: 'all', q: '', open: '', lanes: [], set: 'kind'};
+const LANES_KEY = 'hydra-bazaar-lanes';
 const post = async (path, body) => {
     const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Hydra-Review': '1'}, body: JSON.stringify(body)});
     const d = await r.json().catch(() => ({}));
@@ -20,6 +21,13 @@ const readHash = () => {
     const h = new URLSearchParams(location.hash.slice(1));
     view.c = h.get('c') || 'all'; view.q = h.get('q') || ''; view.open = h.get('open') || '';
 };
+// the rows shown at once: one set of rows at a time (Kind or Subject), then the chips pick which of its rows show; both kept per reader (uiprefs); none chosen = every row
+const theSet = () => M.sets.find(x => x.id === view.set) || M.sets[0];
+const setLanes = () => theSet().lanes.filter(c => c.id !== 'theme');
+const inLane = (p, id) => (p[theSet().key] || []).includes(id);
+const saveLanes = () => { try { view.lanes.length || view.set !== 'kind' ? hydraPrefs.set(LANES_KEY, JSON.stringify({set: view.set, lanes: view.lanes})) : hydraPrefs.remove(LANES_KEY); } catch {} };
+const keepLanes = l => { view.lanes = l; saveLanes(); };
+const readLanes = () => { try { const d = JSON.parse(hydraPrefs.get(LANES_KEY) || '{}'), l = Array.isArray(d) ? d : d.lanes; view.set = M.sets.some(x => x.id === d.set) ? d.set : 'kind'; view.lanes = Array.isArray(l) ? l.filter(id => setLanes().some(c => c.id === id)) : []; } catch { view.lanes = []; } };
 const writeHash = () => {
     const h = new URLSearchParams();
     if (view.c !== 'all') h.set('c', view.c);
@@ -33,6 +41,7 @@ const KIND = {theme: 'Theme', icons: 'Icon set', symbology: 'Symbology', archety
 const bytes = n => !n ? '' : n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1024 / 1024).toFixed(1) + ' MB';
 const cap = t => t ? t[0].toUpperCase() + t.slice(1) : t;
 const title = p => {
+    if (p.title) return p.title;
     const ts = p.art.themes || [];
     if (p.category === 'theme' && ts.length === 1) return ts[0].label;
     return cap(p.name.split('/')[1].replace(/^(theme|icons?|context)-/, '').replace(/-/g, ' '));
@@ -43,11 +52,13 @@ const installed = p => p.installed.length > 0;
 const isUpdate = p => installed(p) && p.update;
 const matches = p => {
     if (view.c === 'installed' && !installed(p)) return false;
-    if (view.c === 'all' && p.category === 'theme') return false;
-    if (!['all', 'installed'].includes(view.c) && p.category !== view.c) return false;
+    if (view.c === 'all' && p.lanes.every(l => l === 'theme')) return false;
+    if (view.c === 'theme' && !p.lanes.includes('theme')) return false;
+    if (view.c !== 'theme' && view.lanes.length && !view.lanes.some(l => inLane(p, l))) return false;
+    if (view.c !== 'theme' && view.c !== 'installed' && view.set !== 'kind' && !(p.subjects || []).length) return false;
     const q = view.q.trim().toLowerCase();
     if (!q) return true;
-    return q.split(/\s+/).every(w => [p.name, title(p), p.summary, p.description, p.publisher, catLabel(p.category), ...p.tags, ...p.provides].join(' ').toLowerCase().includes(w));
+    return q.split(/\s+/).every(w => [p.name, title(p), p.summary, p.description, p.publisher, ...p.lanes.map(catLabel), ...(p.subjects || []), ...p.tags, ...p.provides].join(' ').toLowerCase().includes(w));
 };
 
 /* ---- art ---- */
@@ -108,7 +119,7 @@ const art = (p, big) => {
         const t = a.themes[0];
         inner = big ? (t.dark ? `<div class=bz-duo>${mock(t, 'light')}${mock(t, 'dark')}</div>` : mock(t, 'light')) : themeArt(t);
     }
-    else if (k === 'icons') inner = `<div class=bz-tiles>${iconTiles(p, big ? 99 : 9)}</div>`;
+    else if (k === 'icons' || (k === 'symbology' && iconTiles(p, 1))) inner = `<div class=bz-tiles>${iconTiles(p, big ? 99 : 9)}</div>`;   /* B92: a symbology package that ships icons shows them, as an icon set does; its badge rules are in the files below */
     else if (k === 'symbology') inner = `<div class=bz-chips>${symbChips(p, big ? 12 : 3)}</div>`;
     else if (k === 'archetypes') inner = `<div class="bz-ars${big ? ' many' : ''}">${archArt(p, big)}</div>`;
     else if (k === 'reference-layers') inner = geoArt(p);
@@ -134,11 +145,13 @@ const widget = p => `<article class=bz-w data-open="${esc(p.name)}" tabindex=0 a
 
 /* ---- header ---- */
 const drawHead = () => {
-    const chip = (id, label) => `<button type=button class="bz-cat${view.c === id ? ' on' : ''}" data-c="${id}">${esc(label)}</button>`;
+    const chip = (id, label) => `<button type=button class="bz-cat${(id === 'all' ? view.c === 'all' && !view.lanes.length : view.c === id) ? ' on' : ''}" data-c="${id}">${esc(label)}</button>`;
+    const lane = c => `<button type=button class="bz-cat${view.c !== 'theme' && view.lanes.includes(c.id) ? ' on' : ''}" data-lane="${c.id}" aria-pressed="${view.c !== 'theme' && view.lanes.includes(c.id)}">${esc(c.label)}</button>`;
     document.getElementById('bz-head').innerHTML = `<div class=bz-top><h1>Bazaar</h1>
         <label class=bz-search>${M.icons.search}<input type=search id=bz-q value="${esc(view.q)}" placeholder="Search" aria-label="Search the Bazaar" autocomplete=off></label>
         <button type=button class="bz-gear${srcOpen ? ' on' : ''}" data-src=1 aria-label="Sources" title="Sources">${M.icons.gear}</button></div>
-        <div class=bz-cats>${chip('all', 'All')}${M.categories.filter(c => c.id !== 'theme').map(c => chip(c.id, c.label)).join('')}${M.archive ? `<span class=bz-sep></span>${chip('installed', 'Active packages')}` : ''}<button type=button class="bz-cat bz-themes${view.c === 'theme' ? ' on' : ''}" data-c="${view.c === 'theme' ? 'all' : 'theme'}">Themes</button></div>
+        <div class="bz-cats bz-sets" role=group aria-label="Group by">${M.sets.map(x => `<button type=button class="bz-cat${view.set === x.id ? ' on' : ''}" data-set="${x.id}">${esc(x.label)}</button>`).join('')}</div>
+        <div class=bz-cats>${chip('all', 'All')}${setLanes().filter(c => M.packages.some(p => inLane(p, c.id))).map(lane).join('')}${M.archive ? `<span class=bz-sep></span>${chip('installed', 'Active packages')}` : ''}<button type=button class="bz-cat bz-themes${view.c === 'theme' ? ' on' : ''}" data-c="${view.c === 'theme' ? 'all' : 'theme'}">Themes</button></div>
         ${srcOpen ? sources() : ''}`;
 };
 const sources = () => `<div class=bz-src>
@@ -150,12 +163,12 @@ const byName = (a, b) => title(a).localeCompare(title(b));
 const shelf = (name, items, wrap) => `<section class="bz-shelf s${Math.min(items.length, 3)}"><h2>${esc(name)}</h2><div class="bz-row${wrap ? ' wrap' : ''}">${items.map(widget).join('')}</div></section>`;
 const drawBody = () => {
     const all = M.packages.filter(matches).sort(byName);
-    const lead = view.c === 'all' && !view.q.trim();
+    const lead = view.c === 'all' && !view.lanes.length && !view.q.trim();
     const feat = lead ? all.filter(p => p.featured) : [];
-    const wrap = view.c !== 'all' || !!view.q.trim();
+    const wrap = view.c !== 'all' || view.lanes.length > 0 || !!view.q.trim();
     document.getElementById('bz-body').innerHTML =
         (feat.length ? shelf('Featured', feat, false).replace('class="bz-shelf ', 'class="bz-shelf bz-featured ') : '')
-        + M.categories.filter(c => c.id !== 'theme' || view.c === 'theme' || view.c === 'installed').map(c => { const it = all.filter(p => p.category === c.id); return it.length ? shelf(c.label, it, wrap) : ''; }).join('')
+        + (view.c === 'theme' ? M.sets[0] : theSet()).lanes.filter(c => (c.id !== 'theme' || view.c === 'theme' || view.c === 'installed') && (view.c === 'theme' || !view.lanes.length || view.lanes.includes(c.id))).map(c => { const it = all.filter(p => (view.c === 'theme' ? p.lanes : p[theSet().key] || []).includes(c.id)); return it.length ? shelf(c.label, it, wrap) : ''; }).join('')
         + (!M.packages.length && !M.errors.length ? `<div class=bz-empty>${LIVE ? '<button type=button class="bz-btn primary" data-src=1>Add a source</button>' : ''}</div>` : '')
         + M.errors.map(e => `<p class=bz-err>${esc(e.registry)}: ${esc(e.error)}</p>`).join('')
         + (err && !view.open ? `<p class=bz-err>${esc(err)}</p>` : '');
@@ -220,7 +233,9 @@ root.addEventListener('click', e => {
     if (b && b.dataset.reset) { e.stopPropagation(); const n = b.dataset.reset; run(n, () => post('/bazaar/cover-reset', {name: n})); return; }
     if (b && b.dataset.rm) { run('', async () => { await post('/bazaar/registry', {registry: b.dataset.rm, remove: true}); }); return; }
     if (b && b.dataset.src) { srcOpen = !srcOpen; drawHead(); return; }
-    if (b && b.dataset.c) { view.c = b.dataset.c; writeHash(); drawHead(); drawBody(); return; }
+    if (b && b.dataset.c) { view.c = b.dataset.c; if (view.c === 'all') keepLanes([]); writeHash(); drawHead(); drawBody(); return; }
+    if (b && b.dataset.set) { view.set = b.dataset.set; if (view.c === 'theme') view.c = 'all'; keepLanes([]); writeHash(); drawHead(); drawBody(); return; }
+    if (b && b.dataset.lane) { if (view.c === 'theme') view.c = 'all'; const id = b.dataset.lane; keepLanes(view.lanes.includes(id) ? view.lanes.filter(l => l !== id) : [...view.lanes, id]); writeHash(); drawHead(); drawBody(); return; }
     if (t.closest('[data-close]')) { close(); return; }
     const c = t.closest('[data-open]');
     if (c) open(c.dataset.open);
@@ -241,6 +256,7 @@ const redraw = () => { drawBody(); sheet(); };
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', redraw);
 new MutationObserver(redraw).observe(document.documentElement, {attributes: true, attributeFilter: ['data-mode']});
 readHash();
+readLanes();
 shell();
 draw();
 })();

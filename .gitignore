@@ -12,8 +12,9 @@ __pycache__/
 
 # built packages (uv build)
 dist/
-desktop/build-*/
 build/
+# CMake build folders anywhere (desktop/build-s1/, shell/build-release/, ...)
+build-*/
 # ... but the hydra.build package (I6) is source, not build output
 !src/hydra/build/
 *.egg-info/
@@ -70,3 +71,9 @@ src/hydra/geo/*.json.gz
 # agent scratch (screenshots, archive copies, a desktop recent-list) and dev-server pid files
 _s1scratch*/
 *.pid
+
+# package builds (packages/<name>/build.py): the staging folder and the built file are remade by each build, and the
+# downloaded Commons pictures are a cache (the registry's .hydrapkg in src/hydra/registry is what ships)
+packages/*/pkg/
+packages/*/*.hydrapkg
+packages/*/cache/files/

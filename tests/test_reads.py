@@ -90,8 +90,8 @@ def test_wallace_is_placed_under_hawthorne_as_leader_not_under_a_project():
 
 def test_hints_overrides_match_by_condition_not_by_id():
     ir = _ir(overrides={"hints": [
-        {"match": {"schema": "Person", "name|alias": "Wallace Hollis Wright"}, "set": {"badge": "star"}},
-        {"match": {"name": "Nobody At All"}, "set": {"badge": "x"}},
+        {"match": {"schema": "Person", "name|alias": "Wallace Hollis Wright"}, "set": {"badges": ["star"]}},
+        {"match": {"name": "Nobody At All"}, "set": {"badges": ["x"]}},
         {"match": {"schema": "Person"}},
         {"when": {"schema_is": "PublicBody"}, "thumb": "icons/pb.svg"},    # not a rule: only match:/set:
     ], "p-wal": {"badge": "old"}})
@@ -106,7 +106,7 @@ def test_hints_overrides_match_by_condition_not_by_id():
 
 def test_icons_come_from_hints_by_position_not_from_the_position_file():
     ir = _ir(declared=True, overrides={"hints": [
-        {"match": {"position": "Leader"}, "set": {"badge": "crown"}}]})
+        {"match": {"position": "Leader"}, "set": {"badges": ["crown"]}}]})
     leaders = [n for n in ir["nodes"].values() if n["position"] == "Leader"]
     assert leaders and all(n["badge"] == "crown" and n["badges"][0] == "crown" for n in leaders)
     assert not ir["report"]["override_misses"]
@@ -125,7 +125,7 @@ def test_match_forms_translate_to_conditions():
 def test_hint_rules_in_a_position_file_are_ignored_and_reported():
     t._load()
     ru = rules.compile_rules({"positions": {"Boss": {}},
-                              "hints": [{"match": {"schema": "Person"}, "set": {"badge": "x"}}]})
+                              "hints": [{"match": {"schema": "Person"}, "set": {"badges": ["x"]}}]})
     assert any("hints.yaml" in i for i in ru["issues"]) and "hints" not in ru
 
 
@@ -165,8 +165,8 @@ def test_two_children_with_the_same_caption_keep_separate_placement_rows():
 
 
 def test_a_hint_with_a_bad_regular_expression_is_skipped_and_reported():
-    ir = _ir(overrides={"hints": [{"match": {"notes": {"contains": "(unclosed"}}, "set": {"badge": "x"}},
-                                  {"match": {"schema": "Person"}, "set": {"badge": "y"}}]})
+    ir = _ir(overrides={"hints": [{"match": {"notes": {"contains": "(unclosed"}}, "set": {"badges": ["x"]}},
+                                  {"match": {"schema": "Person"}, "set": {"badges": ["y"]}}]})
     misses = ir["report"]["override_misses"]
     assert any(m.startswith("hints[0]") and "regular expression" in m for m in misses)
     assert any(n["badge"] == "y" for n in ir["nodes"].values())

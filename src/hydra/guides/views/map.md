@@ -40,9 +40,9 @@ Where the archive's entries are, drawn over a map kept on this machine. Only in 
 
 ## 5. Check
 
-- `geo_report(include_entities=true)`: placed, known only by a country, unplaced, and `place_reference_items` (birth places and addresses written as text, not yet sited).
+- `geo_report(include_entities=true)`: placed, known only by a country, unplaced, and `place_reference_items` (birth places and addresses written as text, not yet linked).
 - `view_check("map", collection)` after `universe_build`:
-  - `map.place-references` (warning): a place written as text and not sited. Site it.
+  - `map.place-references` (warning): a place written as text and not linked. Link it with `site`.
   - `map.no-place` (warning): an entry of a type that should have a place, with none.
   - `map.geo-findings` (warning): a geo link the geo rules reject (wrong shape for its role, a bad geometry).
   - `map.no-primary` (info): entries with places of their own and no primary, so they are drawn nowhere.

@@ -25,7 +25,7 @@ def pair(root):
 
 def test_dismissing_a_merge_answers_review_and_reset_asks_again(arch):
     r, b = pair(arch)
-    sid = f"merge.{r['id']}"
+    sid = f"mrg.{r['id']}"
     plan = suggestview.preview(arch, b, "reset")
     assert not plan["apply"]["enabled"]
     suggest.dismiss(arch, b, sid)
@@ -43,7 +43,7 @@ def test_dismissing_a_merge_answers_review_and_reset_asks_again(arch):
 
 def test_reset_leaves_a_merge_answer_made_in_review(arch):
     r, b = pair(arch)
-    suggest.dismiss(arch, b, f"merge.{r['id']}")
+    suggest.dismiss(arch, b, f"mrg.{r['id']}")
     reviewqueue.answer(arch, r["id"], "confirm")                  # the person later says: the same
     assert enrichlog.reset_plan(arch, b)["decided"] == []
     enrichlog.reset(arch, b)

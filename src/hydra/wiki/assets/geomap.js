@@ -1,44 +1,58 @@
-/* geomap.js — the Map (wiki/geomap.py): Protomaps vector tiles from this machine's basemap store, drawn quiet in
-   the wiki's colours, and over them where the archive's entries are, in hydra's own ink.
+/* geomap.js — the Atlas (wiki/geomap.py): this machine's register drawn as the basemap (the geo-tools design: plans/designs/
+   geo-tools.js), and over it where the archive's entries are, in hydra's own ink. Nothing on load asks the network.
 
-   An entry with a place: an area filled lightly in the link colour (its primary place more), outlined; a line;
-   a point as a ring; an approximate place as the circle it stands for, dashed. An entry known only by its
-   country: the country's outline (the register's, /geo/register/adm0.json), filled as a sited area is, or a point at its label point when there is no outline. The selection is drawn in the accent.
+   The basemap, bottom up: the sea; land and country lines from the register's countries (/geo/register/adm0.json, one
+   simplified file); Natural Earth's lakes and rivers (the sea's colour, the great ones from zoom 3, the small ones as you zoom in);
+   region lines (dashed, from zoom 3.5) and district lines (from 6), region names in spaced capitals
+   (4.4 to 7.2), GeoNames towns in four tiers by population, each from its own zoom, and Natural Earth's roads (major
+   highways from 4, the rest from 6), from vector tiles cut on this machine (/geo/atlas, hydra/geo/atlas.py); labels in
+   Noto Sans, shipped with hydra (/geo/glyphs). That is the Atlas basemap. The Layers tab's Basemap choice picks another: Streets (Protomaps: roads, rail, land use…, /geo/basemap),
+   Satellite (/geo/imagery), Hybrid (the imagery with Protomaps' roads, places and labels over it) or None; only Atlas
+   is drawn without the network, and the others are fetched only once picked.
+
+   An entry with a place: a point (a dot in the link colour), a line, an area's outline; an approximate place as the
+   ring it stands for, dashed. The archive's own Places that are points: a hollow point. An entry known only by its
+   country: the country's outline, washed in the link colour, or a point at its label point when there is no outline.
+   The selection and the picker's place are drawn in the accent.
    An entry known only by its country is drawn there when it is a national body (geomap.py `nat`); the others
-   start hidden ("Known only by a country" in the column). The basemap's layers switch on and off there too.
+   start hidden ("Known only by a country" in the column).
    Each entry's places are chips by aspect (home, posting, seat, jurisdiction...): a chip flies the map there and opens a picker
    over the local register (country, region, district, town), or a point clicked on the map; a pick is written as a GeoLink
    (previewed first), a star makes a place the main one.
-   The Layers tab (L1) lists everything drawn, top to bottom as it is drawn: the entries, the countries, the archive's context
-   layers, the register's fine levels (fetched for the view, from a zoom), the GeoJSON layers added to the archive, then the
-   basemap. Each row shows or hides, sets its opacity and moves up or down among its section's (kept per browser). The light/dark switch (data-mode on <html>, or the system's) restyles the map in place. */
+   The Layers tab holds every switch, all one control (a round icon button, filled when on; kept per browser): the Basemap
+   choice, the basemap's own parts (roads, towns, boundaries, labels), the archive's (countries, places) and, last and only
+   when the archive has some, the data added to it (Bazaar contexts, GeoJSON layers). The light/dark switch (data-mode on <html>, or the system's) restyles the map in place:
+   every colour is set again from PAINT, nothing is reloaded. */
 const root = document.documentElement;
 const themeMode = () => getComputedStyle(root).getPropertyValue('--theme-mode').trim();     /* a one-mode theme (VS Code) */
 const isDark = () => themeMode() ? themeMode() === 'dark'
     : root.dataset.mode === 'dark' || (root.dataset.mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-/* a theme's own basemap colours (wiki/themes.py: --map-light-<key>, --map-dark-<key>) over hydra's */
-const themed = (keys, dark) => {
-    const css = getComputedStyle(root), out = {};
-    for (const k of keys) {
-        const v = css.getPropertyValue(`--map-${dark ? 'dark' : 'light'}-${k.replace(/_/g, '-')}`).trim();
-        if (v) out[k] = v;
-    }
-    return out;
-};
+/* the Atlas is always drawn in its one standard style (the geo-tools design map): no theme passes its colours to it; the
+   light / dark mode only picks the style's light or dark variant */
 const colours = () => {
     const css = getComputedStyle(root), v = (n, d) => css.getPropertyValue('--' + n).trim() || d;
-    return {ink: v('link', '#1b5e52'), accent: v('accent', v('warnline', '#c87a4f')), text: v('ink', '#22201d'), bg: v('bg', '#f6ede7')};
+    return {ink: v('link', '#1b5e52'), accent: v('accent', v('warnline', '#c87a4f')), text: v('ink', '#22201d'), bg: v('bg', '#f6ede7'),
+            muted: v('muted', '#74675f'),
+            bad: v('bad', v('red', '#a8352a')), warn: v('warnline', v('warn', '#c87a4f'))};   /* a place set against its source: rings, stroke only */
 };
 
-/* the basemap, quieter than the overlay: warm paper in light, near black in dark. In light, land is a shade
-   darker than the page and roads, rail and borders are drawn darker than the land, so every line reads */
+/* The Atlas's style table (hydra/geo/atlasstyle.py, served at /geo/atlas-style.json): the built-in one, or the installed Bazaar
+   package's over it. The only home of the basemap's water, land, roads, rivers and boundaries below:
+   {lines: {Atlas layer: {light, dark, width, dash?, opacity?}}, areas: {layer: {light, dark}}, flavour: {mode: {key: colour}}} */
+const STYLE = await fetch('/geo/atlas-style.json').then(r => r.ok ? r.json() : Promise.reject(new Error('the Atlas style: ' + r.status)));
+const widthOf = id => { const w = STYLE.lines[id].width; return Array.isArray(w) ? ['interpolate', ['linear'], ['zoom'], ...w.flat()] : w; };
+const dashOf = id => STYLE.lines[id].dash ? {'line-dasharray': STYLE.lines[id].dash} : {};
+const opacityOf = id => STYLE.lines[id].opacity ?? 1;
+
+/* the labels' colours by mode; Protomaps (when turned on) its whole flavour, under the table's colours. In light, land is a shade darker than the page and every line darker
+   than the land, so each reads */
 const LIGHT = {
-    background: '#efe7de', earth: '#f3ece4', park_a: '#e2e8d3', park_b: '#e2e8d3', wood_a: '#dde4cd', wood_b: '#dde4cd',
+    background: '#efe7de', park_a: '#e2e8d3', park_b: '#e2e8d3', wood_a: '#dde4cd', wood_b: '#dde4cd',
     scrub_a: '#e8e8d8', scrub_b: '#e8e8d8', glacier: '#f8f6f3', sand: '#ede2d1', beach: '#ebdfcc', hospital: '#efe2da',
     school: '#efe2da', industrial: '#e9e1d8', military: '#e9e1d8', zoo: '#e2e8d3', aerodrome: '#e8e1d8', pedestrian: '#f6f0e9',
-    water: '#b9cfcf', buildings: '#ddd1c4', pier: '#ddd1c4', runway: '#cfc3b6',
+    buildings: '#ddd1c4', pier: '#ddd1c4', runway: '#cfc3b6',
     other: '#ffffff', minor_service: '#ffffff', minor_a: '#ffffff', minor_b: '#ffffff', link: '#fffaf3', major: '#fff6e8',
-    highway: '#f7e3c4', railway: '#9c8f84', boundaries: '#8f7f73',
+    highway: '#f7e3c4', railway: '#9c8f84',
     minor_service_casing: '#ddd2c6', minor_casing: '#d3c6b8', link_casing: '#cbbcad', major_casing_early: '#c4b3a2',
     major_casing_late: '#c4b3a2', highway_casing_early: '#c2a584', highway_casing_late: '#c2a584',
     tunnel_other_casing: '#d3c6b8', tunnel_minor_casing: '#d3c6b8', tunnel_link_casing: '#cbbcad',
@@ -51,26 +65,118 @@ const LIGHT = {
     city_label_halo: '#f8f3ee', state_label_halo: '#f8f3ee', address_label_halo: '#f8f3ee',
 };
 const DARK = {
-    background: '#16191b', earth: '#16191b', park_a: '#1a201c', park_b: '#1a201c', wood_a: '#1a1f1b', wood_b: '#1a1f1b',
-    water: '#0e1416', buildings: '#202528', pier: '#202528', other: '#24292c', minor_a: '#24292c', minor_b: '#24292c',
-    link: '#2a3034', major: '#2e3438', highway: '#343a3e', boundaries: '#4a5257',
+    background: '#16191b', park_a: '#1a201c', park_b: '#1a201c', wood_a: '#1a1f1b', wood_b: '#1a1f1b',
+    buildings: '#202528', pier: '#202528', other: '#24292c', minor_a: '#24292c', minor_b: '#24292c',
+    link: '#2a3034', major: '#2e3438', highway: '#343a3e',
     city_label: '#a3a9ad', subplace_label: '#80878b', state_label: '#6f777b', country_label: '#7a8287',
     city_label_halo: '#16191b', subplace_label_halo: '#16191b', state_label_halo: '#16191b',
 };
 
-function style(D, bm) {
-    const o = location.origin, dark = isDark();
+/* every colour the map draws, from the theme as it is now: the basemap's (the design's cv()) and hydra's own */
+const cv = () => {
+    const dark = isDark(), M = (dark ? DARK : LIGHT), m = dark ? 'dark' : 'light';
+    const line = id => STYLE.lines[id][m], area = id => STYLE.areas[id][m];
+    return {...colours(), dark, muted: dark ? '#8a9196' : '#74675f', line, area, water: area('water').fill, earth: area('land').fill,
+            bound: line('adm0'), region: line('adm1'), district: line('adm2'), city: M.city_label, state: M.state_label, halo: M.city_label_halo};
+};
+/* the Atlas tiles' version in their url (the browser keeps a tile for a day): raise it when the tiles gain a layer */
+const ATLAS_TILES = 3;
+/* the towns' tiers (hydra/geo/atlas.py TIERS puts each town in one): the zoom it shows from, its dot and its label */
+const TOWNS = [['a', 3, 3.5, 12.5], ['b', 5.2, 3, 11.5], ['c', 7.2, 2.5, 11], ['d', 9.3, 2.2, 10.5]];
+
+/* the register's lines and labels drawn over imagery (Satellite, Hybrid): light lines, white names with a dark halo,
+   the same in both themes (the photograph does not change with them) */
+const PHOTO = {line2: '#d5d9dc', line1: '#e6e9ea', line0: '#ffffff', text: '#ffffff', halo: '#0e1113'};
+
+/* the map's settings bubble (B110), kept per reader (pages/uiprefs.py): the country shading, the shaded relief. Both start on. */
+const mapSwitch = k => { try { return (hydraPrefs.get(k) ?? '') !== '0'; } catch { return true; } };
+const setSwitch = (k, on) => { try { hydraPrefs.set(k, on ? '1' : '0'); } catch {} };
+/* the relief is drawn on the Hydra basemap only (the tiles' own land would cover it) */
+const reliefShown = () => mapSwitch('hydra-map-relief') && basemapChoice.get() === 'atlas';
+
+/* PAINT: the colour of every layer, one place. The theme switch sets these again in place (restyle). B is the basemap
+   choice: over imagery the register's own lines and labels are PHOTO's, and None lays hydra's layers on the land's colour */
+function PAINT(C, D = {}, B = 'atlas') {
+    const onPhoto = B !== 'satellite' && B !== 'hybrid' ? {} : {
+        adm2: {'line-color': PHOTO.line2}, adm1: {'line-color': PHOTO.line1}, adm0: {'line-color': PHOTO.line0},
+        'road-a': {'line-color': PHOTO.line1}, 'road-b': {'line-color': PHOTO.line2},
+        'adm1-lbl': {'text-color': PHOTO.text, 'text-halo-color': PHOTO.halo},
+        ...Object.fromEntries(TOWNS.flatMap(([t]) => [[`town-${t}`, {'circle-color': PHOTO.text, 'circle-stroke-color': PHOTO.halo}],
+                                                      [`town-${t}-l`, {'text-color': PHOTO.text, 'text-halo-color': PHOTO.halo}]]))};
+    const town = Object.fromEntries(TOWNS.flatMap(([t]) => [[`town-${t}`, {'circle-color': C.muted, 'circle-stroke-color': C.earth}],
+                                                             [`town-${t}-l`, {'text-color': C.city, 'text-halo-color': C.halo}]]));
+    const odd = ['case', ['==', ['get', 'od'], 'w'], C.bad, C.warn];
     return {
-        version: 8,
-        glyphs: o + D.assets + '/fonts/{fontstack}/{range}.pbf',
-        sprite: o + D.assets + '/sprites/v4/' + (dark ? 'black' : 'white'),
-        sources: {protomaps: {type: 'vector', tiles: [o + D.tiles], maxzoom: D.maxzoom, attribution: D.attribution}},
-        layers: bm.layers('protomaps', (f => ({...f, ...themed(Object.keys(f), dark)}))({...bm.namedFlavor(dark ? 'black' : 'white'), ...(dark ? DARK : LIGHT)}), {lang: D.lang})
-            .map(l => basemapLayers.on(l.id) ? l : {...l, layout: {...l.layout, visibility: 'none'}}),
+        bg: {'background-color': B === 'none' ? C.earth : C.water}, land: {'fill-color': C.earth},
+        imagery: {'raster-brightness-max': C.dark ? 0.8 : 1},
+        relief: {'raster-opacity': ['interpolate', ['linear'], ['zoom'], 5.5, C.dark ? 0.5 : 0.85, 8, 0],      /* past its tiles' depth the source's pixels show: it fades */
+                 'raster-brightness-max': C.dark ? 0.7 : 1, 'raster-saturation': C.dark ? -0.3 : 0},
+        adm2: {'line-color': C.district}, adm1: {'line-color': C.region}, adm0: {'line-color': C.bound},
+        lake: {'fill-color': C.water}, 'lake-edge': {'line-color': C.area('water').outline || C.region}, 'river-a': {'line-color': C.line('river-a')}, 'river-b': {'line-color': C.line('river-b')},
+        'road-a': {'line-color': C.line('road-a')}, 'road-b': {'line-color': C.line('road-b')},
+        'adm1-lbl': {'text-color': C.state, 'text-halo-color': C.halo}, ...town,
+        'h-country': {'fill-color': C.ink}, 'h-country-edge': {'line-color': C.ink}, 'h-hover-country': {'line-color': C.ink},
+        'h-country-pt': {'circle-color': C.ink, 'circle-stroke-color': C.bg},
+        'h-disputed': {'fill-color': C.text}, 'h-disputed-edge': {'line-color': C.text},
+        ...Object.fromEntries((D.contexts || []).flatMap(c => [[`ctx-${c.name}-fill`, {'fill-color': C.ink}],
+            [`ctx-${c.name}-edge`, {'line-color': STYLE.lines[c.name] ? C.line(c.name) : C.ink}], [`ctx-${c.name}-sel`, {'line-color': C.accent}]])),
+        ...Object.fromEntries((D.layers || []).flatMap(a => [[`ar-${a.id}-fill`, {'fill-color': C.text}],
+            [`ar-${a.id}-edge`, {'line-color': C.text}], [`ar-${a.id}-pt`, {'circle-color': C.text, 'circle-stroke-color': C.bg}],
+            [`ar-${a.id}-sel`, {'line-color': C.accent}], [`ar-${a.id}-selpt`, {'circle-stroke-color': C.accent}]])),
+        'cache-8': {'line-color': C.muted}, 'cache-12': {'line-color': C.ink},                       /* Local Geocaching: the kept tiles' outline per zoom band */
+        'h-place': {'circle-color': C.earth, 'circle-stroke-color': C.ink},                     /* the design's place-pt */
+        'h-fill': {'fill-color': C.ink}, 'h-edge': {'line-color': C.ink}, 'h-edge-dash': {'line-color': C.ink},   /* saved-line, saved-ring */
+        'h-line': {'line-color': C.ink}, 'h-point': {'circle-color': C.ink, 'circle-stroke-color': C.bg},           /* saved-pt */
+        'h-odd-pt': {'circle-stroke-color': odd}, 'h-odd-edge': {'line-color': odd},
+        'h-sel-area': {'line-color': C.accent}, 'h-sel-point': {'circle-color': C.accent, 'circle-stroke-color': C.bg},   /* hl, draft-pt */
+        'h-sel-country': {'line-color': C.accent}, 'h-sel-country-pt': {'circle-stroke-color': C.accent},
+        'h-peek-line': {'line-color': C.accent}, 'h-peek-pt': {'circle-color': C.accent, 'circle-stroke-color': C.bg},
+        'h-label': {'text-color': C.ink, 'text-halo-color': C.halo},                              /* saved-l */
+        ...onPhoto,
     };
 }
 
-/* the basemap's layers, switched in the column; kept per browser. All of them come in the same tiles */
+
+/* the basemap: the design's layers over the register; `D.outlineData` is the countries already fetched (else their url) */
+function style(D) {
+    const o = location.origin, C = cv(), P = PAINT(C, D);
+    const text = {'text-font': ['Noto Sans Regular'], 'text-optional': true};
+    const town = ([t, min, r, size]) => [
+        {id: `town-${t}`, type: 'circle', source: 'atlas', 'source-layer': 'towns', minzoom: min, filter: ['==', ['get', 't'], t],
+         paint: {...P[`town-${t}`], 'circle-radius': r, 'circle-stroke-width': 1}},
+        {id: `town-${t}-l`, type: 'symbol', source: 'atlas', 'source-layer': 'towns', minzoom: min, filter: ['==', ['get', 't'], t],
+         layout: {...text, 'text-field': ['get', 'n'], 'text-size': size, 'text-offset': [0, .9], 'text-anchor': 'top'},
+         paint: {...P[`town-${t}-l`], 'text-halo-width': 1.5}}];
+    const credits = D.credits || {};
+    return {version: 8, glyphs: o + '/geo/glyphs/{fontstack}/{range}.pbf',
+        sources: {countries: {type: 'geojson', data: D.outlineData || D.outlines || '/geo/register/adm0.json', attribution: credits.countries || ''},
+                  atlas: {type: 'vector', tiles: [o + '/geo/atlas/{z}/{x}/{y}.mvt?v=' + ATLAS_TILES], minzoom: 3, maxzoom: 10, attribution: credits.atlas || ''},
+                  ...(D.relief ? {relief: {type: 'raster', tiles: [o + D.relief.tiles], tileSize: 256, maxzoom: D.relief.maxzoom, attribution: D.relief.attribution}} : {})},
+        layers: [
+            {id: 'bg', type: 'background', paint: P.bg},
+            {id: 'land', type: 'fill', source: 'countries', paint: P.land},
+            ...(D.relief ? [{id: 'relief', type: 'raster', source: 'relief', layout: {visibility: reliefShown() ? 'visible' : 'none'}, paint: P.relief}] : []),
+            {id: 'lake', type: 'fill', source: 'atlas', 'source-layer': 'lakes', paint: P.lake},
+            {id: 'lake-edge', type: 'line', source: 'atlas', 'source-layer': 'lakes', paint: {...P['lake-edge'], 'line-opacity': .7, 'line-width': .7}},
+            {id: 'river-b', type: 'line', source: 'atlas', 'source-layer': 'rivers', filter: ['==', ['get', 'c'], 'b'], layout: {'line-cap': 'round', 'line-join': 'round'},
+             paint: {...P['river-b'], 'line-width': widthOf('river-b'), 'line-opacity': opacityOf('river-b'), ...dashOf('river-b')}},
+            {id: 'river-a', type: 'line', source: 'atlas', 'source-layer': 'rivers', filter: ['==', ['get', 'c'], 'a'], layout: {'line-cap': 'round', 'line-join': 'round'},
+             paint: {...P['river-a'], 'line-width': widthOf('river-a'), 'line-opacity': opacityOf('river-a'), ...dashOf('river-a')}},
+            {id: 'road-b', type: 'line', source: 'atlas', 'source-layer': 'roads', minzoom: 6, filter: ['==', ['get', 'c'], 'b'], layout: {'line-cap': 'round', 'line-join': 'round'},
+             paint: {...P['road-b'], 'line-opacity': opacityOf('road-b'), 'line-width': widthOf('road-b'), ...dashOf('road-b')}},
+            {id: 'road-a', type: 'line', source: 'atlas', 'source-layer': 'roads', minzoom: 3, filter: ['==', ['get', 'c'], 'a'], layout: {'line-cap': 'round', 'line-join': 'round'},
+             paint: {...P['road-a'], 'line-opacity': opacityOf('road-a'), 'line-width': widthOf('road-a'), ...dashOf('road-a')}},
+            {id: 'adm2', type: 'line', source: 'atlas', 'source-layer': 'adm2', minzoom: 6, paint: {...P.adm2, 'line-width': widthOf('adm2'), 'line-opacity': opacityOf('adm2'), ...dashOf('adm2')}},
+            {id: 'adm1', type: 'line', source: 'atlas', 'source-layer': 'adm1', minzoom: 3.5, paint: {...P.adm1, 'line-width': widthOf('adm1'), 'line-opacity': opacityOf('adm1'), ...dashOf('adm1')}},
+            {id: 'adm0', type: 'line', source: 'countries', paint: {...P.adm0, 'line-width': widthOf('adm0'), 'line-opacity': opacityOf('adm0'), ...dashOf('adm0')}},
+            {id: 'adm1-lbl', type: 'symbol', source: 'atlas', 'source-layer': 'adm1lbl', minzoom: 4.4, maxzoom: 7.2,
+             layout: {...text, 'text-field': ['get', 'n'], 'text-size': 10.5, 'text-transform': 'uppercase', 'text-letter-spacing': .08, 'text-max-width': 8},
+             paint: {...P['adm1-lbl'], 'text-halo-width': 1.5}},
+            ...TOWNS.flatMap(town)]};
+}
+
+/* Protomaps (Streets, and Hybrid's roads and labels): its parts switch in the Layers tab (kept per browser). All of them
+   come in the same tiles, laid between the land and the register's lines */
 const BASE = [
     ['roads', 'Roads', /^roads_(?!rail|labels|shields|runway|taxiway|pier)/, true],
     ['rail', 'Rail', /^roads_rail/, true],
@@ -84,13 +190,94 @@ const basemapLayers = (() => {
     let on = {};
     try { on = JSON.parse(hydraPrefs.get('hydra-map-base') || '{}'); } catch {}
     const state = k => on[k] ?? BASE.find(b => b[0] === k)[3];
+    const keep = () => { try { hydraPrefs.set('hydra-map-base', JSON.stringify(on)); } catch {} };
     return {
         state, groups: BASE,
         on: id => BASE.every(([k, , re]) => !re.test(id) || state(k)),
-        flip: k => { on[k] = !state(k); try { hydraPrefs.set('hydra-map-base', JSON.stringify(on)); } catch {} },
+        flip: k => { on[k] = !state(k); keep(); },
         reset: () => { on = {}; try { hydraPrefs.remove('hydra-map-base'); } catch {} },
     };
 })();
+/* Hybrid keeps only Protomaps' roads, rail, boundaries and labels, redrawn to be read over imagery: light lines with a
+   dark casing, white names with a dark halo */
+const OVER_PHOTO = /^(roads_|boundaries|places_|water_label|physical_point)/;
+const HYBRID_PARTS = new Set(['roads', 'rail', 'labels']);
+const overPhoto = l => {
+    const paint = {...l.paint};
+    if (l.type === 'line') {
+        const casing = /casing/.test(l.id);
+        paint['line-color'] = casing ? PHOTO.halo : /rail/.test(l.id) ? PHOTO.line2 : PHOTO.text;
+        paint['line-opacity'] = casing ? 0.5 : 0.92;
+    } else {
+        paint['text-color'] = PHOTO.text;
+        paint['text-halo-color'] = PHOTO.halo;
+        paint['text-halo-width'] = 1.6;
+    }
+    return {...l, paint};
+};
+/* the Protomaps layers in the theme's flavour (its own background left out: the sea is the register's) */
+const protoLayers = (D, bm, photo) => {
+    const dark = isDark(), f = {...bm.namedFlavor(dark ? 'black' : 'white'), ...(dark ? DARK : LIGHT), ...STYLE.flavour[dark ? 'dark' : 'light']};
+    const all = bm.layers('protomaps', f, {lang: D.lang}).filter(l => l.type !== 'background');
+    return photo ? all.filter(l => ['line', 'symbol'].includes(l.type) && OVER_PHOTO.test(l.id)).map(overPhoto) : all;
+};
+const protoSprite = (D, photo) => location.origin + D.assets + '/sprites/v4/' + (photo || isDark() ? 'black' : 'white');
+/* mode: 'streets', 'hybrid' or null (off) */
+function protomaps(map, D, bm, mode) {
+    const o = location.origin;
+    for (const l of map.getStyle().layers) if (l.source === 'protomaps') map.removeLayer(l.id);
+    if (map.getSource('protomaps')) map.removeSource('protomaps');
+    if (!mode) {
+        map.setGlyphs(o + '/geo/glyphs/{fontstack}/{range}.pbf');
+        map.setSprite(null);
+        return;
+    }
+    const photo = mode === 'hybrid';
+    map.setGlyphs(o + D.assets + '/fonts/{fontstack}/{range}.pbf');
+    map.setSprite(protoSprite(D, photo));
+    map.addSource('protomaps', {type: 'vector', tiles: [o + D.tiles], maxzoom: D.maxzoom, attribution: D.attribution});
+    for (const l of protoLayers(D, bm, photo)) map.addLayer(basemapLayers.on(l.id) ? l : {...l, layout: {...l.layout, visibility: 'none'}}, 'adm2');
+}
+/* the satellite imagery, under the register's lines */
+function imagery(map, D, on) {
+    if (map.getLayer('imagery')) map.removeLayer('imagery');
+    if (map.getSource('imagery')) map.removeSource('imagery');
+    if (!on) return;
+    const I = D.imagery;
+    map.addSource('imagery', {type: 'raster', tiles: [location.origin + I.tiles], tileSize: 256, maxzoom: I.maxzoom, attribution: I.attribution});
+    map.addLayer({id: 'imagery', type: 'raster', source: 'imagery', paint: PAINT(cv(), D, 'satellite').imagery}, 'adm2');
+}
+
+/* The Basemap choice (Layers tab, kept per reader): Atlas is the register's own, drawn here; Streets, Satellite and Hybrid
+   are fetched only once picked; None leaves hydra's own layers alone. Which of the register's layers each one draws: */
+const BASEMAPS = [['atlas', 'Atlas'], ['streets', 'Streets'], ['satellite', 'Satellite'], ['hybrid', 'Hybrid'], ['none', 'None']];
+const NAMES = ['adm1-lbl', ...TOWNS.flatMap(([t]) => [`town-${t}`, `town-${t}-l`])];
+const LINES = ['adm2', 'adm1', 'adm0'];
+const ROADS = ['road-a', 'road-b'];
+const LAKES = ['lake', 'lake-edge', 'river-b', 'river-a'];            /* the Lakes row draws the water: lakes and rivers */
+const LOCAL = {atlas: ['land', ...LAKES, ...ROADS, ...LINES, ...NAMES], streets: ['land', ...LINES], satellite: [...ROADS, ...LINES, ...NAMES], hybrid: LINES, none: []};
+const basemapChoice = (() => {
+    let v = 'atlas';
+    try { v = hydraPrefs.get('hydra-map-basemap') || (JSON.parse(hydraPrefs.get('hydra-map-base') || '{}').protomaps ? 'streets' : 'atlas'); } catch {}
+    if (!BASEMAPS.some(b => b[0] === v)) v = 'atlas';
+    return {
+        get: () => v,
+        set: k => { v = k; try { hydraPrefs.set('hydra-map-basemap', k); } catch {} },
+        streets: () => v === 'streets' || v === 'hybrid',
+        photo: () => v === 'satellite' || v === 'hybrid',
+    };
+})();
+/* the choice drawn, in place: imagery and Protomaps added or taken away, the register's layers shown or hidden, colours set */
+function basemap(map, D, bm) {
+    const k = basemapChoice.get(), shown = new Set(LOCAL[k]);
+    imagery(map, D, basemapChoice.photo());
+    protomaps(map, D, bm, basemapChoice.streets() ? k : null);
+    for (const [id, props] of Object.entries(PAINT(cv(), D, k))) if (map.getLayer(id)) for (const [p, v] of Object.entries(props)) map.setPaintProperty(id, p, v);
+    for (const id of LOCAL.atlas) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', shown.has(id) ? 'visible' : 'none');
+    if (map.getLayer('relief')) map.setLayoutProperty('relief', 'visibility', reliefShown() ? 'visible' : 'none');
+    const credits = map.getContainer().querySelector('.maplibregl-ctrl-attrib');       /* longer credits fold behind the (i) on a narrow map */
+    if (credits && map.getContainer().clientWidth < 700) { credits.classList.remove('maplibregl-compact-show'); credits.removeAttribute('open'); }
+}
 
 const AREA = ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false];
 const LINE = ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false];
@@ -101,119 +288,112 @@ let peekFc = {type: 'FeatureCollection', features: []};      /* the picker's pla
 const outline = {};          /* iso code -> the country's outline, from the register */
 const disputed = {type: 'FeatureCollection', features: []};     /* areas more than one state claims: drawn apart, neutral */
 const arData = {};           /* L1: archive layer id -> its features (GeoJSON the person added, hydra/geo/layers.py) */
-const refData = {};          /* L1: register level -> what lies in the view, fetched while its row is on */
 const EMPTY = {type: 'FeatureCollection', features: []};
 const NO_ID = ['==', ['id'], -1];
 const ctxData = {};          /* B4: geographic-context layer name -> its features (a package's boundaries, per archive) */
 
-/* hydra's layers, in the theme's colours as they are now; -> the ids that can be clicked */
+/* the country shading: the wash and the edge of a country that holds something; the settings bubble turns it off (opacity 0) */
+const shadeOpacity = {
+    fill: () => mapSwitch('hydra-map-shade') ? ['interpolate', ['linear'], ['zoom'], 2, 0.14, 4.5, 0.08, 6, 0] : 0,
+    edge: () => mapSwitch('hydra-map-shade') ? ['interpolate', ['linear'], ['zoom'], 4, 0.65, 6, 0.4, 7.5, 0] : 0,
+};
+
+/* hydra's layers over the basemap, coloured from PAINT; -> the ids that can be clicked. Where the design has the same
+   thing, its symbology: an entry's point, line, outline and ring as a saved link, its label as a saved label, the
+   archive's Places as place points, the selection and the picker's place as the design's highlight and draft point */
 function overlay(map, D, countryData) {
-    const C = colours();
+    const P = PAINT(cv(), D);
     const approx = ['==', ['get', 'prec'], 'approximate'];
     map.addSource('hydra', {type: 'geojson', data: D.features});
     map.addSource('hydra-labels', {type: 'geojson', data: D.labels});
+    map.addSource('hydra-places', {type: 'geojson', data: D.places || EMPTY});
     map.addSource('hydra-countries', {type: 'geojson', data: countryData});
     map.addSource('hydra-disputed', {type: 'geojson', data: disputed});
     const held = ['>', ['get', 'n'], 0];
-    /* one rule for "this holds something": a country with an entry known only by it and a country that holds a sited
+    /* one rule for "this holds something": a country with an entry known only by it and a country that holds a linked
        entry (drawn as its own area, below) get the same wash and edge, whatever the count */
     const prim = ['==', ['get', 'p'], 1];
-    const wash = ['interpolate', ['linear'], ['zoom'], 4, 0.12, 10, 0.2];
+    /* the wash and the edge say where the archive is from far out; close up they fade, and the basemap reads as drawn */
     map.addLayer({id: 'h-country', type: 'fill', source: 'hydra-countries', filter: ['all', AREA, held],
-        paint: {'fill-color': C.ink, 'fill-opacity': wash}});
+        paint: {...P['h-country'], 'fill-opacity': shadeOpacity.fill()}});
     map.addLayer({id: 'h-country-edge', type: 'line', source: 'hydra-countries', filter: ['all', AREA, held],
-        paint: {'line-color': C.ink, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.65, 10, 1],
+        paint: {...P['h-country-edge'], 'line-opacity': shadeOpacity.edge(),
                 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.7, 10, 2]}});
     /* a disputed area is its own place: neutral (the text colour, never a side's), dashed, under the entries */
-    map.addLayer({id: 'h-disputed', type: 'fill', source: 'hydra-disputed', paint: {'fill-color': C.text, 'fill-opacity': 0.05}});
+    map.addLayer({id: 'h-disputed', type: 'fill', source: 'hydra-disputed', paint: {...P['h-disputed'], 'fill-opacity': 0.05}});
     map.addLayer({id: 'h-disputed-edge', type: 'line', source: 'hydra-disputed',
-        paint: {'line-color': C.text, 'line-opacity': 0.55, 'line-width': 0.75, 'line-dasharray': [3, 2]}});
+        paint: {...P['h-disputed-edge'], 'line-opacity': 0.55, 'line-width': 0.75, 'line-dasharray': [3, 2]}});
     /* B4: the archive's geographic contexts (Bazaar packages), drawn quietly under the entries; a finer level is lighter */
     for (const c of D.contexts || []) {
         if (!ctxData[c.name]) continue;
         const fine = ['==', ['get', 'l'], 'adm2'];
         map.addSource('ctx-' + c.name, {type: 'geojson', data: ctxData[c.name]});
-        map.addLayer({id: `ctx-${c.name}-fill`, type: 'fill', source: 'ctx-' + c.name, paint: {'fill-color': C.ink, 'fill-opacity': ['case', fine, 0.015, 0.04]}});
+        if (STYLE.lines[c.name]) {            /* a context layer named for an Atlas line class (eez) is a line layer drawn in that class's style */
+            map.addLayer({id: `ctx-${c.name}-edge`, type: 'line', source: 'ctx-' + c.name, layout: {'line-cap': 'round', 'line-join': 'round'},
+                paint: {...P[`ctx-${c.name}-edge`], 'line-width': widthOf(c.name), 'line-opacity': opacityOf(c.name), ...dashOf(c.name)}});
+            continue;
+        }
+        map.addLayer({id: `ctx-${c.name}-fill`, type: 'fill', source: 'ctx-' + c.name, paint: {...P[`ctx-${c.name}-fill`], 'fill-opacity': ['case', fine, 0.015, 0.04]}});
         map.addLayer({id: `ctx-${c.name}-edge`, type: 'line', source: 'ctx-' + c.name,
-            paint: {'line-color': C.ink, 'line-opacity': ['case', fine, 0.35, 0.55], 'line-width': ['case', fine, 0.6, 1.1]}});
+            paint: {...P[`ctx-${c.name}-edge`], 'line-opacity': ['case', fine, 0.35, 0.55], 'line-width': ['case', fine, 0.6, 1.1]}});
         map.addLayer({id: `ctx-${c.name}-sel`, type: 'line', source: 'ctx-' + c.name, filter: ['==', ['get', 'k'], ''],
-            paint: {'line-color': C.accent, 'line-width': 2.2}});
+            paint: {...P[`ctx-${c.name}-sel`], 'line-width': 2.2}});
     }
-    for (const a of D.layers || []) if (arData[a.id]) addArchive(map, C, a);
-    for (const r of D.reference || []) addReference(map, C, r.id);
+    for (const a of D.layers || []) if (arData[a.id]) addArchive(map, P, a);
     map.addLayer({id: 'h-hover-country', type: 'line', source: 'hydra-countries', filter: NONE_CC,
-        paint: {'line-color': C.ink, 'line-width': 1.4}});
+        paint: {...P['h-hover-country'], 'line-width': 1.4}});
     map.addLayer({id: 'h-country-pt', type: 'circle', source: 'hydra-countries', filter: ['all', POINT, held],
-        paint: {'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 7, 12, 22],
-                'circle-color': C.ink, 'circle-opacity': 0.75, 'circle-stroke-color': C.bg, 'circle-stroke-width': 2}});
-    /* an area is as big as a country when seen from far: a hairline and a faint wash there, the full outline close up */
-    map.addLayer({id: 'h-fill', type: 'fill', source: 'hydra', filter: AREA,
-        paint: {'fill-color': C.ink, 'fill-opacity': ['interpolate', ['linear'], ['zoom'],
-            4, ['case', prim, 0.12, 0.06], 10, ['case', prim, 0.2, 0.1]]}});
+        paint: {...P['h-country-pt'], 'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 7, 12, 22],
+                'circle-opacity': 0.75, 'circle-stroke-width': 2}});
+    map.addLayer({id: 'h-place', type: 'circle', source: 'hydra-places', paint: {...P['h-place'], 'circle-radius': 5.5, 'circle-stroke-width': 2.2}});
+    /* an area is drawn by its outline only; its fill is there to be clicked */
+    map.addLayer({id: 'h-fill', type: 'fill', source: 'hydra', filter: AREA, paint: {...P['h-fill'], 'fill-opacity': 0}});
     map.addLayer({id: 'h-edge', type: 'line', source: 'hydra', filter: ['all', AREA, ['!', approx]],
-        paint: {'line-color': C.ink,
-                'line-width': ['interpolate', ['linear'], ['zoom'], 4, ['case', prim, 0.7, 0.5], 10, ['case', prim, 2, 1.2]],
-                'line-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.65, 10, 1]}});
+        paint: {...P['h-edge'], 'line-width': ['case', prim, 2.5, 1.5]}});
     map.addLayer({id: 'h-edge-dash', type: 'line', source: 'hydra', filter: ['all', AREA, approx],
-        paint: {'line-color': C.ink, 'line-width': 1.5, 'line-dasharray': [3, 2]}});
+        paint: {...P['h-edge-dash'], 'line-width': 2, 'line-dasharray': [2, 2]}});
     map.addLayer({id: 'h-line', type: 'line', source: 'hydra', filter: LINE, layout: {'line-cap': 'round'},
-        paint: {'line-color': C.ink, 'line-width': ['case', ['==', ['get', 'p'], 1], 3, 2]}});
+        paint: {...P['h-line'], 'line-width': ['case', prim, 2.5, 2]}});
     map.addLayer({id: 'h-point', type: 'circle', source: 'hydra', filter: POINT,
-        paint: {'circle-radius': ['case', ['==', ['get', 'p'], 1], 6, 4], 'circle-color': C.ink,
-                'circle-stroke-color': C.bg, 'circle-stroke-width': 2}});
-    map.addLayer({id: 'h-sel-area', type: 'line', source: 'hydra', filter: NONE,
-        paint: {'line-color': C.accent, 'line-width': 3.5}});
+        paint: {...P['h-point'], 'circle-radius': ['case', prim, 6, 4.5], 'circle-stroke-width': 2}});
+    const ODD = ['has', 'od'];
+    map.addLayer({id: 'h-odd-pt', type: 'circle', source: 'hydra', filter: ['all', POINT, ODD],
+        paint: {...P['h-odd-pt'], 'circle-radius': 11, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-width': 2.5}});
+    map.addLayer({id: 'h-odd-edge', type: 'line', source: 'hydra', filter: ['all', AREA, ODD],
+        paint: {...P['h-odd-edge'], 'line-width': 3}});
+    map.addLayer({id: 'h-sel-area', type: 'line', source: 'hydra', filter: NONE, paint: {...P['h-sel-area'], 'line-width': 3}});
     map.addLayer({id: 'h-sel-point', type: 'circle', source: 'hydra', filter: NONE,
-        paint: {'circle-radius': 10, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': C.accent, 'circle-stroke-width': 3}});
+        paint: {...P['h-sel-point'], 'circle-radius': 6.5, 'circle-stroke-width': 2.2}});
     map.addLayer({id: 'h-sel-country', type: 'line', source: 'hydra-countries', filter: NONE_CC,
-        paint: {'line-color': C.accent, 'line-width': 2.5}});
+        paint: {...P['h-sel-country'], 'line-width': 2.5}});
     map.addLayer({id: 'h-sel-country-pt', type: 'circle', source: 'hydra-countries', filter: NONE_CC,
-        paint: {'circle-radius': ['+', 4, ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 7, 12, 22]],
-                'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': C.accent, 'circle-stroke-width': 3}});
-    /* the place the picker is looking at: a dashed outline in the accent, over the rest */
+        paint: {...P['h-sel-country-pt'], 'circle-radius': ['+', 4, ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 7, 12, 22]],
+                'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-width': 3}});
+    /* the place the picker is looking at, over the rest */
     map.addSource('hydra-peek', {type: 'geojson', data: peekFc});
-    map.addLayer({id: 'h-peek-fill', type: 'fill', source: 'hydra-peek', filter: AREA, paint: {'fill-color': C.accent, 'fill-opacity': 0.1}});
-    map.addLayer({id: 'h-peek-line', type: 'line', source: 'hydra-peek', filter: AREA,
-        paint: {'line-color': C.accent, 'line-width': 2.2, 'line-dasharray': [2, 1.5]}});
+    map.addLayer({id: 'h-peek-line', type: 'line', source: 'hydra-peek', filter: AREA, paint: {...P['h-peek-line'], 'line-width': 3}});
     map.addLayer({id: 'h-peek-pt', type: 'circle', source: 'hydra-peek', filter: POINT,
-        paint: {'circle-radius': 7, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': C.accent, 'circle-stroke-width': 2.5}});
+        paint: {...P['h-peek-pt'], 'circle-radius': 6.5, 'circle-stroke-width': 2.2}});
     map.addLayer({id: 'h-label', type: 'symbol', source: 'hydra-labels',
-        layout: {'text-field': ['get', 't'], 'text-font': ['Noto Sans Medium'], 'text-size': 12.5,
-                 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-max-width': 12, 'text-optional': true},
-        paint: {'text-color': C.text, 'text-halo-color': C.bg, 'text-halo-width': 1.6}});
+        layout: {'text-field': ['get', 't'], 'text-font': ['Noto Sans Medium'], 'text-size': 12,
+                 'text-offset': [0, 1], 'text-anchor': 'top', 'text-max-width': 12, 'text-optional': true},
+        paint: {...P['h-label'], 'text-halo-width': 1.6}});
     return ['h-fill', 'h-edge', 'h-edge-dash', 'h-line', 'h-point', 'h-label', 'h-country', 'h-country-pt',
-            ...(D.contexts || []).filter(c => ctxData[c.name]).map(c => `ctx-${c.name}-fill`),
+            ...(D.contexts || []).filter(c => ctxData[c.name]).map(c => `ctx-${c.name}-${STYLE.lines[c.name] ? 'edge' : 'fill'}`),
             ...(D.layers || []).filter(a => arData[a.id]).flatMap(a => [`ar-${a.id}-fill`, `ar-${a.id}-edge`, `ar-${a.id}-pt`])];
 }
 
 /* L1: an archive layer, quiet and in the text colour so it reads apart from the entries; a feature picked is outlined in the accent */
-function addArchive(map, C, a) {
+function addArchive(map, P, a) {
     const S = 'ar-' + a.id, line = ['!', POINT];
     map.addSource(S, {type: 'geojson', data: arData[a.id]});
-    map.addLayer({id: S + '-fill', type: 'fill', source: S, filter: AREA, paint: {'fill-color': C.text, 'fill-opacity': 0.06}});
-    map.addLayer({id: S + '-edge', type: 'line', source: S, filter: line, paint: {'line-color': C.text, 'line-opacity': 0.55, 'line-width': 1.2}});
+    map.addLayer({id: S + '-fill', type: 'fill', source: S, filter: AREA, paint: {...P[S + '-fill'], 'fill-opacity': 0.06}});
+    map.addLayer({id: S + '-edge', type: 'line', source: S, filter: line, paint: {...P[S + '-edge'], 'line-opacity': 0.55, 'line-width': 1.2}});
     map.addLayer({id: S + '-pt', type: 'circle', source: S, filter: POINT,
-        paint: {'circle-radius': 3.5, 'circle-color': C.text, 'circle-opacity': 0.6, 'circle-stroke-color': C.bg, 'circle-stroke-width': 1}});
-    map.addLayer({id: S + '-sel', type: 'line', source: S, filter: ['all', line, NO_ID], paint: {'line-color': C.accent, 'line-width': 2.4}});
+        paint: {...P[S + '-pt'], 'circle-radius': 3.5, 'circle-opacity': 0.6, 'circle-stroke-width': 1}});
+    map.addLayer({id: S + '-sel', type: 'line', source: S, filter: ['all', line, NO_ID], paint: {...P[S + '-sel'], 'line-width': 2.4}});
     map.addLayer({id: S + '-selpt', type: 'circle', source: S, filter: ['all', POINT, NO_ID],
-        paint: {'circle-radius': 8, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': C.accent, 'circle-stroke-width': 2.5}});
-}
-
-/* L1: a level of the register (boundaries as faint lines with their names, towns as points), drawn from what was fetched for the view */
-function addReference(map, C, lv) {
-    const S = 'ref-' + lv, none = {visibility: 'none'};
-    map.addSource(S, {type: 'geojson', data: refData[lv] || EMPTY});
-    const text = {'text-field': ['get', 'n'], 'text-font': ['Noto Sans Medium'], 'text-size': 10.5, 'text-optional': true, 'text-max-width': 8, visibility: 'none'};
-    const paint = {'text-color': C.text, 'text-opacity': 0.7, 'text-halo-color': C.bg, 'text-halo-width': 1.3};
-    if (lv === 'settlement') {
-        map.addLayer({id: S + '-pt', type: 'circle', source: S, layout: none,
-            paint: {'circle-radius': 2.6, 'circle-color': C.text, 'circle-opacity': 0.6, 'circle-stroke-color': C.bg, 'circle-stroke-width': 0.8}});
-        map.addLayer({id: S + '-label', type: 'symbol', source: S, layout: {...text, 'text-anchor': 'top', 'text-offset': [0, 0.6]}, paint});
-        return;
-    }
-    map.addLayer({id: S + '-edge', type: 'line', source: S, layout: none,
-        paint: {'line-color': C.text, 'line-opacity': lv === 'adm1' ? 0.45 : 0.3, 'line-width': lv === 'adm1' ? 1 : 0.7, ...(lv === 'adm2' ? {'line-dasharray': [3, 2]} : {})}});
-    map.addLayer({id: S + '-label', type: 'symbol', source: S, layout: text, paint});
+        paint: {...P[S + '-selpt'], 'circle-radius': 8, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-width': 2.5}});
 }
 
 function boundsOf(D, body, only) {
@@ -255,6 +435,7 @@ async function main() {
         if (f.properties.cc && D.countries[f.properties.cc]) outline[f.properties.cc] = f.geometry;
         if (f.properties.d) disputed.features.push({type: 'Feature', geometry: f.geometry, properties: {}});
     }
+    D.outlineData = outl;                                   /* the land and the country lines draw from the same file */
     await Promise.all((D.contexts || []).map(async c => {
         ctxData[c.name] = await fetch(c.url).then(r => r.ok ? r.json() : null).catch(err => (console.warn('map:', err), null));
     }));
@@ -265,7 +446,7 @@ async function main() {
     await Promise.all((D.layers || []).map(loadArchive));
     const page = b => D.page.replace('{}', encodeURIComponent(b));
     const box = D.bbox ? [[D.bbox[0], D.bbox[1]], [D.bbox[2], D.bbox[3]]] : null;
-    const map = new ml.Map({container: stage, style: style(D, bm), attributionControl: {compact: true},
+    const map = new ml.Map({container: stage, style: style(D), attributionControl: {compact: true},
                             bounds: box || undefined, fitBoundsOptions: {padding: 80, maxZoom: 13},
                             center: box ? undefined : [20, 25], zoom: box ? undefined : 1.6,
                             maxZoom: 19, dragRotate: false, pitchWithRotate: false});
@@ -273,13 +454,14 @@ async function main() {
     map.addControl(new ml.ScaleControl({unit: 'metric'}), 'bottom-right');           // the bottom left is the action button's (act.js)
     map.touchZoomRotate.disableRotation();
     map.on('error', ev => console.warn('map:', ev.error));
+    window.hydraAtlas = map;                         /* for the screenshot checks, as the design's window.geotools */
 
     let selected = null, layers = [], hidden = new Set();
     /* an entry known only by its country: a national body is drawn there, the others start hidden */
     const ONLY = {nat: true, other: false};
     let only = {...ONLY};
     try { only = {...ONLY, ...JSON.parse(sessionStorage.getItem('hydra-map-only') || '{}')}; } catch {}
-    const onlyKind = b => E[b] && !E[b].sit.length && E[b].cc.length ? (E[b].nat ? 'nat' : 'other') : null;
+    const onlyKind = b => E[b] && !E[b].geo.length && E[b].cc.length ? (E[b].nat ? 'nat' : 'other') : null;
     const chip = (label, n, pressed, onclick) => {
         const b = document.createElement('button');
         b.type = 'button';
@@ -299,7 +481,6 @@ async function main() {
         s.append(h, c);
         return s;
     };
-    const placed = f => f.asp.some(a => a.fill.some(x => !x.d)) ? 1 : 0;           /* entries with a place of their own first */
     const countOnly = k => Object.keys(E).filter(b => onlyKind(b) === k).length;
     const saveOnly = () => { try { sessionStorage.setItem('hydra-map-only', JSON.stringify(only)); } catch {} };
     const sync = () => {
@@ -308,7 +489,7 @@ async function main() {
     function restyleBase() {
         if (!map.isStyleLoaded()) return;
         for (const l of map.getStyle().layers) {
-            if (!l.source || l.source === 'protomaps') map.setLayoutProperty(l.id, 'visibility', basemapLayers.on(l.id) ? 'visible' : 'none');
+            if (l.source === 'protomaps') map.setLayoutProperty(l.id, 'visibility', basemapLayers.on(l.id) ? 'visible' : 'none');
         }
     }
     function flipOnly(k) {
@@ -319,7 +500,7 @@ async function main() {
         paintFilter();
         if (selected?.cc && !selected.e) selectCountry(selected.cc);
     }
-    /* L1: the Layers tab, beside Features, Filter and Selected (HydraSide runs the tabs it finds) */
+    /* the Layers tab, beside Filter, Tools and Selected (HydraSide runs the tabs it finds) */
     const aside = document.querySelector('.vside'), lpane = document.createElement('div');
     for (const [k, v] of Object.entries({class: 'vs-pane vs-lay', 'data-pane': 'layers', role: 'tabpanel', hidden: ''})) lpane.setAttribute(k, v);
     aside.querySelector('.vs-pane[data-pane=sel]').before(lpane);
@@ -329,7 +510,9 @@ async function main() {
     window.HydraView?.preset('hydra-map', D.sets);                       // ?c=: the address beats the filter kept
     const side = window.HydraSide({
         el: document.querySelector('.vside'), key: 'hydra-map', nodes: D.nodes, links: [],
-        sets: D.sets, conf: D.conf, colour: () => '',
+        tools: {map, ml, vendor: D.vendor, float: true, icons: D.toolIcons, kinds: D.kinds, archetypes: D.archetypes, roles: D.roles, levels: D.levels, edit: !!D.edit,
+                selected: () => selected?.e ? {b: selected.e, t: E[selected.e]?.t, s: D.nodes[selected.e]?.s} : null},
+        sets: D.sets, conf: D.conf, colour: () => '', features: false,                 /* the entries are the Filter's list; no Features tab */
         extra: () => [
             section('Known only by a country', [
                 chip('National bodies', countOnly('nat'), only.nat, () => flipOnly('nat')),
@@ -337,18 +520,13 @@ async function main() {
         onchange: () => { sync(); paintFilter(); if (selected?.cc && !selected.e) selectCountry(selected.cc); },
         onreset: () => { only = {...ONLY}; saveOnly(); },
         title: b => E[b]?.t, onclose: () => { selected = null; paintSelection(); history.replaceState(null, '', location.pathname + location.search); },
-        /* the entries themselves, drawn or known by a country: never the countries as rows of their own */
-        features: () => Object.entries(E).filter(([b]) => !hidden.has(b)).map(([b, x]) => ({
-            b, t: x.t, s: D.nodes[b]?.s, k: x.k, asp: x.asp,
-            at: x.asp.flatMap(a => a.fill.map(f => f.lt)).concat(x.cc.map(c => D.countries[c]?.t || c)).join(' ')}))
-            .sort((a, b) => placed(b) - placed(a) || a.t.localeCompare(b.t)),
         aspects: {edit: !!D.edit, icon: D.roleIcons, label: D.roles, flag: D.flags,
                   onchip: (b, r, f) => openAspect(b, r, f), onstar: (b, r, f) => star(b, f), onadd: b => openAdd(b), onnew: D.draw ? b => openDraw({add: b}) : null},
         onfeature: (f, o) => selectEntity(f.b, true, !o?.list),
         pick: b => { if (!E[b]) return false; selectEntity(b, true); },
     });
     sync();
-    side.redraw();                                  /* the Features list, now that what the filter hides is known */
+    side.redraw();                                  /* the entries list, now that what the filter hides is known */
     const countryData = () => {
         const n = Object.fromEntries(Object.entries(D.countries).map(([cc, x]) => [cc, x.e.filter(b => !hidden.has(b)).length]));
         return {type: 'FeatureCollection', features: Object.entries(D.countries).map(([cc, x]) => ({
@@ -405,17 +583,19 @@ async function main() {
         closePicker();
         selected = {e: b, cc: x.cc[0] || ''};
         paintSelection();
-        const places = x.sit.map(s => ({t: s.self ? x.t : s.lt, s: 'Place',
+        const places = x.geo.map(s => ({t: s.self ? x.t : s.lt, s: 'Place',
                                         note: [role(s.r), s.p ? 'primary' : '', span(s)].filter(Boolean).join(' · ')}));
         const countries = x.cc.map(c => ({t: D.countries[c]?.t || c, s: 'Place', href: '#',
                                           onclick: ev => { ev.preventDefault(); selectCountry(c); fit(map, boundsOf(D, null, c), 7); }}));
         const home = x.asp.some(a => a.r === 'home');
         side.card({b, t: x.t, k: x.k, s: D.nodes[b]?.s, asp: x.asp.length ? x.asp : null,
-                   acts: [{icon: 'zoom-in', label: 'Zoom to it', onclick: () => fit(map, boundsOf(D, b), 17)}],
+                   acts: [{icon: 'zoom-in', label: 'Zoom to it', onclick: () => fit(map, boundsOf(D, b), 17)},
+                          ...(D.edit ? ((D.odd || {})[b]?.alt || []).map(a => ({icon: 'map-pin', label: a.where, title: (D.odd[b].m),
+                              onclick: () => post('/geo/repoint', {place: D.odd[b].p, register: a.key, confirm: true}).then(() => location.reload())})) : [])],
                    moves: moveActs(b),
                    groups: [...(x.asp.length ? [] : [{label: 'Places', rows: places}]),
                             ...(home ? [] : [{label: 'Country', rows: countries}])]}, {stay});
-        if (fly) fit(map, boundsOf(D, b), x.sit.length ? 17 : 5);
+        if (fly) fit(map, boundsOf(D, b), x.geo.length ? 17 : 5);
         if (location.hash.slice(1) !== b) history.replaceState(null, '', '#' + b);
     }
 
@@ -567,6 +747,7 @@ async function main() {
     let drawing = null;
     async function openDraw(opts = {}) {
         drawing?.close?.(false);
+        side.tools?.off();
         closePicker();
         drawing = {pending: true};
         const ctx = {map, ml, D, side, J, post, colours,
@@ -580,7 +761,7 @@ async function main() {
                          map.setFilter('h-sel-area', NONE);
                          map.setFilter('h-sel-point', NONE);
                      }};
-        try { drawing = await (await import('/geo/geodraw.js')).open(ctx, opts); }
+        try { drawing = await (await import('hydra-asset:geodraw.js')).open(ctx, opts); }
         catch (err) { console.warn('draw:', err); drawing = null; }
     }
     /* a country: its entries by kind */
@@ -615,132 +796,97 @@ async function main() {
         history.replaceState(null, '', location.pathname + location.search);
     }
 
-    /* ---- the Layers tab: one list of what is drawn, top to bottom as it is drawn, like a paint program's layers: a checkbox
-       shows or hides a row, dragging it moves it; the basemap's parts close the list (shown or hidden, never moved) ---- */
-    const TOP = ['h-peek-fill', 'h-peek-line', 'h-peek-pt'];                 /* the picker's place stays over everything */
+    /* ---- the Layers tab: every switch is one control, a round icon button (filled when on): the Basemap choice, the
+       basemap's own parts, the archive's, and last, only when the archive has some, the data added to it ---- */
     const LKEY = 'hydra-map-layers';
-    let kept = {on: {}, order: []};
-    try { const j = JSON.parse(hydraPrefs.get(LKEY) || '{}'); if (j && typeof j === 'object') kept = {on: j.on || {}, order: Array.isArray(j.order) ? j.order : []}; } catch {}
-    const keepLayers = () => { try { hydraPrefs.set(LKEY, JSON.stringify(kept)); } catch {} };
+    let kept = {};
+    try { const j = JSON.parse(hydraPrefs.get(LKEY) || '{}'); if (j && typeof j.on === 'object') kept = j.on || {}; } catch {}
+    const keepLayers = () => { try { hydraPrefs.set(LKEY, JSON.stringify({on: kept})); } catch {} };
     let rows = [];
-    const isOn = r => kept.on[r.id] ?? r.sec !== 'reference';
+    const isOn = r => kept[r.id] ?? !r.off;
+    const TOWN_DOTS = TOWNS.map(([t]) => 'town-' + t), TOWN_NAMES = TOWNS.map(([t]) => `town-${t}-l`);
     function buildRows() {
-        const all = [                                        /* the entries are not a row: always on top, the Filter says which */
-            ...(Object.keys(D.countries).length || outl ? [{id: 'countries', sec: 'countries', label: 'Countries',
+        rows = [
+            {id: 'lakes', sec: 'map', base: true, label: 'Water', icon: 'l:lakes', ids: LAKES},
+            {id: 'roads', sec: 'map', base: true, label: 'Roads', icon: 'l:roads', ids: ROADS},
+            {id: 'towns', sec: 'map', base: true, label: 'Towns', icon: 'l:towns', ids: TOWN_DOTS},
+            {id: 'bounds', sec: 'map', base: true, label: 'Boundaries', icon: 'l:bounds', ids: LINES},
+            {id: 'labels', sec: 'map', base: true, label: 'Labels', icon: 'l:labels', ids: ['adm1-lbl', ...TOWN_NAMES]},
+            ...(D.cached ? [{id: 'cached', sec: 'map', label: 'Cached', icon: 'l:cached', off: true, tip: 'Where map data is kept on this machine', ids: ['cache-8', 'cache-12']}] : []),
+            ...(Object.keys(D.countries).length || outl ? [{id: 'countries', sec: 'archive', label: 'Countries', icon: 'l:countries',
                 ids: ['h-country', 'h-country-edge', 'h-hover-country', 'h-country-pt', 'h-sel-country', 'h-sel-country-pt']}] : []),
-            ...(disputed.features.length ? [{id: 'disputed', sec: 'countries', label: 'Disputed areas', ids: ['h-disputed', 'h-disputed-edge']}] : []),
-            ...(D.contexts || []).filter(c => ctxData[c.name]).map(c => ({id: 'ctx-' + c.name, sec: 'contexts', label: c.label,
+            ...(disputed.features.length ? [{id: 'disputed', sec: 'archive', label: 'Disputed', icon: 'l:disputed', ids: ['h-disputed', 'h-disputed-edge']}] : []),
+            ...(D.places?.features.length ? [{id: 'places', sec: 'archive', label: 'Places', icon: 'l:places', ids: ['h-place']}] : []),
+            ...(D.contexts || []).filter(c => ctxData[c.name]).map(c => ({id: 'ctx-' + c.name, sec: 'data', label: c.label, icon: 'l:context', box: c.container, line: STYLE.lines[c.name] ? c.name : '',
                 tip: [c.package, c.attribution].filter(Boolean).join(' · '), ids: ['fill', 'edge', 'sel'].map(k => `ctx-${c.name}-${k}`)})),
-            ...(D.reference || []).map(r => ({id: 'ref-' + r.id, sec: 'reference', lv: r.id, z: r.z, label: r.label, tip: r.tip,
-                ids: r.id === 'settlement' ? ['ref-settlement-pt', 'ref-settlement-label'] : [`ref-${r.id}-edge`, `ref-${r.id}-label`]})),
-            ...(D.layers || []).filter(a => arData[a.id]).map(a => ({id: 'ar-' + a.id, sec: 'archive', a, label: a.name,
+            ...(D.layers || []).filter(a => arData[a.id]).map(a => ({id: 'ar-' + a.id, sec: 'data', label: a.name, icon: 'l:layer',
                 tip: [a.attribution, a.licence].filter(Boolean).join(' · '), ids: ['fill', 'edge', 'pt', 'sel', 'selpt'].map(k => `ar-${a.id}-${k}`)}))];
-        const rank = r => kept.order.includes(r.id) ? kept.order.indexOf(r.id) : 1e3 + all.indexOf(r);
-        rows = all.sort((a, b) => rank(a) - rank(b));
     }
-    /* the real layer order: the last row of the list is drawn first, over the basemap; the picker's place last */
+    /* the layers drawn over the basemap, in the order of the rows: the first row on top; the picker's place stays over everything */
+    const TOP = ['h-peek-line', 'h-peek-pt'];
     const ENTRIES = ['h-fill', 'h-edge', 'h-edge-dash', 'h-line', 'h-point', 'h-sel-area', 'h-sel-point', 'h-label'];
     function orderMap() {
-        for (const id of [...[...rows].reverse().flatMap(r => r.ids), ...ENTRIES, ...TOP]) if (map.getLayer(id)) map.moveLayer(id);
+        for (const id of [...rows.filter(r => !r.base).reverse().flatMap(r => r.ids), ...ENTRIES, ...TOP]) if (map.getLayer(id)) map.moveLayer(id);
     }
+    /* a row's layers are drawn when it is on and the Basemap choice draws them (Streets has its own roads, names and towns) */
+    const drawn = id => !LOCAL.atlas.includes(id) || LOCAL[basemapChoice.get()].includes(id);
     function showRow(r) {
-        for (const id of r.ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', isOn(r) ? 'visible' : 'none');
+        for (const id of r.ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', isOn(r) && drawn(id) ? 'visible' : 'none');
     }
-    function applyLayers() {                                 /* after the overlay is laid, and again after a restyle */
+    /* Local Geocaching: the outline of the tiles kept here, per zoom band (hydra/geo/basemap.py cached), fetched when the row is on */
+    async function loadCached() {
+        const fc = await fetch(D.cached).then(r => r.ok ? r.json() : null).catch(err => (console.warn('map:', err), null));
+        if (!fc) return;
+        if (map.getSource('cache')) map.getSource('cache').setData(fc);
+        else {
+            const P = PAINT(cv(), D);
+            map.addSource('cache', {type: 'geojson', data: fc});
+            map.addLayer({id: 'cache-8', type: 'line', source: 'cache', filter: ['==', ['get', 'z'], 8], paint: {...P['cache-8'], 'line-width': 1.2, 'line-dasharray': [3, 2]}});
+            map.addLayer({id: 'cache-12', type: 'line', source: 'cache', filter: ['==', ['get', 'z'], 12], paint: {...P['cache-12'], 'line-width': 1.8}});
+        }
+        applyLayers();
+    }
+    function applyLayers() {                                 /* after the overlay is laid, after a Basemap choice, and again after a restyle */
         for (const r of rows) showRow(r);
         orderMap();
-        loadRef(true);
     }
     function flipRow(r) {
-        kept.on[r.id] = !isOn(r);
+        kept[r.id] = !isOn(r);
+        if (r.id === 'cached' && isOn(r)) loadCached();
         keepLayers();
         showRow(r);
-        if (r.sec === 'reference') loadRef(true);
         drawLayers();
     }
-    function moveTo(id, before) {                            /* drop row `id` above row `before` (null: at the end) */
-        const ids = rows.map(r => r.id).filter(x => x !== id);
-        ids.splice(before ? ids.indexOf(before) : ids.length, 0, id);
-        kept.order = ids;
-        keepLayers();
-        buildRows();
-        orderMap();
-        drawLayers();
-    }
-    const ckbox = (on, label, onchange, tip) => {
-        const inp = side.mk('input', {type: 'checkbox', 'aria-label': label});
-        inp.checked = on;
-        inp.onchange = onchange;
-        return side.mk('label', {class: 'ly-cb', title: tip || label}, inp, side.mk('span', {}, label));
-    };
-    let dragId = null;
-    function rowEl(r) {
-        const el = side.mk('li', {class: 'ly-row' + (isOn(r) ? '' : ' off'), 'data-id': r.id, draggable: 'true'},
-            side.mk('span', {class: 'ly-grip', 'aria-hidden': 'true'}, side.icon('grip-vertical')),
-            ckbox(isOn(r), r.label, () => flipRow(r), r.tip));
-        el.ondragstart = ev => { dragId = r.id; el.classList.add('dragging'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', r.id); };
-        el.ondragend = () => { dragId = null; el.classList.remove('dragging'); lpane.querySelectorAll('.ly-row').forEach(x => x.classList.remove('drop-above', 'drop-below')); };
-        el.ondragover = ev => {
-            if (!dragId || dragId === r.id) return;
-            ev.preventDefault();
-            const b = el.getBoundingClientRect(), below = ev.clientY > b.top + b.height / 2;
-            el.classList.toggle('drop-above', !below); el.classList.toggle('drop-below', below);
-        };
-        el.ondragleave = () => el.classList.remove('drop-above', 'drop-below');
-        el.ondrop = ev => {
-            ev.preventDefault();
-            if (!dragId || dragId === r.id) return;
-            const below = el.classList.contains('drop-below'), i = rows.findIndex(x => x.id === r.id);
-            moveTo(dragId, below ? rows[i + 1]?.id ?? null : r.id);
-        };
-        el.onkeydown = ev => {                               /* Alt+arrow moves the focused row */
-            if (!ev.altKey || !['ArrowUp', 'ArrowDown'].includes(ev.key)) return;
-            ev.preventDefault();
-            const i = rows.findIndex(x => x.id === r.id), j = i + (ev.key === 'ArrowUp' ? -1 : 2);
-            if (j < 0 || j > rows.length) return;
-            moveTo(r.id, rows[j]?.id ?? null);
-            lpane.querySelector(`[data-id="${r.id}"] input`)?.focus();
-        };
-        return el;
-    }
-    /* the archive's own layers by name, in a list to drag; the register's levels and the basemap's parts as icon tiles */
-    const REF_ICON = {adm1: 'map', adm2: 'grid-2x2', settlement: 'house'};
-    const BASE_ICON = {roads: 'route', rail: 'train-track', air: 'plane', buildings: 'building', land: 'trees', labels: 'type', pois: 'landmark'};
-    const tile = (on, label, icon, flip, tip) => Object.assign(side.mk('button', {type: 'button', class: 'ly-tile', 'aria-pressed': String(on),
-                                                                                   'aria-label': label, title: tip ? `${label}: ${tip}` : label}, side.icon(icon)), {onclick: flip});
+    const ico = k => Object.assign(document.createElement('span'), {className: 'ly-ic', innerHTML: D.toolIcons[k] || ''});
+    /* the one control: a round icon button, filled when on, with its name; `line` sets the name beside it, else under */
+    const sw = (on, label, icon, flip, tip, line) => Object.assign(side.mk('button', {type: 'button', class: 'ly-sw' + (line ? ' line' : ''), 'aria-pressed': String(on),
+        title: tip ? `${label}: ${tip}` : label}, ico(icon), side.mk('span', {class: 'ly-nm'}, label)), {onclick: flip});
+    const BASE_PARTS = {roads: 'l:p-roads', rail: 'l:p-rail', air: 'l:p-air', buildings: 'l:p-buildings', land: 'l:p-land', labels: 'l:p-labels', pois: 'l:p-pois'};
     function drawLayers() {
-        const mk = side.mk, named = rows.filter(r => r.sec !== 'reference'), refs = rows.filter(r => r.sec === 'reference');
-        lpane.replaceChildren(
-            ...(named.length ? [mk('ul', {class: 'ly-list'}, ...named.map(rowEl))] : []),
-            ...(refs.length ? [mk('div', {class: 'ly-tiles', role: 'group', 'aria-label': 'Places'}, ...refs.map(r => tile(isOn(r), r.label, REF_ICON[r.lv] || 'map', () => flipRow(r), r.tip)))] : []),
-            mk('div', {class: 'ly-tiles', role: 'group', 'aria-label': 'Basemap'}, ...basemapLayers.groups.map(([k, label]) =>
-                tile(basemapLayers.state(k), label, BASE_ICON[k] || 'layers', () => { basemapLayers.flip(k); drawLayers(); restyleBase(); }))));
-    }
-    /* the register's fine levels: only what lies in the view, from a zoom, a request at a time */
-    const refGot = {}, refCtl = {};
-    let refTimer;
-    function loadRef(now) {
-        clearTimeout(refTimer);
-        refTimer = setTimeout(() => rows.filter(r => r.sec === 'reference').forEach(fetchRef), now ? 0 : 250);
-    }
-    async function fetchRef(r) {
-        const src = map.getSource('ref-' + r.lv), z = map.getZoom();
-        if (!src) return;
-        const clear = () => { refCtl[r.lv]?.abort(); if (refGot[r.lv] || refData[r.lv]?.features.length) { refGot[r.lv] = null; refData[r.lv] = EMPTY; src.setData(EMPTY); } };
-        if (!isOn(r) || z < r.z) return clear();
-        const b = map.getBounds(), box = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], g = refGot[r.lv];
-        if (g && box[0] >= g.box[0] && box[1] >= g.box[1] && box[2] <= g.box[2] && box[3] <= g.box[3] && Math.abs(g.z - z) < 1) return;
-        const px = (box[2] - box[0]) * 0.25, py = (box[3] - box[1]) * 0.25;
-        const q = [Math.max(-180, box[0] - px), Math.max(-85, box[1] - py), Math.min(180, box[2] + px), Math.min(85, box[3] + py)];
-        refCtl[r.lv]?.abort();
-        const ctl = refCtl[r.lv] = new AbortController();
-        try {
-            const res = await fetch(`/geo/ref/${r.lv}.json?bbox=${q.map(x => x.toFixed(4))}&z=${z.toFixed(1)}`, {signal: ctl.signal});
-            if (!res.ok) return clear();
-            refData[r.lv] = await res.json();
-            refGot[r.lv] = {box: q, z};
-            map.getSource('ref-' + r.lv)?.setData(refData[r.lv]);
-        } catch {}
+        const mk = side.mk, cur = basemapChoice.get();
+        const pick = k => { basemapChoice.set(k); basemap(map, D, bm); applyLayers(); drawLayers(); };
+        const here = r => !r.base || r.ids.some(id => LOCAL[cur].includes(id));
+        const parts = cur === 'streets' ? basemapLayers.groups : cur === 'hybrid' ? basemapLayers.groups.filter(g => HYBRID_PARTS.has(g[0])) : [];
+        const group = (title, items, line) => items.length ? mk('section', {class: 'ly-set'}, mk('h3', {}, title), mk('div', {class: line ? 'ly-lines' : 'ly-grid'}, ...items)) : null;
+        const of = (sec, line, box) => rows.filter(r => r.sec === sec && here(r) && r.box === box).map(r => {
+            const b = sw(isOn(r), r.label, r.icon, () => flipRow(r), r.tip, line);
+            if (r.line) {                                    /* a line layer shows its line (the Atlas style's colour and dash) in the round, the glyph's place */
+                const st = STYLE.lines[r.line], ln = side.mk('span', {class: 'ly-ln'});
+                ln.style.borderTopColor = cv().line(r.line);
+                if (st.dash) ln.style.borderTopStyle = 'dashed';
+                b.querySelector('.ly-ic').replaceChildren(ln);
+                b.querySelector('.ly-ic').classList.add('ly-has-ln');
+            }
+            return b;
+        });
+        lpane.replaceChildren(...[
+            group('Basemap', BASEMAPS.map(([k, label]) => sw(k === cur, label, 'l:' + k, () => pick(k)))),
+            group('Map', of('map')),
+            group('Streets', parts.map(([k, label]) => sw(basemapLayers.state(k), label, BASE_PARTS[k], () => { basemapLayers.flip(k); drawLayers(); restyleBase(); }))),
+            group('Archive', of('archive')),
+            group('Data', of('data', true), true),
+            /* a container package's layers (hydra/admin-full over its admin levels) sit under its title */
+            ...[...new Set(rows.filter(r => r.box).map(r => r.box))].map(t => group(t, of('data', true, t), true))].filter(Boolean));
     }
     const boxOf = g => {
         let w = 180, s = 90, e = -180, n = -90;
@@ -761,23 +907,65 @@ async function main() {
     buildRows();
     drawLayers();
 
-    /* hydra's layers: on load, and again after the light/dark switch restyles the basemap */
+    /* ---- the settings bubble (B110): bottom left, like the (i) bottom right; small options for the map itself, in the map ---- */
+    const bubble = (() => {
+        const mk = side.mk, root = mk('div', {class: 'maplibregl-ctrl gm-set'});
+        const btn = mk('button', {type: 'button', class: 'gm-bub', title: 'Map', 'aria-label': 'Map', 'aria-haspopup': 'dialog', 'aria-expanded': 'false'}, ico('l:map'));
+        const win = mk('div', {class: 'gm-win', role: 'dialog', 'aria-label': 'Map', hidden: ''});
+        root.append(win, btn);
+        const row = (label, items) => mk('div', {class: 'gm-row'}, mk('span', {class: 'gm-l'}, label),
+            mk('div', {class: 'seg'}, ...items.map(([text, on, go]) => Object.assign(mk('button', {type: 'button', 'aria-pressed': String(on)}, text), {onclick: go}))));
+        const onOff = (key, set) => [['On', mapSwitch(key), () => { set(true); draw(); }], ['Off', !mapSwitch(key), () => { set(false); draw(); }]];
+        const setShade = on => {
+            setSwitch('hydra-map-shade', on);
+            if (map.getLayer('h-country')) { map.setPaintProperty('h-country', 'fill-opacity', shadeOpacity.fill()); map.setPaintProperty('h-country-edge', 'line-opacity', shadeOpacity.edge()); }
+        };
+        const setRelief = on => { setSwitch('hydra-map-relief', on); basemap(map, D, bm); };
+        const setBase = k => { basemapChoice.set(k); basemap(map, D, bm); applyLayers(); drawLayers(); draw(); };
+        function draw() {
+            const cur = basemapChoice.get();
+            win.replaceChildren(
+                mk('div', {class: 'gm-head'}, mk('b', {}, 'Map'),
+                   Object.assign(mk('button', {type: 'button', class: 'gm-x', 'aria-label': 'Close', title: 'Close'}, side.icon('x')), {onclick: () => shut()})),
+                row('Shading', onOff('hydra-map-shade', setShade)),
+                row('Basemap', [['Hydra', cur === 'atlas', () => setBase('atlas')], ['Tiles', cur === 'streets', () => setBase('streets')]]),   // names deferred by the owner (2026-11-27)
+                (r => { if (!(D.relief && cur === 'atlas')) r.querySelectorAll('button').forEach(b => { b.disabled = true; b.setAttribute('aria-pressed', 'false'); }); return r; })(row('Relief', onOff('hydra-map-relief', setRelief))));   // greyed, not hidden, when the basemap has no relief
+        }
+        function shut() { win.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+        btn.onclick = () => {
+            if (!win.hidden) return shut();
+            draw();
+            win.hidden = false;
+            btn.setAttribute('aria-expanded', 'true');
+        };
+        document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !win.hidden) { shut(); ev.stopImmediatePropagation(); } }, true);
+        document.addEventListener('pointerdown', ev => { if (!win.hidden && !root.contains(ev.target)) shut(); });
+        map.addControl({onAdd: () => root, onRemove: () => root.remove()}, 'bottom-left');
+        return {draw};
+    })();
+
+    /* hydra's layers, once the basemap is in */
     function paint() {
         layers = overlay(map, D, countryData());
         for (const id of layers) base[id] = map.getFilter(id) ?? null;
         paintFilter();
         paintSelection();
         applyLayers();
+        if (rows.some(r => r.id === 'cached' && isOn(r))) loadCached();
     }
     map.on('load', () => {
-        map.on('moveend', () => loadRef(false));
         paint();
+        if (basemapChoice.get() !== 'atlas') { basemap(map, D, bm); applyLayers(); }        /* a choice kept from before: fetched only as it is drawn */
         map.on('mousemove', 'h-country', ev => map.setFilter('h-hover-country',
             ['all', ['!', POINT], ['==', ['get', 'cc'], ev.features[0].properties.cc]]));
         map.on('mouseleave', 'h-country', () => map.setFilter('h-hover-country', NONE_CC));
         for (const id of layers) {
             map.on('mouseenter', id, () => map.getCanvas().style.cursor = 'pointer');
             map.on('mouseleave', id, () => map.getCanvas().style.cursor = '');
+        }
+        for (const id of ['h-odd-pt', 'h-odd-edge']) {         /* the ring's message is its tooltip */
+            map.on('mousemove', id, ev => { map.getCanvas().title = (D.odd || {})[ev.features[0].properties.e]?.m || ''; });
+            map.on('mouseleave', id, () => { map.getCanvas().title = ''; });
         }
         const V = window.HydraView || {}, want = E[V.focus] ? V.focus : decodeURIComponent(location.hash.slice(1));   // ?focus= beats the #hash
         if (E[want]) {
@@ -802,9 +990,42 @@ async function main() {
         stage.classList.add('fitted');
     }, 120); }).observe(stage);
     setTimeout(() => stage.classList.add('fitted'), 1200);
-    /* the topmost thing under the click: an entry drawn inside a country is picked before the country */
+    /* B54: a point or a line is picked from a few pixels away (TOL, more for a finger), the nearest one first; failing that, the topmost
+       thing under the click, so an entry drawn inside a country is picked before the country. What is drawn keeps its size. */
+    const TOL = 9;
+    const segDist = (p, a, b) => {
+        const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy;
+        const t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0;
+        return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+    };
+    const reach = (f, p) => {                                       /* pixels from p to the point or line a feature draws (an area's edge only where an edge layer draws it); Infinity for a fill */
+        const g = f.geometry, at = c => map.project(c);
+        const run = cs => { let m = Infinity; for (let i = 1; i < cs.length; i++) m = Math.min(m, segDist(p, at(cs[i - 1]), at(cs[i]))); return m; };
+        const dot = c => Math.hypot(p.x - at(c).x, p.y - at(c).y);
+        if (g.type === 'Point') return dot(g.coordinates);
+        if (g.type === 'MultiPoint') return Math.min(...g.coordinates.map(dot));
+        if (g.type === 'LineString') return run(g.coordinates);
+        if (g.type === 'MultiLineString') return Math.min(...g.coordinates.map(run));
+        if (f.layer.type !== 'line') return Infinity;
+        if (g.type === 'Polygon') return Math.min(...g.coordinates.map(run));
+        if (g.type === 'MultiPolygon') return Math.min(...g.coordinates.flatMap(poly => poly.map(run)));
+        return Infinity;
+    };
+    const pickAt = pt => {
+        if (!layers.length) return null;
+        const r = window.matchMedia('(pointer: coarse)').matches ? TOL + 6 : TOL;
+        let best = null, d = r;
+        for (const f of map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]], {layers})) {
+            const m = reach(f, pt);
+            if (m <= d) { best = f; d = m; }
+        }
+        const under = map.queryRenderedFeatures(pt, {layers})[0] || null;
+        const area = under && /Polygon/.test(under.geometry.type);
+        return best && (!area || d <= r / 2) ? best : under || best;     /* inside an area, only a point or an edge close by wins over it */
+    };
+    /* the topmost thing under the click */
     map.on('click', ev => {
-        if (drawing) return;                                         /* a drawing in progress takes the clicks (geodraw.js) */
+        if (drawing || side.tools?.on()) return;                    /* a drawing in progress (geodraw.js) or a tool of the Tools tab (geotools.js) takes the clicks */
         if (pointMode && pick) {
             marker?.remove();
             marker = new ml.Marker({color: colours().accent}).setLngLat(ev.lngLat).addTo(map);
@@ -812,7 +1033,7 @@ async function main() {
             preview({point: [ev.lngLat.lng, ev.lngLat.lat]});
             return;
         }
-        const hit = layers.length ? map.queryRenderedFeatures(ev.point, {layers})[0] : null;
+        const hit = pickAt(ev.point);
         if (hit?.layer.id.startsWith('ar-')) selectArchive(hit);
         else if (hit) hit.properties.cc ? selectCountry(hit.properties.cc) : hit.properties.k !== undefined ? selectContext(hit.properties) : selectEntity(hit.properties.e);
         else if (selected) clear();
@@ -824,7 +1045,7 @@ async function main() {
     const stopHold = () => { clearTimeout(hold); hold = null; };
     const startHold = ev => {
         stopHold();
-        if (drawing || !onSelPoint(ev.point)) return;
+        if (drawing || side.tools?.on() || !onSelPoint(ev.point)) return;
         if (ev.originalEvent.altKey) { ev.preventDefault(); arm(); return; }
         hold = setTimeout(() => { hold = null; arm(); }, 600);
     };
@@ -834,11 +1055,16 @@ async function main() {
     map.on('mousemove', ev => { if (hold && !onSelPoint(ev.point)) stopHold(); });
     const look = () => isDark() + '|' + (root.dataset.theme || '');
     let mode = look();
+    /* the theme switch: every colour set again in place (PAINT, and Protomaps' flavour when it is on), nothing reloaded */
     const restyle = () => {
-        if (look() === mode) return;
+        if (look() === mode || !map.getLayer('bg')) return;
         mode = look();
-        map.once('style.load', paint);
-        map.setStyle(style(D, bm), {diff: false});
+        drawLayers();                                        /* the line swatches take the mode's colour */
+        for (const [id, props] of Object.entries(PAINT(cv(), D, basemapChoice.get()))) if (map.getLayer(id)) for (const [k, v] of Object.entries(props)) map.setPaintProperty(id, k, v);
+        if (!map.getSource('protomaps')) return;
+        const photo = basemapChoice.get() === 'hybrid';
+        for (const l of protoLayers(D, bm, photo)) if (map.getLayer(l.id)) for (const [k, v] of Object.entries(l.paint || {})) map.setPaintProperty(l.id, k, v);
+        map.setSprite(protoSprite(D, photo));
     };
     new MutationObserver(restyle).observe(root, {attributes: true, attributeFilter: ['data-mode', 'data-theme']});
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', restyle);
@@ -862,7 +1088,7 @@ async function main() {
 }
 
 /* the Labelling page's pop-up map (assets/labelling.js) lays the same basemap */
-export {style, colours, fit};
+export {style, colours, fit, basemap, basemapChoice};
 
 main().catch(err => {
     const s = document.getElementById('geomap-stage');

@@ -25,11 +25,12 @@ from pathlib import Path
 
 from hydra.enrich import labels
 from hydra.build import gencache
+from hydra.records import entities
 from hydra.sources import citations as hcite
 from hydra.schema import wdprops, loader as schema
 from hydra.archive import layout
 from hydra.wiki import readers
-from hydra.wiki.views import methods as views
+from hydra.wiki.views import pagectx
 from hydra.wiki.labels import labelling
 from hydra.api import sources as msrc
 from hydra.geo import aspects, conf as gconf, query, register, worker as gworker
@@ -121,7 +122,7 @@ def _filled(wiki, p: dict, model, defs: list[dict]) -> dict[str, list[dict]]:
             if not v:
                 continue
             code = v.lower() if re.fullmatch(r"[A-Za-z]{2}", v) else ""
-            got.setdefault(d["k"], []).append({"name": views.country(v), "level": "adm0", **({"cc": code, "key": f"iso3166:{code.upper()}"} if code else {}),
+            got.setdefault(d["k"], []).append({"name": pagectx.country(v), "level": "adm0", **({"cc": code, "key": f"iso3166:{code.upper()}"} if code else {}),
                                                "token": f"drop:{d['id']}@{labels.quote(v)}"})
     return got
 
@@ -312,19 +313,20 @@ def _texts(root, p: dict) -> list[tuple[str, str, str]]:
     return out
 
 
+texts_of = _texts                                  # the geo card (pages/geopost.py) lists an entry's kept sources from this
+
+
 def _stamp(wiki) -> tuple:
     root = Path(wiki.root)
     gen = gencache.generation(root)
     if gen is not None:                        # a live wiki: its generation, and the kept sources once per request (P2)
         src = lambda: gencache.files_stamp([root / layout.SOURCE_ENTRIES])
         return ("gen", gen, gencache.kept(root, "labgeo.sources", src, authored=src))
-    s = []
-    for f in (root / layout.UNIVERSE_PARSED / "pages.jsonl", root / layout.SOURCE_ENTRIES):
-        try:
-            s.append(f.stat().st_mtime_ns)
-        except OSError:
-            s.append(0)
-    return tuple(s)
+    try:
+        src = (root / layout.SOURCE_ENTRIES).stat().st_mtime_ns
+    except OSError:
+        src = 0
+    return entities.catalog(root).build_id, src
 
 
 _CACHE: dict = {}
@@ -336,7 +338,9 @@ def _best(entries: list[dict], rank: dict) -> list[dict]:
     for lv in ("adm0", "adm1", "adm2", "adm3", "settlement", "site"):
         pool = [x for x in entries if x["level"] == lv]
         if pool:
-            pool.sort(key=lambda x: (-x["pop"], rank.get(x["cc"], 99), x["key"]) if lv == "settlement" else (rank.get(x["cc"], 99), x["key"]))
+            # the archive's own countries first, then the larger town (a name fits many towns; population never decides across
+            # countries: geo/fit.py)
+            pool.sort(key=lambda x: (rank.get(x["cc"], 99), -x["pop"], x["key"]) if lv == "settlement" else (rank.get(x["cc"], 99), x["key"]))
             out[lv] = (pool[0], pool[1:])
     anchor = max((x for x, _ in out.values() if x["level"] == "settlement" and x["pop"] >= 50000), key=lambda x: x["pop"], default=None)         or next((x for lv in ("adm0", "adm1") for x, _ in [out.get(lv, (None, 0))] if x), None)
     keep = [{**x, "alt": len(n), "others": n[:6]} for x, n in out.values() if not anchor or x["level"] in ("site",) or x["cc"] == anchor["cc"]]

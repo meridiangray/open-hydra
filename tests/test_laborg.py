@@ -5,6 +5,7 @@ from hydra.enrich import labels
 from hydra.cli import init as hinit
 from hydra.universe import build as ubuild
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.labels import laborg
 from hydra_mcp import core
 
@@ -44,7 +45,7 @@ def occupancies(root):
 def web(arch):
     w = site.Wiki(arch)
     w.writable = True
-    return w, site.Links(static=False)
+    return w, Links(static=False)
 
 
 def test_the_holder_form_is_valid_on_the_organization_or_the_position(arch):
@@ -151,3 +152,77 @@ def test_an_organization_can_be_the_one_that_belongs(arch):
     labels.apply(arch, [vale], tok, src(arch))
     assert [(r["link"], r["org"]["b"], r["role"]) for r in laborg.data(w, L, vale)["links"]] == [("member", atlas, "Founder")]
     assert labels.plan(arch, [vale], f"org:{atlas}", src(arch))["entries"][0]["rows"][0]["wd"] == "P749"
+
+
+def test_each_link_type_of_the_organization_form_stages_a_valid_token(arch):
+    """The form's tokens (laborg.js tokenFor): Member of, Works for, Represents, Part of, Owns from the entry's side and the other's."""
+    ann, bo, vale, atlas, chair = (body(arch, t) for t in ("Ann Lee", "Bo Ray", "Vale Holdings", "Atlas Group", "Chairman of Vale Holdings"))
+
+    def row(entry, tok):
+        return labels.plan(arch, [entry], tok, src(arch))["entries"][0]["rows"][0]
+
+    assert row(ann, f'org:"link=member;role=Trustee;from=2010"@{vale}')["line"] == "Member of Vale Holdings (Trustee), 2010"
+    got = row(ann, f'org:"link=works;role=Analyst;from=2016;to=2019"@{vale}')
+    assert got["ok"] and got["line"] == "Employed by Vale Holdings (Analyst), 2016 to 2019" and got["wd"] == "P108"
+    assert row(ann, f'org:"link=represents"@{vale}')["ok"]
+    assert row(vale, f"org:{atlas}")["wd"] == "P749"                                           # Part of
+    owns = row(atlas, f'own:"share=85;from=2021"@{vale}')                                     # the entry owns the other
+    assert owns["ok"] and "85" in owns["line"], owns
+    by = row(vale, f'own:"dir=by;share=85;from=2021"@{atlas}')                                 # the entry is owned by the other
+    assert by["ok"], by
+    assert not row(vale, 'own:"share=140"@' + atlas)["ok"]                                     # a share is 0 to 100
+    assert row(ann, f"post:2017..@{chair}")["ok"]                                              # a picked position writes an Occupancy
+    labels.apply(arch, [atlas], f'own:"share=85;from=2021"@{vale}', src(arch))
+    rec = next(r for _f, r in labels._records(arch).values() if r["schema"] == "Ownership")
+    assert rec["properties"]["percentage"] == ["85"] and rec["properties"]["startDate"] == ["2021"] and set(rec["properties"]) >= {"owner", "asset"}
+
+
+def test_the_data_says_which_link_types_two_types_allow(arch):
+    w, L = web(arch)
+    ann_d, vale_d = laborg.data(w, L, body(arch, "Ann Lee")), laborg.data(w, L, body(arch, "Vale Holdings"))
+    assert "owns" in ann_d["verbs"] and "Company" in ann_d["with"]["works"] and "Person" not in ann_d["with"]["works"]
+    assert "Company" in ann_d["with"]["owns"] and "Person" in vale_d["who"]["owns"] and "owns" in vale_d["verbs"]
+    assert "owns" in vale_d["out_verbs"] and vale_d["out_verbs"][-1] == "part"
+    pos = laborg.data(w, L, body(arch, "Chairman of Vale Holdings"))
+    assert pos["verbs"] == ["holds"] and pos["who"]["holds"] == ["Person"]
+
+
+# ---- PL1: where a post is held, years in place, the default entry ------------------------------------------------
+
+def test_a_posts_place_is_a_judgement_written_on_the_position(arch):
+    vale, chair, ann = body(arch, "Vale Holdings"), body(arch, "Chairman of Vale Holdings"), body(arch, "Ann Lee")
+    tok = f'place:"on={chair};role=posting"@iso3166:IT'
+    assert not labels.is_fact(labels.parse(tok)[0])                                              # no kept source needed
+    for entry in (chair, vale, ann):                                                             # the position, its body or a person
+        row = labels.plan(arch, [entry], tok)["entries"][0]["rows"][0]
+        assert row["ok"] and row["line"].startswith("Chairman of Vale Holdings: Posting: ") and "Italy" in row["line"], row
+    bad = labels.plan(arch, [body(arch, "Atlas Group")], tok)["entries"][0]["rows"][0]
+    assert not bad["ok"] and "not Chairman of Vale Holdings" in bad["error"]
+    assert not labels.plan(arch, [ann], f'place:"on={vale};role=posting"@iso3166:IT')["ok"]    # a company is no position
+    assert not labels.plan(arch, [ann], f'place:"on={chair};role=seat"@iso3166:IT')["ok"]      # only a post aspect
+    two = labels.parse(f'{tok} place:"on={chair};role=posting"@iso3166:SA')
+    assert [t["value"] for t in two] == ["iso3166:SA"]                                           # one place per position
+
+
+def test_the_place_lands_as_a_geolink_on_the_position_and_the_data_names_it(arch):
+    chair, ann = body(arch, "Chairman of Vale Holdings"), body(arch, "Ann Lee")
+    labels.apply(arch, [ann], f'place:"on={chair};role=posting"@iso3166:IT')
+    from hydra.geo.query import load_kept
+    row = load_kept(arch).rows[chair]
+    assert [(s["role"], s.get("title")) for s in row["geolinks"] if s.get("via") == "geolink"] == [("posting", "Italy")]
+    w, L = web(arch)
+    got = laborg.data(w, L, body(arch, "Vale Holdings"))
+    assert next(p for p in got["positions"] if p["b"] == chair)["place"] == "Italy"
+    from hydra.wiki.labels import labelling
+    assert labelling.post_place(w, chair) == "Italy" and labelling.post_place(w, body(arch, "Vale Holdings")) == ""
+
+
+def test_the_tabs_edit_years_in_place_and_open_on_an_entry():
+    from pathlib import Path
+    assets = Path(labels.__file__).parents[1] / "wiki" / "assets"
+    lab, org, geo = ((assets / f).read_text(encoding="utf-8") for f in ("labelling.js", "laborg.js", "labgeo.js"))
+    assert "function yearsCell" in lab and "key === 'Escape'" in lab                                             # years in place (Organization)
+    assert "class: 'lt-prail'" in lab and "ra.value = mine ? mine.start" in lab and "placePick(window.LB).open(rPick" in lab   # B165: Post's rail edits years and place
+    assert "LB.yearsCell(a0, z0, restage)" in org and "placePick(LB)" in org                                      # Organization
+    assert "LBTabs.placePick" in geo and "/geo/find" in geo
+    assert "if (!FOCUS) {" in lab and ".vs-hitlist .frow" in lab                                                 # the default entry

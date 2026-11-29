@@ -1,0 +1,165 @@
+name: assemble
+title: Assemble the entities a run created into one graph, merging only what a kept source settles
+use_when: >-
+  A run has added entities across many pages and you want them put together. First you read the source's pages the run covers (a fair
+  number, in order) and write a context note for the next agent: who is who, the story, the short forms. Then short forms are merged into the full names
+  the source gives, names in ties pointed at their entries, bodies given their parent organisation, and the graph's
+  shape checked (groups, entities with no tie, ties that name no entry, the archive's rules). Code settles what a
+  passage settles; two candidates are a question for the person.
+  With Answer questions on (the task authorizes `answer`) you also answer the questions from the kept text, quoting
+  the sentence; otherwise they wait for the person. Wikidata matching is the wikidata workflow's.
+guides: [rules, sources, identity, assemble]
+authorize: [assemble, amend_records, save, ask_person, answer, save_source_note]
+blocks:
+  A:
+    title: Before you start
+    steps:
+      - code: A1
+        text: Know the run's collections and range
+        tool: collections
+        do: >-
+          Call collections and note the collections the person named (the run's own). The prompt also names the source
+          and the page range the run covers: read that range, not only the last run's pages. These are the only entities you
+          work on. Do not touch entities outside them.
+        done: The run's collections are listed with their record counts.
+        stop: The person did not name collections. Ask which.
+      - code: A2
+        text: Take the baseline
+        tool: universe_build
+        do: Call universe_build, then open_questions. Note how many questions are open now.
+        done: The count of open questions is in the result.
+  R:
+    title: Read the context
+    steps:
+      - code: R1
+        text: Read the earlier note
+        tool: source_note
+        do: >-
+          Find the source the prompt names (sources), then source_note(source). An earlier run may have written who is
+          who, the story so far and open threads there: take it as your starting point, not as evidence. If it is
+          empty, say so.
+        done: The earlier note is read, or the result says none was written.
+      - code: R2
+        text: Read the pages in order
+        tool: read_source
+        do: >-
+          Read the page range the prompt names, in order, with read_source from offset 0 in large spans (each call
+          returns many pages; follow next_offset until the range is read). Take notes as you go: who each tracked
+          entity is, and how the text uses short forms ("Mr. Rockefeller", "Standard", "the Central") with the page
+          each use is on. Read the whole range before you change anything.
+        done: The whole range is read, and the result lists the entities met and the short forms with their pages.
+        stop: The range names no source or is not in the archive. Ask the person.
+      - code: R3
+        text: Write the context note
+        tool: save_source_note
+        do: >-
+          Write the source's note: Who is who (each tracked entity: `- **Name** (record id): one line on who they are.
+          Short forms the text uses: "Mr. Rockefeller" (p. 12). Doubts: ...`), Story so far, Open threads, Pages
+          covered. Keep every line the earlier note had and add or correct. save_source_note previews, then
+          confirm=true. Your own words here, never quotes.
+        done: The note is saved, with the number of entities in it.
+  S:
+    title: Merge what the source settles
+    steps:
+      - code: S1
+        text: Preview the assembly
+        tool: assemble
+        do: >-
+          assemble(collections=[the run's collections]) without confirm. It lists every open Merge, Resolve and cast
+          of those entities (no sample), each marked apply, ask or wait, and the graph as it stands. A short form the
+          page names one candidate for ("Mr. Clark" where the page names only Horace F. Clark) is apply: within one
+          source the passage is the evidence. Two candidates ("Mr. Rockefeller" beside John D. and William) is ask.
+        done: The counts of apply, ask and wait rows are in the result, with the total.
+      - code: S2
+        text: Run it
+        tool: assemble
+        do: >-
+          assemble(collections=[...], confirm=true): it applies every apply row (both sentences kept with each merge),
+          rebuilds, puts every ask row on the Review page as a question with one-click options, and reports the graph
+          again. Copy its `said` lines into the result.
+        done: What was applied, asked and found waiting, by count and by name, and the `said` lines, are in the result.
+      - code: S3
+        text: Count what is left
+        tool: assemble
+        verify: links_left
+        do: >-
+          Tick this step with the counts from S2. The task counts the suggestions of the run's entities that nothing
+          handled yet: it must be 0. If it is not, run assemble(confirm=true) again, and ask_person about any it lists
+          that it could not ask.
+        done: "suggestions left unhandled = 0"
+  L:
+    title: Parents
+    steps:
+      - code: L1
+        text: Add a parent organisation
+        tool: amend_records
+        do: >-
+          For each body in the run's collections whose kept sentence states that it belongs to or is part of an
+          organisation: write one Membership record (`member` the body, `organization` the larger body, `role` unit),
+          with the exact sentence in notes. Find the organisation with find_entities first; create no organisation
+          the source does not name. check_records, then save.
+        done: Each parent link has its record and quote, or the result says no kept sentence states a parent.
+        stop: The source names the organisation only loosely, or two organisations fit. Ask the person.
+  G:
+    title: The graph
+    steps:
+      - code: G1
+        text: Read the graph's shape
+        tool: assemble
+        do: >-
+          assemble(collections=[...]) without confirm, after the parents. Read its `said` lines: the groups the run's
+          entities fall in, the ones with no tie, the ties whose end names no entry, and what the rule check found.
+          Change nothing for the shape alone. Where a kept sentence states a tie that is missing, record it as the
+          sentence gives it (check_records, then save); anything else goes in the result as it stands.
+        done: The `said` lines, and each tie you added with its sentence (or "none"), are in the result.
+        stop: A finding needs a judgement the sentences do not settle. Ask the person.
+      - code: G2
+        text: Write the final version, if asked
+        tool: assemble
+        do: >-
+          Only when the person asked for the final version written into the collection; otherwise skip this step with
+          the reason "not asked". assemble(collections=[...], consolidate=true) previews one record per entity, ties on
+          the surviving records; it refuses while hydra cannot yet move decisions between ids: then skip with its
+          reason.
+        done: The preview was shown to the person and confirmed, or the step is skipped with the reason.
+  F:
+    title: Final review
+    steps:
+      - code: F1
+        text: Decide every open question
+        tool: answer
+        do: >-
+          Only when the task's `authorized` names `answer` (the person left Answer questions on); otherwise skip this
+          step with the reason "the questions wait for the person". Now collect your thoughts: with your notes and the
+          context note in mind, go over every open question about the run's records: the `ask-` questions S2 asked,
+          the build's `mrg-` and `ref-` questions and the same-name pairs (open_questions; explain_entity says whose
+          records they are). The text read in R2 usually settles them: "Mr. Rockefeller" is the Rockefeller the page
+          around it names. For each, find the sentence with read_source(find=...) and decide: merge (`confirm`, one
+          entity), say Different (`reject`: "Northwestern Pennsylvania" is not "Pennsylvania" when the text names them
+          as separate places), pick the candidate for a reference or an `ask-` question's option by its text.
+          answer(id, choice, quote=the sentence word for word, source=its id) previews, then confirm=true. A name alone
+          never settles it, and a quote you did not read through read_source is never used. Leave open only what the
+          text truly does not settle.
+        done: Each question is decided with its quote or left open, with the counts and the left ones by name, each with why, in the result.
+        stop: The sentences name two candidates equally, or none. Leave it for the person.
+  Q:
+    title: Close
+    steps:
+      - code: Q1
+        text: Update the context note
+        tool: save_source_note
+        do: >-
+          Bring the note up to date with what the run settled: who is who (merged names, the short forms and the
+          entity each meant), the story so far, the threads still open and the questions that wait, the pages covered.
+          Keep the earlier lines. save_source_note previews, then confirm=true.
+        done: The note is saved, or the result says why not.
+      - code: Q2
+        text: Build and look again
+        tool: universe_build
+        do: >-
+          Call universe_build and open_questions. Compare with the baseline in A2. Then count the questions that still
+          wait for the person: the run's `ask-` questions open and the build's merge and reference questions about the
+          run's own records. Say the number plainly ("N questions wait for the person"), with the names of the first few.
+        done: >-
+          The new count of open questions, what was merged, asked, answered and parented, and "N questions wait for
+          the person" (N may be 0), are in the result.

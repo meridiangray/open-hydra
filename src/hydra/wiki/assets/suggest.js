@@ -1,4 +1,4 @@
-(function(){var s=document.currentScript,root=s&&s.parentNode;if(!root||root.dataset.ready)return;root.dataset.ready=1;
+(function(){var s=document.currentScript,root=s&&s.parentNode;if(!root||root.dataset.ready||!root.querySelector('.sg-win'))return;root.dataset.ready=1;
 var body=root.dataset.body,pill=root.querySelector('.act-pill'),win=root.querySelector('.sg-win'),dr=win.querySelector('.drawer'),cast=win.querySelector('.cast'),cur=null,meta=null,tick=0;
 function qa(sel){return [].slice.call(pill.querySelectorAll(sel)).concat([].slice.call(win.querySelectorAll(sel)))}
 function docked(){return !!(window.HydraAct&&HydraAct.docked().indexOf(win)>=0)}

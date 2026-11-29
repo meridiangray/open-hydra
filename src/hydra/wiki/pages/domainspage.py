@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import json
 
-from hydra.wiki.views import geomap, radial, methods as views, viewside
+from hydra.wiki.views import geomap, radial, pagectx, viewside
 from hydra.wiki.pages import facets
-from hydra.wiki.look import assets, icons
+from hydra.wiki.look import assets, icons, rarity
 from hydra.wiki.links import Links
 
 
@@ -20,16 +20,21 @@ def model(wiki, L) -> dict:
     svg = lambda name: icons.svg(wiki.root, name, 16) if name else ""
     role_icons = {}
     try:
-        c = views.Ctx(wiki, Links(static=False), None)
+        c = pagectx.Ctx(wiki, Links(static=False), None)
         role_icons = {r.get("label") or k: svg(r.get("icon") or "") for k, r in c.reg.badges.rules.items()}
     except Exception:
         pass
     fs = [{**f, "svg": svg(f["icon"]), **({"vicons": role_icons} if f["key"] == "role" else {})} for f in got["facets"]]
-    ents = []
+    ents, marks, rs = [], {}, rarity.resolver(wiki)
     for e in got["entities"]:
         p = wiki.pages[e["b"]]
-        im = [m for m in views.images(p) if m["kind"] in ("portrait", "logo")]
-        ents.append({**e, "href": L.page(e["b"]), **({"img": L.asset(im[0]["path"])} if im else {})})
+        im = [m for m in pagectx.images(p) if m["kind"] in ("portrait", "logo")]
+        r = rs.of(e["b"])
+        if r:                                          # the mark once per level and icon; each entry carries its key and its hover
+            key = f"{r['level']}:{r['icon']}"
+            marks.setdefault(key, rarity.mark(wiki, r, 14, title=False))
+        ents.append({**e, "href": L.page(e["b"]), **({"img": L.asset(im[0]["path"])} if im else {}),
+                     **({"r": [key, rs.title(r)]} if r else {})})
     go = {"radial": L.radial("ZZBODYZZ"), "chart": L.chart("ZZBODYZZ"), "graph": L.graph("ZZBODYZZ"), "org": L.org("ZZBODYZZ"), "map": L.map("ZZBODYZZ")}
     go = {k: v.replace("ZZBODYZZ", "{}") for k, v in go.items() if v}
     on = {}                                            # the charts that hold an entry: r radial and graph, o org chart, m atlas
@@ -39,13 +44,13 @@ def model(wiki, L) -> dict:
         if f:
             on[b] = f
     ti = {}                                            # a type's icon, for an entry with no picture
-    for b in {e["b"] for e in ents}:
+    for b in (e["b"] for e in ents):
         sc = wiki.pages[b]["schema"]
         ti.setdefault(wiki.type_label(sc), svg(icons.token(sc) or icons.PLACEHOLDER))
     ic = {n: svg(n) for n in ("wiki-w", "chart-donut-3", "affiliate", "sitemap", "map-pin", "x")}
     of, names = radial.memberships(wiki)               # the rail's Types, Collections and Groups
     nodes = {e["b"]: {"t": e["t"], "s": wiki.pages[e["b"]]["schema"], "k": wiki.type_label(wiki.pages[e["b"]]["schema"]), **of(e["b"])} for e in ents}
-    return {"nodes": nodes, "sets": names(), "facets": fs, "entities": ents, "go": go, "on": on, "ti": ti, "ic": ic, "live": not L.static}
+    return {"nodes": nodes, "sets": names(), "facets": fs, "entities": ents, "go": go, "on": on, "ti": ti, "ic": ic, "rar": marks, "live": not L.static}
 
 
 def render(wiki, L) -> str:

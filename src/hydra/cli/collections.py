@@ -26,8 +26,8 @@ from hydra.archive import layout, manifest, resources
 from hydra.cli import style
 from hydra.review.verdicts import set_verdict
 from hydra.records.ingest import RESERVED_SOURCES, parse_records, resolve_prefixes, source_of
-from hydra.review import ids, verdicts as vd
-from hydra.universe import layer, table
+from hydra.review import ids, missing, verdicts as vd
+from hydra.universe import bridge, layer, table
 
 USAGE = ("usage: hydra-ctl collections [<dir>]\n"
          "       hydra-ctl collections prefix [<dir>] <collection> <prefix> [--rekey] [--no-build]")
@@ -95,10 +95,21 @@ def rekey_plan(root, ren) -> tuple[list[tuple], list[str]]:
             if not isinstance(k, str):
                 continue
             new, val = k, v
-            if k.startswith(("cap-H-", "place-H-")):
+            if k.startswith((bridge.CAP_H, bridge.PLACE_H)):
                 continue                            # keyed by H: no record id in it to rename
-            if k.startswith("cap-"):
-                new = ids.caption_key(ren(k[len("cap-"):]))
+            if k.startswith(ids.CAP):
+                new = ids.caption_key(ren(k[len(ids.CAP):]))
+            elif k.startswith(vd.END):                 # end-<record id>: an open end's answer; its basis names a record
+                new = vd.END + ren(k[len(vd.END):])
+                b = v.get("basis") if isinstance(v, dict) else None
+                if isinstance(b, str) and ":" in b:
+                    kind, _, rid = b.partition(":")
+                    if ren(rid) != rid:
+                        val = {**v, "basis": f"{kind}:{ren(rid)}"}
+            elif k.startswith(missing.KEY):           # dat-<record id>.<property>: a missing date's answer
+                rid, dot, prop = k[len(missing.KEY):].rpartition(".")
+                if dot:
+                    new = f"{missing.KEY}{ren(rid)}.{prop}"
             elif k in rows:
                 r = rows[k]
                 if r["rel"] == "sameAs":
@@ -109,7 +120,7 @@ def rekey_plan(root, ren) -> tuple[list[tuple], list[str]]:
                     new = ids.reference_key(ren(r["record"]), r["prop"], ren(r["value"]))
                     if isinstance(v, str):
                         val = ren(v)                   # a pin names a record id
-            elif k.startswith(("merge-", "place-", "ref-")):
+            elif k.startswith((ids.MERGE, ids.PLACE, ids.REF)):
                 untraced.append(k)
             if new != k or val != v:
                 moves.append((f, k, new, val))
@@ -177,7 +188,7 @@ def set_prefix(root, coll: str, prefix: str, rekey: bool, no_build: bool, say) -
         say(build.report(root, build.build_archive(root), verb="Rebuilt"))
         if moves:
             rows = resources.review_rows(root)
-            found = sum(1 for _, _, new, _ in moves if new in rows or new.startswith("cap-"))
+            found = sum(1 for _, _, new, _ in moves if new in rows or new.startswith(("cap-", vd.END, missing.KEY)))
             say(style.aside(f"{found} of {len(moves)} rewritten decisions found their rows"))
     return 0
 

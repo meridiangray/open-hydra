@@ -7,16 +7,17 @@
      Filter    a domain preset (types, links and archetypes set in one click); entry types switched off; archetypes, collections and groups kept
                (none picked: all); link kinds and link types switched off; then what the view adds (`extra`).
                Kept for the session, per page
+     Tools     the geo tools (geotools.js), for a page that has a map: `tools: {map, ml, vendor, icons}`; Esc drops the sketch, then the tool
      Selected  the entry last clicked (`card`), until it is closed
    Under Filter, Selected and the page's pane, the entity list (Entities | Favorites) with the one Find: the view's entities by
    name and aliases (accents ignored) whatever the Filter keeps, then, under a rule, the archive's other entities (/act/find).
-   HydraSide(opts) -> {shows(id), linkOn(type), redraw(), card(c), select(...elements), clear(), reset(), tab(name), page(label, draw), list(), find()}
+   HydraSide(opts) -> {shows(id), linkOn(type, spans), held(spans), redraw(), card(c), select(...elements), clear(), reset(), tab(name), page(label, draw), list(), find()}
      el       the <aside class=vside>          key      the sessionStorage key the filter is kept under
      nodes    {id: {s: schema, k: kind label, c: [collection i], g: [group i]}}
      links    the link type of every link (Employment, Family...), one per link, for the counts
      sets     {collection: [name], group: [name]}             conf   {hide: [types], hide_links: [types]}
      colour   a link type's colour                             extra  () => elements under the filter
-     title    an entry's name                                  features  () => the Features rows (default: the data's)
+     title    an entry's name                                  features  () => the Features rows (default: the data's; false: no Features tab)
      onfeature (f, {list}) a Features row or a list row was clicked   onchange the view redraws; onreset it resets its own
      list     (b, shows) => the entity is in the list (default: shows(b), the Filter keeps it)
      pick     (b) => select b in the view (a relation row's plain click); false: follow the link   note  (b) => the row's second line (default: its type)
@@ -91,6 +92,15 @@ window.HydraSide = opts => {
         return s;
     };
     const typeIcon = s => icon(X.schema[s] || 'circle-dashed');
+    /* Tools: a page that has a map turns on the geo tools tab (geotools.js) with `tools: {map, ml, vendor, icons}` */
+    let tools = null;
+    if (opts.tools) {
+        const tb = mk('button', {type: 'button', role: 'tab', 'data-tab': 'tools', 'aria-selected': 'false'}, 'Tools');
+        const tp = mk('div', {class: 'vs-pane vs-tools', 'data-pane': 'tools', role: 'tabpanel', hidden: ''});
+        q('.vs-tabs [data-tab=sel]').before(tb);
+        q('.vs-pane[data-pane=sel]').before(tp);
+        tools = window.HydraTools?.mount({pane: tp, ...opts.tools});
+    }
 
     /* the filter: types and links switched off; archetypes, collections and groups kept (none kept: all); a name */
     const fresh = () => ({types: [...new Set(Object.values(N).filter(n => C.hide.includes(n.s) || C.hide.includes(n.k)).map(n => n.s))],
@@ -122,7 +132,10 @@ window.HydraSide = opts => {
         return (to == null || sp[0] == null || sp[0] <= to) && (from == null || sp[1] == null || sp[1] >= from);
     };
     const shows = b => !!N[b] && !S.types.has(N[b].s) && kept(S.c, N[b].c) && kept(S.g, N[b].g) && kept(S.a, fitOf(b)) && faceted(b) && inYears(b);
-    const linkOn = t => !S.links.has(t);
+    /* a stake (a link with spans, radial.py) is drawn while it is held at the end of the Years range, or, with no end
+       year set, while it has not ended: begun by that year and not ended by it. A sold stake is not carried past its end */
+    const held = sp => !sp || sp.some(([a, b]) => S.y.to == null ? b == null : (a == null || a <= S.y.to) && (b == null || b > S.y.to));
+    const linkOn = (t, sp) => !S.links.has(t) && held(sp);
 
     const KINDS = {}, LINKS = {}, ARCH = {}, LKINDS = {};
     for (const n of Object.values(N)) (KINDS[n.s] ??= {k: n.k, n: 0}).n++;
@@ -147,13 +160,14 @@ window.HydraSide = opts => {
         S.a = new Set((d.a || []).filter(a => ARCH[a]));
         S.p = id;
     }
-    /* a block of chips: items are [id, label, count, style, icon] */
+    /* a block of chips: items are [id, label, count, style, icon, mark]; a mark (the rarity gem, html) stands for the label: the label is its hover and aria-label */
     function block(title, items, on, flip, k, pick = false) {
         const many = items.length > 10 && !opened.has(k);
         const shown = many ? items.slice(0, 10) : items;
         return mk('section', {class: 'rp-set' + (pick ? ' pick' : '')}, mk('h3', {}, title),
-            mk('div', {class: 'rp-chips'}, ...shown.map(([id, label, n, style, ic]) => {
-                const b = mk('button', {type: 'button', 'aria-pressed': String(on(id)), style, title: label}, ic ? icon(ic) : null, mk('span', {class: 'rp-l'}, label), mk('small', {}, n.toLocaleString()));
+            mk('div', {class: 'rp-chips'}, ...shown.map(([id, label, n, style, ic, gem]) => {
+                const m = gem ? Object.assign(mk('span', {class: 'rp-gem'}), {innerHTML: gem}) : null;
+                const b = mk('button', {type: 'button', 'aria-pressed': String(on(id)), style, title: label, ...(m ? {'aria-label': label} : {})}, ic ? icon(ic) : null, m, m ? null : mk('span', {class: 'rp-l'}, label), mk('small', {}, n.toLocaleString()));
                 b.onclick = () => { flip(id); changed(); };
                 return b;
             }), ...(items.length > 10 ? [Object.assign(mk('button', {type: 'button', class: 'rp-more'},
@@ -236,11 +250,12 @@ window.HydraSide = opts => {
         for (const f of FX.list) {
             const n = {};
             for (const b of Object.keys(N)) for (const v of FX.v[b]?.[f.key] || []) n[v] = (n[v] || 0) + 1;
-            const vals = Object.entries(n).sort((a, b) => f.key === 'decade' ? a[0].localeCompare(b[0], undefined, {numeric: true}) : b[1] - a[1]);
+            const at = v => f.order.indexOf(v);                      /* a facet with an order (Rarity: rarest first) keeps it */
+            const vals = Object.entries(n).sort((a, b) => f.order ? at(a[0]) - at(b[0]) : f.key === 'decade' ? a[0].localeCompare(b[0], undefined, {numeric: true}) : b[1] - a[1]);
             if (!vals.length) continue;
             const set = (S.f[f.key] ??= new Set());
             parts.push(fac(f.key, f.label, f.svg, f.group, set.size ? `${set.size} chosen` : '', vals.length,
-                block('', vals.map(([v, k]) => [v, v, k]), v => set.has(v), v => toggle(set, v), 'fv:' + f.key, true)));
+                block('', vals.map(([v, k]) => [v, v, k, f.k?.[v] ? `--k:${f.k[v]}` : null, null, f.m?.[v] || null]), v => set.has(v), v => toggle(set, v), 'fv:' + f.key, true)));
         }
         const lk = Object.keys(LKINDS).sort((a, b) => LKINDS[b].n - LKINDS[a].n);
         const lkOff = lk.filter(k => LKINDS[k].t.every(t => S.links.has(t))).length;
@@ -257,13 +272,19 @@ window.HydraSide = opts => {
     /* the entries the filter keeps, at the bottom of the Filter: a click selects one in the view (opts.onfeature) */
     /* the list's divider: dragged (or arrowed) up and down; its height kept per browser */
     const split = q('.vs-split'), hitsBox = q('.vs-hits');
+    /* B105: Selected always keeps at least half the column: the list's height, saved or dragged, is clamped to what is left of it */
+    const hitsMax = () => Math.max(80, Math.floor((root.getBoundingClientRect().height - q('.vs-tabs').getBoundingClientRect().height) / 2) - 9);
+    let hitsWant = 0;
+    const showHits = () => { if (hitsWant && root.getBoundingClientRect().height) hitsBox.style.flexBasis = Math.round(Math.max(80, Math.min(hitsWant, hitsMax()))) + 'px'; };
     const sizeHits = h => {
-        const max = root.getBoundingClientRect().height - 160;
-        const px = Math.round(Math.max(80, Math.min(h, max > 80 ? max : 80)));
-        hitsBox.style.flexBasis = px + 'px';
-        try { hydraPrefs.set('hydra-hits-h', String(px)); } catch {}
+        hitsWant = Math.round(Math.max(80, Math.min(h, hitsMax())));
+        showHits();
+        try { hydraPrefs.set('hydra-hits-h', String(hitsWant)); } catch {}
     };
-    try { const h = +hydraPrefs.get('hydra-hits-h'); if (h) hitsBox.style.flexBasis = h + 'px'; } catch {}
+    try { hitsWant = +hydraPrefs.get('hydra-hits-h') || 0; } catch {}
+    showHits();
+    addEventListener('resize', showHits);
+    if (window.ResizeObserver) new ResizeObserver(showHits).observe(root);
     split.addEventListener('pointerdown', ev => {
         if (ev.button) return;
         ev.preventDefault();
@@ -284,7 +305,7 @@ window.HydraSide = opts => {
     /* Favorites (wiki/favorites.py): the entities a reader keeps close, in order, kept in the archive (and mirrored in this
        browser for a wiki opened from a file). Entities and Favorites are the two tabs of the list's header */
     let FAV = [], list = 'ents';
-    try { FAV = JSON.parse(hydraPrefs.get('hydra-favs') || '[]').filter(b => typeof b === 'string'); list = hydraPrefs.get('hydra-list') === 'favs' ? 'favs' : 'ents'; } catch {}
+    try { FAV = JSON.parse(hydraPrefs.get('hydra-favs') || '[]').filter(b => typeof b === 'string'); list = ['favs', 'colls'].includes(hydraPrefs.get('hydra-list')) ? hydraPrefs.get('hydra-list') : 'ents'; } catch {}
     const favOn = b => FAV.includes(b);
     const subs = [];                                /* a view with a list of its own (Labels) follows the favourites */
     const keepFav = () => { try { hydraPrefs.set('hydra-favs', JSON.stringify(FAV)); } catch {} subs.forEach(f => f()); };
@@ -301,13 +322,13 @@ window.HydraSide = opts => {
     const toggleFav = b => favOn(b) ? unFav(b) : setFav(b);
     if (location.protocol !== 'file:') fetch('/favorites.json').then(r => r.ok ? r.json() : null).then(took).catch(() => {});
     const MIME = 'text/x-hydra-entity';
-    const heads = {ents: mk('button', {type: 'button', class: 'vs-ht'}), favs: mk('button', {type: 'button', class: 'vs-ht'})};
+    const heads = {ents: mk('button', {type: 'button', class: 'vs-ht'}), favs: mk('button', {type: 'button', class: 'vs-ht'}), colls: mk('button', {type: 'button', class: 'vs-ht'})};
     for (const [k, h] of Object.entries(heads)) h.onclick = () => { list = k; try { hydraPrefs.set('hydra-list', k); } catch {} hits(); };
     heads.favs.addEventListener('dragover', ev => { if (ev.dataTransfer.types.includes(MIME)) { ev.preventDefault(); heads.favs.classList.add('drop'); } });
     heads.favs.addEventListener('dragleave', () => heads.favs.classList.remove('drop'));
     heads.favs.addEventListener('drop', ev => { ev.preventDefault(); heads.favs.classList.remove('drop'); const b = ev.dataTransfer.getData(MIME); if (N[b]) setFav(b); });
     const findBox = q('.vs-find');
-    q('.vs-hits-h').replaceChildren(heads.ents, heads.favs, findBox);
+    q('.vs-hits-h').replaceChildren(heads.ents, heads.favs, heads.colls, findBox);
     const inList = b => opts.list ? opts.list(b, shows) : shows(b);
     const name = b => opts.title?.(b) || N[b]?.t || b;
     /* the archive's other entities for the Find (/act/find: the strict lookup's search over the listed entries), kept per query */
@@ -327,6 +348,47 @@ window.HydraSide = opts => {
     const row = (b, t, s, o = {}) => mk('button', {type: 'button', class: 'frow' + (b === hitOn ? ' on' : '') + (o.off ? ' off' : ''), 'data-h': b,
                                                   draggable: N[b] ? 'true' : null, title: o.off ? 'Filtered out' : null},
                                        typeIcon(s), mk('span', {class: 'fr-t'}, t), o.note ? mk('small', {}, o.note) : null);
+    /* rows are never cut: the entity list ends on a whole row (and scrolls by whole rows, see wiki.css); the Selected card ends on the
+       row its bottom edge would cut, while it is unscrolled */
+    function wholeRows(box) {
+        if (!box || !box.isConnected) return;
+        box.style.maxHeight = '';
+        const r = box.querySelector('.frow'), h = r ? r.getBoundingClientRect().height : 0;
+        if (h && box.clientHeight) box.style.maxHeight = Math.floor(box.clientHeight / h) * h + 'px';
+    }
+    function wholeCard(pane = q('.vs-sel'), rows = '.sc-group h4, .sc-group li, .infobox tr, dt, dd') {
+        pane.style.maxHeight = '';
+        if (pane.hidden || pane.scrollTop || !pane.clientHeight) return;
+        const box = pane.getBoundingClientRect();
+        for (const r of pane.querySelectorAll(rows)) {
+            const b = r.getBoundingClientRect();
+            if (b.top < box.bottom - 1 && b.bottom > box.bottom + 1) {
+                const first = r.matches('li') && !r.previousElementSibling ? r.closest('.sc-group')?.querySelector('h4') : null;     // a group's first row takes its heading along
+                const top = (first || r).getBoundingClientRect().top - box.top;
+                if (top > 80) pane.style.maxHeight = Math.floor(top) + 'px';
+                return;
+            }
+        }
+    }
+    /* the Collections tab: the view's collections (the Collections page's icon and title), a click keeps only that one in the
+       Filter and returns to Entities, as the Filter's Collections chips do; picked again, back to all */
+    function collRows() {
+        const by = new Map();
+        (sets.collection || []).forEach((name, i) => { if (!by.has(name)) by.set(name, []); by.get(name).push(i); });
+        return [...by].map(([name, ids]) => ({name, ids, n: Object.values(N).filter(x => (x.c || []).some(i => ids.includes(i))).length}))
+            .filter(r => r.n).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+    }
+    function collList(box, cols) {
+        const f = fq();
+        box.replaceChildren(...cols.filter(r => !f || plain(r.name).includes(f)).map(r => {
+            const on = r.ids.some(i => S.c.has(i));
+            const b = mk('button', {type: 'button', class: 'frow' + (on ? ' on' : '')}, icon(X.collIcons?.[r.name] || 'tabler:folder'),
+                         mk('span', {class: 'fr-t'}, r.name), mk('small', {}, r.n.toLocaleString()));
+            b.onclick = () => { S.c.clear(); if (!on) r.ids.forEach(i => S.c.add(i)); list = 'ents'; try { hydraPrefs.set('hydra-list', list); } catch {} changed(); };
+            return b;
+        }));
+        wholeRows(box);
+    }
     function hits() {
         const box = q('.vs-hitlist');
         if (!box) return;
@@ -335,9 +397,14 @@ window.HydraSide = opts => {
         const favs = FAV.filter(b => N[b]);
         heads.ents.replaceChildren('Entities', mk('small', {}, kept.length.toLocaleString()));
         heads.favs.replaceChildren(...['Favorites', favs.length ? mk('small', {}, String(favs.length)) : null].filter(x => x));
+        const cols = collRows();
+        heads.colls.replaceChildren('Collections', cols.length ? mk('small', {}, String(cols.length)) : null);
+        heads.colls.hidden = !cols.length;
+        if (!cols.length && list === 'colls') list = 'ents';
         for (const [k, h] of Object.entries(heads)) h.setAttribute('aria-selected', String(k === list));
         const inFavs = list === 'favs';
         box.classList.toggle('favs', inFavs);
+        if (list === 'colls') { collList(box, cols); return; }
         /* a Find looks past the Filter: every entity of the view it matches, those the Filter leaves out dimmed */
         const shown = FQ ? (inFavs ? favs : Object.keys(N).sort((a, b) => name(a).localeCompare(name(b)))).filter(b => found(b, FQ)) : inFavs ? favs : kept;
         const rows = shown.slice(0, hitsAll || inFavs ? shown.length : HITS).map(b => {
@@ -367,6 +434,7 @@ window.HydraSide = opts => {
             return r;
         }));
         box.replaceChildren(...rows);
+        wholeRows(box);
         const on = box.querySelector('.frow.on');
         if (on) on.scrollIntoView({block: 'nearest'});
     }
@@ -480,7 +548,7 @@ window.HydraSide = opts => {
     const span = f => f.f || f.to ? `${f.f || '…'}–${f.to || ''}` : '';
     function feats() {
         const all = featRows(), ff = plain(q('.vs-find')?.value.trim() || '');
-        q('[data-tab=feat]').hidden = !(opts.features || (X.features || []).length);
+        q('[data-tab=feat]').hidden = opts.features === false || !(opts.features || (X.features || []).length);
         const rows = ff ? all.filter(f => plain(f.t + ' ' + (f.at || '')).includes(ff) || (f.b && N[f.b] && found(f.b, ff))) : all;
         for (const b of q('.vs-feat .seg').children) b.setAttribute('aria-pressed', String(b.dataset.as === as));
         const go = f => () => { opts.onfeature?.(f); };
@@ -513,25 +581,60 @@ window.HydraSide = opts => {
         for (const p of root.querySelectorAll('.vs-pane')) p.hidden = p.dataset.pane !== name;
         const listed = name === 'filter' || name === 'sel' || name === 'page';     /* the list stays under Filter, Selected and the page's pane */
         q('.vs-hits').hidden = !listed; q('.vs-split').hidden = !listed;
-        if (root.classList.contains('shut')) fold(false);
+        if (name !== 'tools') tools?.off();
+        if (root.classList.contains('shut')) fold(false, true);
         if (name !== 'sel' && name !== 'page') try { sessionStorage.setItem(key + ':tab', name); } catch {}
         const chat = q('.vs-chat');                                        /* BD8: the Chat tab's body is the chat's own (act.js) */
         if (name === 'chat' && !chat.dataset.on) { chat.dataset.on = '1'; try { window.HydraChat?.mount(chat); } catch {} }
         else if (name !== 'chat' && chat.dataset.on) { delete chat.dataset.on; try { window.HydraChat?.unmount(chat); } catch {} }
         opts.ontab?.(name);
+        try { fit(); } catch {}                                            /* the panes end on whole rows (fit, below; not yet defined while the column is built) */
     }
     /* the column folds to its tab bar, and stands on either side of the view; both kept for every view */
     const left = () => !!root.closest('.vwrap')?.classList.contains('vs-left');
-    function foldIcon() {
-        const shut = root.classList.contains('shut');
+    const SHUT = document.documentElement.getAttribute('data-bar') === 'desktop' ? 'hydra-side-shut-d' : 'hydra-side-shut';   // B113: Bar: Desktop has no left rail, so the right one starts open unless it was folded in that mode
+    function foldIcon(shut = root.classList.contains('shut')) {
         q('.vs-fold').replaceChildren(icon(`panel-${left() ? 'left' : 'right'}-${shut ? 'open' : 'close'}`));
     }
-    function fold(shut) {
-        root.classList.toggle('shut', shut);
+    /* B189: the fold glides: the rail's width runs from where it stands to where the class puts it (a width of `auto` cannot be
+       transitioned, so it is measured), its content fades and keeps its width meanwhile; reduced motion is instant */
+    let glide = null;
+    function fold(shut, anim) {
+        const was = root.classList.contains('shut');
         q('.vs-fold').setAttribute('aria-expanded', String(!shut));
-        foldIcon();
-        try { hydraPrefs.set('hydra-side-shut', shut ? '1' : ''); } catch {}
-        dispatchEvent(new Event('resize'));
+        try { hydraPrefs.set(SHUT, shut ? '1' : ''); } catch {}
+        glide?.cancel();
+        if (!anim || was === shut || !root.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            root.classList.toggle('shut', shut);
+            foldIcon(shut);
+            dispatchEvent(new Event('resize'));
+            return;
+        }
+        const a = root.getBoundingClientRect().width;
+        root.classList.toggle('shut', shut);
+        const b = root.getBoundingClientRect().width;
+        const full = Math.max(a, b);
+        if (shut) root.classList.remove('shut');              // folding: stays open until the width has run
+        foldIcon(shut);
+        const kids = [...root.children];
+        root.style.setProperty('--vs-w', full + 'px');
+        root.classList.add('gliding');
+        const opt = {duration: 300, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both'};
+        const w = root.animate([{width: a + 'px'}, {width: b + 'px'}], opt);
+        const fades = kids.map(k => k.animate(shut ? [{opacity: 1}, {opacity: 0, offset: .55}, {opacity: 0}] : [{opacity: 0}, {opacity: 0, offset: .35}, {opacity: 1}], opt));
+        const end = () => {
+            if (glide !== w) return;
+            glide = null;
+            fades.forEach(f => f.cancel()); w.cancel();
+            root.classList.remove('gliding');
+            root.style.removeProperty('--vs-w');
+            root.classList.toggle('shut', shut);
+            foldIcon(shut);
+            dispatchEvent(new Event('resize'));
+        };
+        glide = w;
+        w.onfinish = end;
+        w.oncancel = () => { fades.forEach(f => f.cancel()); root.classList.remove('gliding'); root.style.removeProperty('--vs-w'); };
     }
     function sideTo(l) {
         root.closest('.vwrap')?.classList.toggle('vs-left', l);
@@ -548,11 +651,13 @@ window.HydraSide = opts => {
     const pageOn = () => { const p = q('[data-tab=page]'); return !!p && !p.hidden; };
     function back() {                /* the tab to return to: the page's pane while it has one, else the one last opened */
         if (pageOn()) return tab('page');
-        let t = 'filter';
-        try { t = sessionStorage.getItem(key + ':tab') || 'filter'; } catch {}
-        tab((t === 'feat' && q('[data-tab=feat]').hidden) || t === 'sel' || !q(`.vs-tabs [data-tab=${t}]`) ? 'filter' : t);
+        const first = tools ? 'tools' : 'filter';        /* a page with the geo tools (the Atlas) opens on them until a tab was chosen */
+        let t = first;
+        try { t = sessionStorage.getItem(key + ':tab') || first; } catch {}
+        tab((t === 'feat' && q('[data-tab=feat]').hidden) || t === 'sel' || !q(`.vs-tabs [data-tab=${t}]`) ? first : t);
     }
     function clear() {
+        want++;
         q('.vs-sel').replaceChildren();
         window.HydraAct?.carry(null);
         q('[data-tab=sel]').disabled = true;
@@ -631,7 +736,7 @@ window.HydraSide = opts => {
         return box;
     }
     let drawGroups = () => {};
-    function card(c, o = {}) {
+    function drawCard(c, o = {}) {
         stay = !!o.stay;
         mark(c.b);
         const on = X.on[c.b] || c.on || '';
@@ -671,6 +776,7 @@ window.HydraSide = opts => {
            Filter leaves out is dimmed; Ctrl or middle click opens the page. A view that draws all its own (Labels: c.full) calls groups() */
         const groupsBox = mk('div', {class: 'sc-groups'});
         const factsBox = mk('div', {class: 'sc-facts-box'});                   // the Facts: what the records say was done, after the Links
+        const traceBox = mk('div', {class: 'sc-trace-box'});                   // B121: the Trace, the card's last section: one line per source the entity is found in
         drawGroups = list => groupsBox.replaceChildren(...(list || []).filter(g => g.rows.length).map(g => {
             const k = g.colour || (g.t && opts.colour ? opts.colour(g.t) : null);
             return mk('section', {class: 'sc-group', 'data-g': g.label, style: k ? `--k:${k}` : null},
@@ -699,12 +805,21 @@ window.HydraSide = opts => {
         const prop = X.live && c.b && location.protocol !== 'file:' && X.schema[c.s] !== undefined ? addProp(c) : null;
         if (prop) acts.insertBefore(prop.btn, acts.querySelector('.grow'));
         if (c.full) select(head, acts, ...(c.extra || []), prop, arch, places, moves, groupsBox);     // AU2: the whole infobox, then + Property
-        else select(head, acts, facts, prop, arch, places, moves, groupsBox, factsBox, ...(c.extra || []));
+        else select(head, acts, facts, prop, arch, places, moves, groupsBox, factsBox, ...(c.extra || []), traceBox);
         stay = false;
         if (!X.go.card || !c.b) return;
         const fill = got => {
             if (!got || q('.vs-sel .sc-head h2')?.textContent !== c.t) return;
             if (got.img && !c.img) { q('.vs-sel .sc-pic').replaceChildren(mk('img', {src: got.img, alt: ''})); carry(got.img); }
+            if (got.rar && !q('.vs-sel .sc-rar')) {                /* B62: the rarity mark, and its portrait line (look/rarity.py) */
+                /* B84: the gem sits in the kind row, after the kind; the portrait line goes into its hover; .sc-rank is the reserved spot for a rank */
+                const r = mk('span', {class: 'sc-rar'}); r.innerHTML = got.rar;
+                const g = r.firstElementChild, said = mk('span'); said.innerHTML = got.rline || '';
+                if (g && said.textContent) { const t = g.getAttribute('title') + ' · ' + said.textContent; g.title = t; g.setAttribute('aria-label', t); }
+                const kind = q('.vs-sel .sc-kind'), route = kind?.querySelector('.gc-route');
+                if (kind) kind.insertBefore(r, route || null);
+                if (kind) r.after(mk('span', {class: 'sc-rank'}));
+            }
             /* a value is [text, body | null, html | null]: html is a country's flag and name, drawn by the server */
             const val = ([t, b, h]) => {
                 if (h) { const s = mk('span', {class: 'sc-val'}); s.innerHTML = h; return s; }
@@ -716,12 +831,48 @@ window.HydraSide = opts => {
                 factsBox.replaceChildren(mk('section', {class: 'sc-group', 'data-g': 'Facts', style: '--k:var(--accent)'}, mk('h4', {}, 'Facts'),
                                             HydraFacts.list(got.fx, b => href('wiki', b))));
             } else factsBox.replaceChildren();
-            facts.replaceChildren(...(got.facts || []).filter(([label, vals]) => label && (vals || []).some(v => v && v[0]))
-                .flatMap(([label, vals]) => [mk('dt', {}, label),
-                mk('dd', {}, ...vals.filter(v => v && v[0]).flatMap((v, i) => [i ? ', ' : '', val(v)]))]));
+            /* the source's name, its page(s) and the category's mark of doctrace.js; a click opens the Documents Text step there */
+            traceBox.replaceChildren(...(got.trace?.length ? [mk('section', {class: 'sc-group sc-trace', 'data-g': 'Trace', style: '--k:var(--accent)'}, mk('h4', {}, 'Trace'),
+                mk('ul', {}, ...got.trace.map(t => {
+                    const ic = mk('span', {class: 'ico tc-mark', style: `--c:var(--tc-${t.cat})`}); ic.innerHTML = t.ic || '';
+                    const a = mk('a', {href: `/documents#d=${encodeURIComponent(t.b)}`, title: t.t}, t.t);
+                    a.onclick = ev => {
+                        if (ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+                        if (!/^\/documents\/?$/.test(location.pathname)) return;           // elsewhere the link opens the Documents page on that source
+                        ev.preventDefault();
+                        document.dispatchEvent(new CustomEvent('hydra:doc-locate', {detail: {b: t.b, record: t.record, at: t.at}}));
+                    };
+                    return mk('li', {}, ic, a, t.pages.length ? mk('small', {}, (t.pages.length > 1 ? 'pp. ' : 'p. ') + t.pages.join(', ')) : null);
+                })))] : []));
+            /* B148: every filled property; the long text of a description or notes is cut to two lines (the full text in its tooltip);
+               past 8 rows the rest folds behind a caret */
+            const LONG = /^(description|notes?|summary)$/i, SHOW = 8;
+            const rows = (got.facts || []).filter(([label, vals]) => label && (vals || []).some(v => v && v[0])).map(([label, vals]) => {
+                const dd = mk('dd', {}, ...vals.filter(v => v && v[0]).flatMap((v, i) => [i ? ', ' : '', val(v)]));
+                if (LONG.test(label)) { dd.classList.add('sc-long'); dd.title = dd.textContent; }
+                return [mk('dt', {}, label), dd];
+            });
+            const more = rows.slice(SHOW).flat();
+            more.forEach(n => n.classList.add('sc-more-row'));
+            const caret = more.length ? mk('button', {type: 'button', class: 'sc-more', 'aria-expanded': 'false', 'aria-label': 'More properties', title: 'More properties'}) : null;
+            if (caret) caret.onclick = () => { const o = facts.classList.toggle('open'); caret.setAttribute('aria-expanded', String(o)); fit(); };
+            facts.classList.remove('open');
+            facts.replaceChildren(...rows.flat(), ...(caret ? [caret] : []));
         };
         if (cards.has(c.b)) return fill(cards.get(c.b));
         fetch(href('card', c.b)).then(r => r.ok ? r.json() : null).then(got => { cards.set(c.b, got); fill(got); }).catch(() => {});
+    }
+    /* B105: a card not yet fetched is drawn once, with its facts, groups and rarity in place: the previous card stays on screen
+       until the data is in (or 350 ms pass), so a new selection never shows a bare header that then grows */
+    let want = 0;
+    function card(c, o = {}) {
+        const me = ++want;
+        if (!c.b || !X.go.card || c.full || cards.has(c.b)) return drawCard(c, o);
+        mark(c.b);
+        let done = false;
+        const draw = () => { if (done || me !== want) return; done = true; drawCard(c, o); };
+        const t = setTimeout(draw, 350);
+        fetch(href('card', c.b)).then(r => r.ok ? r.json() : null).then(got => { cards.set(c.b, got); clearTimeout(t); draw(); }).catch(() => { clearTimeout(t); draw(); });
     }
 
     for (const b of root.querySelectorAll('.vs-tabs [data-tab]')) b.onclick = () => tab(b.dataset.tab);
@@ -729,21 +880,27 @@ window.HydraSide = opts => {
     window.HydraRail = {show(name) {
         const k = {features: 'feat', selected: 'sel'}[name] || name, b = q(`.vs-tabs [data-tab=${k}]`);
         if (!b || b.disabled || b.hidden) return false;
-        if (root.classList.contains('shut')) fold(false);
+        if (root.classList.contains('shut')) fold(false, true);
         tab(k);
         return true;
     }};
-    q('.vs-fold').onclick = () => fold(!root.classList.contains('shut'));
+    q('.vs-fold').onclick = () => fold(!root.classList.contains('shut'), true);
     q('.vs-side').replaceChildren(icon('arrow-left-right'));
     q('.vs-side').hidden = !root.closest('.vwrap');
     q('.vs-side').onclick = () => sideTo(!left());
     try { if (hydraPrefs.get('hydra-side-left') === '1') root.closest('.vwrap')?.classList.add('vs-left'); } catch {}
     q('.vs-reset').onclick = reset;
+    let fitT = 0;
+    const fit = () => { cancelAnimationFrame(fitT); fitT = requestAnimationFrame(() => { wholeRows(q('.vs-hitlist')); wholeCard(); wholeCard(q('.vs-pane[data-pane=filter]'), '.vs-body > *'); }); };
+    new MutationObserver(fit).observe(q('.vs-sel'), {childList: true, subtree: true});
+    new MutationObserver(fit).observe(q('[data-pane=filter] .vs-body'), {childList: true, attributes: true, attributeFilter: ['open'], subtree: true});
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(hitsBox);
+    addEventListener('resize', fit);
     let shut = false;
-    try { shut = hydraPrefs.get('hydra-side-shut') === '1'; } catch {}
+    try { shut = hydraPrefs.get(SHUT) === '1'; } catch {}
     redraw();
     clear();
     fold(shut);
-    return {shows, linkOn, redraw, select, card, groups: list => drawGroups(list), clear, reset, tab, page, list: hits, mark, fold: plain, icon, typeIcon, mk, feats, years: () => ({...S.y}),
+    return {tools, shows, linkOn, held, redraw, select, card, groups: list => drawGroups(list), clear, reset, tab, page, list: hits, mark, fold: plain, icon, typeIcon, mk, feats, years: () => ({...S.y}),
             fav: {list: () => [...FAV], on: favOn, toggle: toggleFav, add: setFav, remove: unFav, follow: f => subs.push(f), mime: MIME}};
 };

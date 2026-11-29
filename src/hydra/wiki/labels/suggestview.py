@@ -14,19 +14,18 @@ from html import escape as e
 from pathlib import Path
 
 from hydra.enrich import suggest, enrichlog, labels
-from hydra.records import articles
+from hydra.records import articles, entities
 from hydra.schema import loader as schema, dates
-from hydra.archive import history
+from hydra.archive.history import store as history
 from hydra import text as htext
-from hydra.wiki.views import methods as views
+from hydra.wiki.views import pagectx
 from hydra.wiki.look import icons, assets
 from hydra.api.suggestions import run_tool
 from hydra.geo import conf as gconf
-from hydra.universe import build as ubuild, review
+from hydra.universe import build as ubuild
 
 TAB_LABEL = {"graduate": ("Transform", "grad", "Give a value in this entity its own typed entity"),
-             "enrich": ("Enrich", "enrich", "Ask an outside source about this entry"),
-             "link": ("Link", "link", "Join this entity to others in the archive and universe")}
+             "enrich": ("Enrich", "enrich", "Ask an outside source about this entry, or join it to others in the archive")}
 
 # lucide (ISC), drawn the way the wiki's own icon files are; the shipped set has no sparkles, key, tag or search
 PATHS = {
@@ -144,7 +143,7 @@ def added(root, page: dict) -> list[dict]:
              "what": _wrote(page, r), "hidden": r["hidden"]} for r in enrichlog.entries(root, page["body"])]
 
 
-def action_band(p, c: views.Ctx) -> str:
+def action_band(p, c: pagectx.Ctx) -> str:
     """The Suggestions strip under the infobox (designs D2, D18): band draws it, the tabs always there. Live server only."""
     if c.L is None or c.L.static or not getattr(c.wiki, "writable", False):
         return ""
@@ -236,7 +235,7 @@ def preview(root, body: str, op: str, eid: str = "", forget: bool = True) -> dic
                 "op": "/suggest/purge"}
     p = enrichlog.reset_plan(root, page["body"])
     lab = {x["id"]: x["label"] for x in suggest.enrichers(root)}
-    name = lambda s: lab.get(s.split(".")[0]) or s.split(".")[0].title()
+    name = lambda s: lab.get(suggest.rule_of(s)) or suggest.rule_of(s).title()
     rows = []
     said = p["dismissed"] + [d["id"] for d in p["decided"]]
     if said:
@@ -373,11 +372,11 @@ FIELD = {"upstream": "Key", "birthDate": "Born", "deathDate": "Died", "citizensh
 def _shown(page: dict, prop: str, value) -> str:
     """One value as the infobox shows it: a country by name with its flag, a coded value by its standard's name."""
     pdef = (schema.resolve(page["schema"])["props"] if page["schema"] in schema.SCHEMA else {}).get(prop) or {}
-    kind = views.STD.kind_of(page["schema"], prop, pdef.get("type"))
+    kind = pagectx.STD.kind_of(page["schema"], prop, pdef.get("type"))
     if kind == "country":
-        return views.country_html(str(value))
+        return pagectx.country_html(str(value))
     if kind:
-        return e(views.coded(kind, str(value)))
+        return e(pagectx.coded(kind, str(value)))
     return e(dates_show(prop, value))
 
 
@@ -520,7 +519,7 @@ def apply(root, body: str, sid: str, picks: dict | None = None):
         out = labels.apply(root, [args["body"]], " ".join(args["tokens"]), args["source"], who="suggestion")
         _settle(root)
         return out
-    review.publish_one(root, page["body"], by="suggestion")      # a key or record it gains must not move the body
+    entities.keep(root, page["body"], by="suggestion")       # a key or record it gains must not move the body
     out = suggest.perform(root, page["body"], sid, tool, args,
                           (lambda: suggest.run(root, tool, args)) if tool in suggest.LOCAL else (lambda: _run(root, tool, args)))
     if tool not in suggest.LOCAL:

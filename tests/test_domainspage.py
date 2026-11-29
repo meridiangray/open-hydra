@@ -1,5 +1,6 @@
 """Domains (wiki/facets.py, wiki/domainspage.py): the entries by facets, from the pages' own data."""
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.pages import facets
 from tests.test_wiki import dynasty  # noqa: F401
 
@@ -18,7 +19,7 @@ def test_facets_read_only_what_pages_state(tmp_path):
 
 def test_the_page_renders_and_the_rail_links_it(tmp_path):
     w = site.Wiki(dynasty(tmp_path))
-    L = site.Links(static=False)
+    L = Links(static=False)
     html = w.render_domains(L)
     assert "id=dm-data" in html and "dm-wrap" in html and "href='/domains'" in html
     assert "<h1>Rolodex</h1>" in html and "Rolodex" in html.split("<nav", 1)[-1] and ">Domains<" not in html
@@ -51,7 +52,7 @@ def test_family_lines_start_where_a_recorded_family_splits():
 def test_the_action_button_carries_an_entry_and_finds_one(tmp_path):
     from hydra.wiki.pages import actdata
     w = site.Wiki(dynasty(tmp_path))
-    L = site.Links(static=False)
+    L = Links(static=False)
     b = next(b for b in w.listed if b in w.pages)
     got = actdata.entry(w, L, b)
     assert got["t"] == w.title(b) and all(a["svg"] and a["href"] for a in got["acts"])

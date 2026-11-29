@@ -14,8 +14,11 @@ from hydra.api import hooks
 from hydra.api import sources as src
 from hydra.api.sources import existing_source as _existing_source
 from hydra.api.errors import IngestError
-from hydra.api.records import _keyed, _publish_pinned, _rebuild, _snap, _values
-from hydra.universe import hid, layer
+from hydra.api.recordcheck import _values
+from hydra.api.recordread import _keyed
+from hydra.api.records import _publish_pinned, _rebuild, _snap
+from hydra.records import entities
+from hydra.universe import hid
 
 
 def pin_upstream(root: Path, collection: str, record: str, h: str, confirm: bool = False) -> dict:
@@ -29,7 +32,7 @@ def pin_upstream(root: Path, collection: str, record: str, h: str, confirm: bool
     except ValueError:
         raise IngestError(f"'{h}' is neither an H (H-<state><flags>-<12 characters>, or H-<12 characters>) "
                           "nor a key (namespace:key)") from None
-    known = {r["body"]: r for r in layer.read_parsed(root, "canon.jsonl", missing=[])}
+    known = entities.built(root).canon
     if body not in known:
         raise IngestError(f"no H {h} in this archive's universe (build first, or check `find_entities`)")
     f = root / layout.COLLECTIONS_DIR / f"{collection}.json"

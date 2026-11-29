@@ -5,16 +5,21 @@
    circle (every entry on one ring, each link a straight chord to its target's place), rings (by steps from the focus)
    and columns (people, then posts and the rest, then bodies, ordered to cross less). Changing the focus, depth
    or link types goes to the new address, which is the whole state. Colours are the wiki's CSS variables, so the
-   light/dark switch restyles the drawing in place. */
+   light/dark switch restyles the drawing in place.
+   Motion (B115, as the Org Chart's): a switch between layouts is one GSAP timeline. Every entry tweens its x / y only
+   (power3.inOut, MOVE s), one after another at most STAG apart in the layout's own order (round the circle, ring by
+   ring, column by column, outward for force), the lines follow each frame, the view zooms on the same timeline and
+   the circle's or rings' guides fade in as the entries land. Back to force goes to where force last left each entry,
+   then the simulation settles on from there. A switch mid-flight starts from where the entries are; reduced motion,
+   or no GSAP, places them at once. Review flags: ?slow=<n> (n times slower), ?hold=<0..1> (the next switch stops there). */
 (() => {
 const D = JSON.parse(document.getElementById('graph-data').textContent);
 const N = D.nodes, E = D.edges, NS = 'http://www.w3.org/2000/svg', $ = id => document.getElementById(id);
 const stage = $('graph-stage');
 const X = (() => { try { return JSON.parse(document.getElementById('vside-data').textContent); } catch { return {}; } })();
 const TYPES = Object.keys(D.types), ON = new Set(D.on);
-/* a link type's colour is Symbology's link_colours; one it has none for takes a theme accent, stepped toward the ink so neighbours differ */
-const TINT = ['var(--link)', 'var(--accent)', 'var(--accent2)'];
-const colour = t => (D.colours || {})[t] || (i => `color-mix(in srgb,${TINT[i % 3]} ${100 - 14 * Math.floor(i / 3)}%,var(--ink))`)(TYPES.indexOf(t));
+/* a link type's colour is Symbology's link_colours; one it has none for takes the next categorical slot in the order Symbology lists the types */
+const colour = t => (D.colours || {})[t] || HydraPalette.slot((D.order || []).indexOf(t));
 /* an entry's colour is its best-fitting archetype's (Symbology); one with none keeps its group's theme tint (CSS) */
 const kind = b => {
     const best = (X.arch?.fit?.[b] || []).filter(f => X.arch.defs?.[f[0]]?.c).sort((p, q) => q[1] - p[1])[0];
@@ -36,6 +41,8 @@ const url = change => {
     return location.pathname + (q.toString() ? '?' + q.toString().replace(/%2C/g, ',') : '');
 };
 const go = change => { location.href = url(change); };
+const {G, REDUCED, EASE, MOVE, hold} = HydraMotion;      // motion.js
+const STAG = .16;
 
 /* the bar: link-type chips, the focus, depth, find, fit. A chip never leaves none on (that would mean the default) */
 $('graph-chips').replaceChildren(...TYPES.map(t => {
@@ -74,10 +81,10 @@ const nodes = Object.keys(N).map(b => {
 });
 const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
 const pair = {};                                           // parallel links between two entries bend apart
-const links = E.map(([a, b, t, va, vb]) => {
+const links = E.map(([a, b, t, va, vb, sp]) => {
     const k = a < b ? a + '|' + b : b + '|' + a;
     const i = pair[k] = (pair[k] ?? -1) + 1;
-    return {source: byId[a], target: byId[b], t, label: va, back: vb, k, i};
+    return {source: byId[a], target: byId[b], t, label: va, back: vb, k, i, sp};
 });
 for (const l of links) l.of = pair[l.k] + 1;
 
@@ -86,7 +93,8 @@ const defs = mk('svg:defs');
 for (const t of TYPES) defs.append(mk('svg:marker', {id: 'ar-' + TYPES.indexOf(t), viewBox: '0 -5 10 10', refX: 9, refY: 0, markerWidth: 7,
     markerHeight: 7, orient: 'auto', markerUnits: 'userSpaceOnUse'}, mk('svg:path', {d: 'M0,-4L10,0L0,4z', style: `fill:${colour(t)}`})));
 const zoomG = mk('svg:g'), linkG = mk('svg:g', {class: 'links'}), nodeG = mk('svg:g', {class: 'nodes'}), labG = mk('svg:g', {class: 'elabels'});
-zoomG.append(linkG, labG, nodeG);
+const guideG = mk('svg:g', {class: 'guides'});           // a layout's own marks: the circle, the rings
+zoomG.append(guideG, linkG, labG, nodeG);
 svg.append(defs, zoomG);
 stage.replaceChildren(svg);
 
@@ -133,23 +141,35 @@ function paint() {
 /* pan and zoom; a double click is for unpinning, not for zooming */
 let T = d3.zoomIdentity;
 let touched = false;                                  // fit-first: refit on every stage resize until the reader pans or zooms
-const zoom = d3.zoom().scaleExtent([.1, 8]).on('zoom', e => {
-    if (e.sourceEvent) touched = true;
-    T = e.transform;
+const setView = t => {
+    T = t;
     zoomG.setAttribute('transform', T.toString());
     svg.style.setProperty('--fs', (11.5 / T.k).toFixed(2) + 'px');         // text keeps its size on screen at any zoom
+};
+const zoom = d3.zoom().scaleExtent([.1, 8]).on('zoom', e => {
+    if (e.sourceEvent) touched = true;
+    setView(e.transform);
 }).on('end', () => caps());
 d3.select(svg).call(zoom).on('dblclick.zoom', null);
+/* the view that frames entries at places [[d, x, y]], each name on its side, clear of the toolbar along the top */
+function viewFor(at) {
+    /* a name keeps its size on screen (--fs), so in the drawing it takes its screen width over the zoom: the zoom is
+       worked out three times, each from the room the names took at the last */
+    const TOP = 52, PAD = 20, name = d => Math.min(240, 7 * d.n.t.length + 6);       // a (semibold) name's width on screen
+    const y0 = Math.min(...at.map(([d, , y]) => y - d.r)), y1 = Math.max(...at.map(([d, , y]) => y + d.r));
+    let k = 1, x0 = 0, x1 = 0;
+    for (let i = 0; i < 3; i++) {
+        x0 = Math.min(...at.map(([d, x]) => x - d.r - (d.left ? name(d) / k : 0)));
+        x1 = Math.max(...at.map(([d, x]) => x + d.r + (d.left ? 0 : name(d) / k)));
+        k = Math.min(1.8, (W() - 2 * PAD) / (x1 - x0), (H() - TOP - PAD) / (y1 - y0));
+    }
+    return d3.zoomIdentity.translate(W() / 2 - k * (x0 + x1) / 2, TOP + (H() - TOP - PAD) / 2 - k * (y0 + y1) / 2).scale(k);
+}
 function fit(animate) {
     const vis = nodes.filter(d => !d.off);
     if (!vis.length) return;
-    const name = d => Math.min(220, 6.3 * d.n.t.length + 6);       // the room a name takes beside its entry
-    const x0 = Math.min(...vis.map(d => d.x - d.r - (d.left ? name(d) : 0))), x1 = Math.max(...vis.map(d => d.x + d.r + (d.left ? 0 : name(d))));
-    const y0 = Math.min(...vis.map(d => d.y - d.r)), y1 = Math.max(...vis.map(d => d.y + d.r));
-    const k = Math.min(1.8, .92 * Math.min(W() / (x1 - x0), H() / (y1 - y0)));
-    const t = d3.zoomIdentity.translate(W() / 2 - k * (x0 + x1) / 2, H() / 2 - k * (y0 + y1) / 2).scale(k);
     touched = false;
-    d3.select(svg).transition().duration(animate ? 350 : 0).call(zoom.transform, t);
+    d3.select(svg).transition().duration(animate ? 350 : 0).call(zoom.transform, viewFor(vis.map(d => [d, d.x, d.y])));
 }
 $('graph-fit').onclick = () => fit(true);
 
@@ -162,7 +182,7 @@ function caps() {
     const hits = (x, y, w, h, own) => placed.some(p => x < p[0] + p[2] && x + w > p[0] && y < p[1] + p[3] && y + h > p[1])
         || live.some(o => o !== own && x < o.x + o.r && x + w > o.x - o.r && y < o.y + o.r && y + h > o.y - o.r);
     for (const d of order) {
-        const w = d.n.t.length * 6 / k + 6 / k, h = 13 / k, x = d.left ? d.x - d.r - w : d.x + d.r, y = d.y - h / 2;
+        const w = d.n.t.length * 6.6 / k + 6 / k, h = 13 / k, x = d.left ? d.x - d.r - w : d.x + d.r, y = d.y - h / 2;
         const must = d.id === picked || d.id === D.focus || (lit && d.el.classList.contains('on'));
         const hit = hits(x, y, w, h, d);
         d.el.classList.toggle('cull', hit && !must);
@@ -216,7 +236,7 @@ svg.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault();
 function filtered() {
     for (const d of nodes) { d.off = !side.shows(d.id); d.el.classList.toggle('off', d.off); }
     for (const l of links) {
-        const off = l.source.off || l.target.off;
+        const off = l.source.off || l.target.off || !side.held(l.sp);     // a stake not held at the Years end
         l.el.classList.toggle('off', off);
         l.txt.classList.toggle('off', off);
     }
@@ -303,33 +323,65 @@ function targets(m, vis) {
     }
     return at;
 }
-let anim = 0;
 const outward = (d, left) => {                         // a name on the ring's left half reads away from it
     const cap = d.el.querySelector('text.cap');
     d.left = left;
     cap.setAttribute('x', left ? -(d.r + 3) : d.r + 3);
     cap.setAttribute('text-anchor', left ? 'end' : 'start');
 };
-function arrange(m, quick) {
-    cancelAnimationFrame(anim);
-    for (const d of nodes) outward(d, false);
-    if (m === 'force') {
-        for (const d of nodes) if (!d.el.classList.contains('pin')) d.fx = d.fy = null;
-        sim.alpha(.5).restart();
-        return;
-    }
+/* where force last left each entry: a switch back to force goes there, and the simulation settles on from it */
+const forcePos = new Map(), keepForce = () => { for (const d of nodes) forcePos.set(d, [d.x, d.y]); };
+let laidAs = 'force', tl = null, guides = null;
+/* the order the entries start in: round the circle, ring by ring (and outward for force), column by column */
+function ranks(m, at) {
+    const v = [...at].map(([d, [x, y]]) => [d, m === 'circle' ? (Math.atan2(y, x) + Math.PI / 2 + 2 * Math.PI) % (2 * Math.PI) : m === 'columns' ? x : Math.hypot(x, y)]);
+    const lo = Math.min(...v.map(p => p[1])), hi = Math.max(...v.map(p => p[1]));
+    return new Map(v.map(([d, r]) => [d, (r - lo) / ((hi - lo) || 1)]));
+}
+function marks(m, at) {                                // the circle's ring, the rings' circles: faint, under the links
+    const g = mk('svg:g');
+    if (m === 'circle' || m === 'rings')
+        for (const r of new Set([...at.values()].map(([x, y]) => Math.round(Math.hypot(x, y))).filter(r => r > 1)))
+            g.append(mk('svg:circle', {class: 'gx-guide', r}));
+    return g;
+}
+/* `quick`: the filter changed (the view stays where the reader put it); `now`: the first draw, no motion */
+function arrange(m, quick, now) {
+    tl?.kill();
     sim.stop();
-    const vis = nodes.filter(d => !d.off), at = targets(m, vis);
+    if (laidAs === 'force') keepForce();
+    laidAs = m;
+    for (const d of nodes) outward(d, false);
+    const vis = nodes.filter(d => !d.off);
+    if (!vis.length) return;
+    const at = m === 'force' ? new Map(vis.map(d => [d, [...(forcePos.get(d) || [d.x, d.y]), false]])) : targets(m, vis);
     for (const [d, v] of at) outward(d, v[2]);
-    const from = new Map(vis.map(d => [d, [d.x, d.y]])), t0 = performance.now(), ms = quick ? 0 : 450;
-    const step = now => {
-        const k = ms ? Math.min(1, (now - t0) / ms) : 1, e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-        for (const [d, [x, y]] of at) { const [x0, y0] = from.get(d); d.x = d.fx = x0 + (x - x0) * e; d.y = d.fy = y0 + (y - y0) * e; }
+    const t1 = !quick || !touched ? viewFor([...at].map(([d, [x, y]]) => [d, x, y])) : T;
+    const rank = ranks(m, at), old = guides;
+    guides = marks(m, at);
+    guideG.append(guides);
+    const land = () => {
+        for (const [d, [x, y]] of at) {
+            d.x = x; d.y = y;
+            if (m !== 'force') { d.fx = x; d.fy = y; } else if (!d.el.classList.contains('pin')) d.fx = d.fy = null;
+        }
         paint();
-        if (k < 1) anim = requestAnimationFrame(step); else { caps(); if (!touched || !quick) fit(!quick); }
+        setView(t1); svg.__zoom = t1;                  // d3's own record of the view, so the next wheel starts from here
+        old?.remove(); guides.style.opacity = '';
+        caps();
+        if (m === 'force') sim.alpha(.04).restart();
     };
-    anim = requestAnimationFrame(step);
     arranged = true;
+    if (now || REDUCED) { land(); return; }
+    const v = {k: T.k, x: T.x, y: T.y};
+    guides.style.opacity = '0';
+    tl = G.timeline({onUpdate: () => { paint(); setView(d3.zoomIdentity.translate(v.x, v.y).scale(v.k)); }, onComplete: land});
+    for (const [d, [x, y]] of at) tl.to(d, {x, y, duration: MOVE, ease: EASE}, STAG * rank.get(d));
+    tl.to(v, {k: t1.k, x: t1.x, y: t1.y, duration: MOVE + STAG, ease: EASE}, 0);
+    if (old) tl.to(old, {opacity: 0, duration: .16, ease: 'power3.out'}, 0);
+    tl.to(guides, {opacity: 1, duration: .22, ease: 'power3.out'}, MOVE + STAG - .14);
+    tl.set({}, {}, MOVE + STAG);
+    if (hold.at != null) { tl.pause(); tl.progress(hold.at); hold.at = null; }
 }
 function layoutBar() {
     $('graph-layout').replaceChildren(...Object.entries(LAYOUTS).map(([k, label]) => {
@@ -368,15 +420,17 @@ const keepLayout = () => {
     } catch {}
 };
 sim.on('tick', () => { paint(); });
-sim.on('end', () => { caps(); keepLayout(); });
+sim.on('end', () => { caps(); keepLayout(); if (laidAs === 'force') keepForce(); });
 const settle = laid && nodes.every(d => laid[d.id]) ? 0 : Math.min(400, 120 + 2 * nodes.length);
 for (let i = 0; i < settle; i++) sim.tick();
 if (settle) keepLayout();
 paint();
+keepForce();
 filtered();
 fit(false);
-if (mode === 'force') sim.alpha(.02).restart(); else arrange(mode, true);
+if (mode === 'force') sim.alpha(.02).restart(); else arrange(mode, true, true);
 let rz;
 new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(() => { if (!touched) fit(false); stage.classList.add('fitted'); }, 120); }).observe(stage);
 setTimeout(() => stage.classList.add('fitted'), 900);
+window.HydraGraph = {arrange: m => { mode = m; layoutBar(); arrange(m, false); }, get tl() { return tl; }, hold: f => { hold.at = f; }};
 })();

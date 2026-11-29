@@ -27,11 +27,11 @@ import json
 from pathlib import Path
 
 from hydra.wiki.pages import facets
-from hydra.wiki.look import assets, icons
+from hydra.wiki.look import assets, icons, palettes
 from hydra.shape import archetypes as A, domains
 from hydra.schema import loader as hschema
 from hydra.archive import collmeta, layout
-from hydra.geo import aspects as gaspects, conf as gconf, draw as gdraw, query
+from hydra.geo import aspects as gaspects, atlasstyle, conf as gconf, draw as gdraw, query
 from hydra.geo.countries import countries
 
 # what the Filter's link kinds group link types into
@@ -89,6 +89,23 @@ def tool(wiki, id: str, icon: str, label: str) -> str:
     """One icon button of `tools` (Fit: `maximize`)."""
     return (f"<button type=button id={id} class=vt-icon title='{label}' aria-label='{label}'>"
             f"{icons.svg(wiki.root, icon, 16)}</button>")
+
+
+def link_order(wiki) -> list[str]:
+    """The archive's link types in the order Symbology lists them (look/symbology.py): the order the charts hand out
+    the categorical slots in, so a type keeps its colour whatever a filter hides."""
+    return sorted({r["edge"] for b in wiki.listed for r in wiki.pages[b]["relations"] if r.get("side") == "source"})
+
+
+def chart_tools(wiki, inner: str) -> str:
+    """`tools(inner)` plus the palette picker, both inside the chart's `.vwrap`: the picker sits at the top right of the
+    chart's panel on the toolbar's line (assets/chartpal.js draws it and places it; it also sets the reader's palette on
+    <html> before the chart reads a colour); wiki.yaml `chart_palette:` is the archive's default."""
+    default = str(wiki.conf.get("chart_palette") or palettes.DEFAULT["categorical"])
+    default = default if default in palettes.PALETTES else palettes.DEFAULT["categorical"]
+    names = json.dumps({k: palettes.PALETTES[k]["name"] for k in palettes.categorical()}, ensure_ascii=False, separators=(",", ":"))
+    return (tools(inner) + f"<span class=chartpal id=chartpal data-default={default} data-palettes='{names}'></span>"
+            f"{assets.tag('chartpal.js')}")
 
 
 def graph_modes(wiki, cur: str) -> str:
@@ -282,7 +299,8 @@ def facet_data(wiki, bodies) -> dict:
     keys = {f["key"] for f in fs}
     vals = {e["b"]: {k: v for k, v in e["f"].items() if k in keys} for e in got["entities"] if e["b"] in want}
     used = {k for v in vals.values() for k in v}
-    return {"list": [{"key": f["key"], "label": f["label"], "group": f["group"], "svg": icons.svg(wiki.root, f["icon"], 14)}
+    return {"list": [{"key": f["key"], "label": f["label"], "group": f["group"], "svg": icons.svg(wiki.root, f["icon"], 14),
+                      **{k: f[k] for k in ("order", "k", "m") if k in f}}
                      for f in fs if f["key"] in used],
             "v": {b: v for b, v in vals.items() if v}}
 
@@ -291,14 +309,19 @@ YEAR_FIELDS = ("birthDate", "deathDate", "incorporationDate", "dissolutionDate",
 OPEN_AFTER = 100                                  # no death date, born longer ago than this: the span stops at what is recorded
 
 
+def year(v) -> int | None:
+    """The year a date value gives ("1995-04" -> 1995), or None."""
+    import re
+    return int(m.group()) if (m := re.search(r"-?\d{3,4}", str(v or ""))) else None
+
+
 def years(wiki, bodies) -> dict:
     """{body: [from, to]}: the years an entry spans, as its pages state them: its own dates (birth to death, founding to
     dissolution, start to end) and its terms (a post's holders, a person's posts); open to this year while a person lives
     (born within a century, no death) or a term is open. An entry with no date is left out (the Years filter keeps it)."""
     import datetime
-    import re
     now = datetime.date.today().year
-    yr = lambda v: int(m.group()) if (m := re.search(r"-?\d{3,4}", str(v or ""))) else None
+    yr = year
     out = {}
     for b in bodies:
         p = wiki.pages.get(b)
@@ -323,6 +346,19 @@ def years(wiki, bodies) -> dict:
     return out
 
 
+def collection_icons(wiki, bodies) -> dict:
+    """{collection title: icon token} for the rail's Collections tab, titled as memberships() names them."""
+    uni = wiki.report.get("collections") or {}
+    out = {}
+    for b in bodies:
+        p = wiki.pages[b]
+        for k in p.get("collection") or ():
+            out.setdefault(collmeta.collection_title(wiki.root, k), collmeta.collection_icon(wiki.root, k))
+        for k in p.get("collections") or ():
+            out.setdefault((uni.get(k) or {}).get("title", k), collmeta.collection_icon(wiki.root, k))
+    return out
+
+
 def data(wiki, L, bodies, view: str) -> dict:
     """What the column reads besides the view's model (see the module docstring)."""
     bodies = [b for b in bodies if b in wiki.pages]
@@ -332,8 +368,9 @@ def data(wiki, L, bodies, view: str) -> dict:
     feats = features(wiki, bodies) if L.map() else []
     tokens = {s: icons.token(s) or icons.PLACEHOLDER for s in sorted({*schemas, *icons.SCHEMA_ICON})}
     draw = edit_kinds(wiki) if L.map() else None                  # D10: the icons of what + Feature offers
-    want = {*(a["icon"] for a in (draw or {}).get("archetypes", ()) if a["icon"]), *tokens.values(), *ACTIONS, *gaspects.ICONS.values(), *(d["i"] for d in arch["defs"].values() if d["i"]),
-            *(d["i"] for d in dom if d["i"])}
+    cicons = collection_icons(wiki, bodies)
+    want = {*(a["icon"] for a in (draw or {}).get("archetypes", ()) if a["icon"]), *tokens.values(), *ACTIONS, *gaspects.ICONS.values(), *atlasstyle.role_icons(wiki.root).values(), *(d["i"] for d in arch["defs"].values() if d["i"]),
+            *(d["i"] for d in dom if d["i"]), *cicons.values()}
     svgs = {t: icons.svg(wiki.root, t, 16) for t in sorted(want)}
     svgs = {t: s for t, s in svgs.items() if s}
     on = {}
@@ -343,7 +380,7 @@ def data(wiki, L, bodies, view: str) -> dict:
         if f:
             on[b] = f
     al = {b: list(wiki.pages[b]["aliases"]) for b in bodies if wiki.pages[b].get("aliases")}
-    return {"view": view, "icons": svgs, "al": al, "schema": tokens, "domains": dom, "facets": facet_data(wiki, bodies), "years": years(wiki, bodies),
+    return {"view": view, "icons": svgs, "al": al, "schema": tokens, "collIcons": cicons, "domains": dom, "facets": facet_data(wiki, bodies), "years": years(wiki, bodies),
             "linkKinds": {t: k for k, _, ts in LINK_KINDS for t in ts},
             "linkKindNames": {k: label for k, label, _ in LINK_KINDS} | {"other": "Other links"},
             "features": feats, "arch": arch, "on": on, "live": bool(not L.static and getattr(wiki, "writable", False)),

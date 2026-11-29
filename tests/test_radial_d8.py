@@ -3,6 +3,7 @@
 import pytest
 
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.views import radial
 
 
@@ -45,9 +46,20 @@ def test_grouping_country_before_type():
 @pytest.mark.parametrize("demo", ["demo-pollard", "mapsaud"])
 def test_every_entry_has_an_arc_and_the_page_carries_the_chips(demo, demos):
     w = site.Wiki(demos / demo)
-    m = radial.model(w, site.Links(static=False))
+    m = radial.model(w, Links(static=False))
     assert set(m["grouping"]["of"]) == set(m["nodes"]) and set(m["grouping"]["of"].values()) <= set(m["grouping"]["arcs"])
     assert set(m["kinds"]) == {e[2] for e in m["edges"]} and "family" in m["kindNames"]
-    html = radial.render(w, site.Links(static=False))
+    html = radial.render(w, Links(static=False))
     assert "id=radial-chips" in html and "id=radial-modes" in html and "/geo/vendor/d3.min.js" in html
-    assert "d3.min.js" not in radial.render(w, site.Links(static=True))
+    assert "d3.min.js" not in radial.render(w, Links(static=True))
+
+
+def test_a_stake_carries_its_spans_and_a_sale_ends_it(demos):
+    """The Plaza Hotel (mapsaud): Trump's stake runs 1988 to its sale in 1995, Al-Waleed's from 1995 to 2004; the
+    Graph and the Radial draw a stake only while it is held (viewside.js `held`)."""
+    w = site.Wiki(demos / "mapsaud")
+    m = radial.model(w, Links(static=False))
+    t = lambda b: m["nodes"][b]["t"]
+    spans = {t(e[0]): e[5] for e in m["edges"] if e[2] == "Ownership" and t(e[1]) == "Plaza Hotel"}
+    assert spans["Donald Trump"] == [[1988, 1995]] and spans["Alwaleed bin Talal"] == [[1995, 2004]]
+    assert all(len(e) == 5 for e in m["edges"] if e[2] != "Ownership")

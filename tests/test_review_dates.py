@@ -1,6 +1,7 @@
 """Review: a missing date another date expects (review/missing.py), a typed date on an open end, Neither beside Both,
 and the refusals (Neither / No / Different) kept as decisions that the views honour."""
 import shutil
+from pathlib import Path
 
 import pytest
 import yaml
@@ -11,8 +12,11 @@ from hydra.review import cutoffs, verdicts as vd
 from hydra.review import decide
 from hydra.wiki.pages import reviewqueue as rq
 
-EITAN = "pollard-espionage-case:person-rafael-eitan"
-KEY = f"date-{EITAN}.birthDate"
+from tests.conftest import demo_id
+
+EITAN_ID = demo_id("demo-pollard", "person-rafael-eitan")
+EITAN = f"pollard-espionage-case:{EITAN_ID}"
+KEY = f"dat-{EITAN}.birthDate"
 
 
 @pytest.fixture
@@ -22,7 +26,7 @@ def pol(tmp_path, demos):
     f = collections_io.path(dst, "pollard-damage-assessment")
     recs, lines = collections_io.read(f)
     for r in recs:
-        if r["id"] == "person-rafael-eitan":
+        if r["id"] == EITAN_ID:
             r["properties"]["deathDate"] = ["2004-11-23"]
     collections_io.write(f, recs, lines)
     v = dst / layout.VERDICTS
@@ -59,7 +63,7 @@ def test_a_date_needs_a_state(pol):
 def test_a_date_with_a_state_is_written_with_it(pol):
     rq.answer(pol, KEY, "set:1915-03|estimated")
     f = collections_io.path(pol, "pollard-damage-assessment")
-    rec = next(r for r in collections_io.read(f)[0] if r["id"] == "person-rafael-eitan")
+    rec = next(r for r in collections_io.read(f)[0] if r["id"] == EITAN_ID)
     assert rec["properties"]["birthDate"] == ["1915-03"] and rec["_meta"]["basis"]["birthDate"] == "estimated"
     assert KEY not in {c["key"] for c in rq.cards(pol)}
 
@@ -67,7 +71,7 @@ def test_a_date_with_a_state_is_written_with_it(pol):
 def test_approximate_is_kept_as_approx(pol):
     rq.answer(pol, KEY, "set:1915|approximate")
     f = collections_io.path(pol, "pollard-damage-assessment")
-    rec = next(r for r in collections_io.read(f)[0] if r["id"] == "person-rafael-eitan")
+    rec = next(r for r in collections_io.read(f)[0] if r["id"] == EITAN_ID)
     assert rec["_meta"]["approx"]["birthDate"] == "circa"
 
 
@@ -94,8 +98,15 @@ def test_neither_rejects_every_archetype_and_the_fits_honour_it(tmp_path, monkey
     saved = {}
     monkeypatch.setattr(A, "decide", lambda root, body, aid, choice: saved.setdefault(aid, choice) or f"{aid} {choice}")
     monkeypatch.setattr(decide, "_open_arch", lambda root: {"n": [{"archetype": "spy"}, {"archetype": "army"}]})
-    decide._answer_arch(tmp_path, "arch-n--*", "neither")
+    decide._answer_arch(tmp_path, "arc-n--*", "neither")
     assert saved == {"spy": "no", "army": "no"}
     defs = {"spy": {"fit": 50}, "army": {"fit": 50}}
     got = {"n": {"spy": {"score": 90, "said": "no"}, "army": {"score": 90, "said": "yes"}}}
     assert A.fits(got, defs) == {"n": ["army"]}
+
+
+def test_a_reference_card_offers_neither_and_no_both():
+    js = (rq.Path(__file__).parents[1] / "src/hydra/wiki/assets/review.js").read_text(encoding="utf-8")
+    ref = next(l for l in js.splitlines() if 'c.type === "ref"' in l and "rv-acts" in l)
+    assert 'b("none", "Neither", "no", "N")' in ref and "Both" not in ref.split("//")[0] and "None" not in ref.split("//")[0]      # a ref pin holds one record
+    assert 'x.dataset.answer === "none"' in js                                                        # the N key reaches it

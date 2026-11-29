@@ -1,7 +1,7 @@
 (function(){
 /* The Archive page: fields, two image slots that draw the rail head and the front header, one Save. */
 var $=function(s,r){return(r||document).querySelector(s)};
-var form=$('.ac-main');if(!form)return;
+var form=$('.ac-wrap');if(!form)return;
 function post(url,data){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Hydra-Review':'1'},body:JSON.stringify(data)})
  .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Not saved');return j})})}
 function dataUrl(file){return new Promise(function(ok,no){var r=new FileReader();r.onload=function(){ok(r.result)};r.onerror=no;r.readAsDataURL(file)})}
@@ -70,11 +70,30 @@ function lshape(){[].forEach.call(lseg.children,function(b){b.setAttribute('aria
 lseg.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;shape=b.dataset.v;lshape();changed()});
 lshape();
 
+/* ---- rail header: a shade from the theme and an SVG behind the icon and name, in one small popover (Esc closes it) ---- */
+var bmHead=$('.ac-rail',logo),bmArt=$('.bm-art',bmHead),bmBtn=$('.bm-open',logo),bmPop=$('.bm-pop',logo),bmFile=$('.bm-file',logo),
+ shade0=bmHead.dataset.shade,shade=shade0,had0=!!bmArt.getAttribute('src'),B={neu:null,cleared:false};
+function bmDraw(){bmHead.dataset.shade=shade;
+ [].forEach.call($('.bm-sws',bmPop).children,function(b){b.setAttribute('aria-pressed',String(b.dataset.v===shade))});
+ var u=B.cleared?'':(B.neu?B.url:bmArt.getAttribute('src')||'');
+ if(B.neu)bmArt.src=B.url;else if(B.cleared)bmArt.removeAttribute('src');
+ bmHead.classList.toggle('art',!!u)}
+function bmClose(){bmPop.hidden=true;bmBtn.setAttribute('aria-expanded','false')}
+bmBtn.addEventListener('click',function(e){e.stopPropagation();var o=bmPop.hidden;bmPop.hidden=!o;bmBtn.setAttribute('aria-expanded',String(o))});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!bmPop.hidden){e.stopPropagation();bmClose();bmBtn.focus()}},true);
+document.addEventListener('click',function(e){if(!bmPop.hidden&&!bmPop.contains(e.target))bmClose()});
+$('.bm-sws',bmPop).addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;shade=b.dataset.v;bmDraw();changed()});
+$('.bm-up',bmPop).addEventListener('click',function(){bmFile.click()});
+bmFile.addEventListener('change',function(){var f=bmFile.files[0];bmFile.value='';if(!f||!/svg/i.test(f.type+f.name))return;
+ dataUrl(f).then(function(u){B.neu=f;B.cleared=false;B.url=u;bmDraw();changed()})});
+$('.bm-reset',bmPop).addEventListener('click',function(){shade=bmPop.dataset.default;B.neu=null;B.cleared=true;bmDraw();changed()});
+bmDraw();
+
 /* ---- both slots: pick, drop, replace, remove ---- */
 [[logo,lfile,ldrop,lpick,function(){L.cleared=true;L.orig=null;logo.classList.remove('has','new');lcur.removeAttribute('src');changed()}],
  [card,cfile,cdrop,cpick,function(){C.cleared=true;C.neu=null;C.url='';cimg.removeAttribute('src');card.classList.remove('has','new');changed()}]].forEach(function(a){
  var slot=a[0],file=a[1],drop=a[2],pick=a[3],clear=a[4];
- $('.add',slot).addEventListener('click',function(){file.click()});$('.rep',slot).addEventListener('click',function(){file.click()});
+ $('.add',slot).addEventListener('click',function(){file.click()});
  $('.rm',slot).addEventListener('click',clear);
  file.addEventListener('change',function(){pick(file.files[0]);file.value=''});
  if(drop!==cdrop)drop.addEventListener('click',function(){file.click()});
@@ -102,7 +121,7 @@ function grow(){var a=F('description');a.style.height='auto';a.style.height=a.sc
 function dirty(){
  if(names.some(function(n){return F(n).value!==start[n]}))return true;
  if(TS.some(function(k){return +F('ts_'+k).value!==+ts0[k]&&F('ts_'+k).value!==ts0[k]}))return true;
- if(L.orig||L.cleared||shape!==shape0)return true;
+ if(L.orig||L.cleared||shape!==shape0||shade!==shade0||B.neu||(B.cleared&&had0))return true;
  if(C.neu||C.cleared)return true;
  if(!C.cleared&&card.classList.contains('has')&&(C.foc[0]!==foc0[0]||C.foc[1]!==foc0[1]||C.over!==over0))return true;
  return false}
@@ -110,8 +129,9 @@ function changed(){grow();preview();var d=dirty();save.disabled=disc.disabled=!d
 form.addEventListener('input',changed);form.addEventListener('change',changed);
 disc.addEventListener('click',function(){location.reload()});
 save.addEventListener('click',function(){
- var fields={};names.forEach(function(n){fields[n]=F(n).value});fields.rail_shape=shape;fields.title_style=tsStyle();
- var out={fields:fields,logo:null,card:null},jobs=[];
+ var fields={};names.forEach(function(n){fields[n]=F(n).value});fields.rail_shape=shape;fields.rail_shade=shade;fields.title_style=tsStyle();
+ var out={fields:fields,logo:null,card:null,art:null},jobs=[];
+ if(B.neu)out.art=B.url;else if(B.cleared&&had0)out.art='clear';
  if(L.orig){var cv=document.createElement('canvas');lcut(cv,256);
   jobs.push(dataUrl(L.orig).then(function(o){out.logo={png:cv.toDataURL('image/png'),original:o}}))}
  else if(L.cleared)out.logo='clear';

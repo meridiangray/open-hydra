@@ -49,13 +49,28 @@ function flagChips() {
 }
 /* the right rail (viewside.js), as on every page: its list holds the entries the Filter (and Has / Lacks) keeps; its Find, a row or
    the list's arrows put one in hand */
+const toolEntity = () => FOCUS ? {b: FOCUS, t: N[FOCUS].t, s: N[FOCUS].s} : null;
+const toolFit = e => D.geoTools?.fit[e.s] || null;
 const side = HydraSide({el: document.querySelector('.vside'), key: 'lb:filter', nodes: N, links: [], sets: D.sets, conf: D.conf,
-    colour: () => '#888', title: b => N[b]?.t, onchange: () => drawList(), onreset: () => { HAS.clear(); LACK.clear(); }, extra: flagChips,
-    list: (b, shows) => shows(b) && passes(b), onfeature: f => focus(f.b, true)});
+    colour: () => '#888', title: b => N[b]?.t, onclose: () => deselect(), onchange: () => drawList(), onreset: () => { HAS.clear(); LACK.clear(); }, extra: flagChips,
+    list: (b, shows) => shows(b) && passes(b), onfeature: f => focus(f.b, true),
+    /* L6b: the geo Tools tab (geotools.js) with no map here: a tile that needs a click opens the pop-up map (openTools) */
+    tools: D.geoTools && window.HydraTools ? {kinds: D.geoTools.kinds, archetypes: D.geoTools.archetypes, icons: D.geoTools.icons, roles: D.geoTools.roles, levels: D.geoTools.levels, edit: true, sketch: false,
+        fit: toolFit, selected: toolEntity, launch: id => openTools(id)} : undefined});
 
 /* ---- the list: the rail's own (viewside.js) ---- */
 const drawList = () => side.list();
-function focus(b, keep) { if (cmd.value.trim().startsWith('drop:')) { cmd.value = ''; drawTabs(); } FOCUS = b; CARDJ = NOCARD; saveSel(); side.mark(b); drawCard(); drawCards(); drawTabs(); sync(); carry(); remember('focus'); }
+/* B54: what is staged belongs to the entry it was staged on: another entry in hand starts with its own (empty, or the one left there), and
+   the fields, preview and Apply follow it, never writing one entry's tokens onto the next */
+const STAGE = new Map();
+function restage(b) {
+    if (FOCUS) STAGE.set(FOCUS, cmd.value.trim().startsWith('drop:') ? '' : cmd.value);
+    cmd.value = (b && STAGE.get(b)) || '';
+    if (cards.tag) cards.tag.redraw();
+}
+function focus(b, keep) { if (b !== FOCUS) restage(b); FOCUS = b; CARDJ = NOCARD; saveSel(); side.mark(b); side.tools?.refresh(); drawCard(); drawCards(); drawTabs(); preview(); carry(); remember('focus'); }
+/* nothing in hand: the card's Close and Esc leave the middle empty, with no entry's fields, sources or tab left in it */
+function deselect() { if (!FOCUS) return; restage(null); FOCUS = null; CARDJ = NOCARD; CARD++;   /* an answer still on its way for the entry put down is not drawn */ saveSel(); side.tools?.refresh(); drawCard(); drawCards(); drawTabs(); preview(); carry(); remember('focus'); }
 /* the action button (act.js): the entry in hand, and the place tools in its rail, each opening its panel in Geography */
 function carry() {
     window.HydraAct?.carry(FOCUS ? {b: FOCUS, t: N[FOCUS].t, k: N[FOCUS].k, face: side.typeIcon(N[FOCUS].s),
@@ -72,7 +87,8 @@ cardEl.open = wide.matches;
 let CARD = 0;
 const NOCARD = {places: [], at: null, affil: [], holds: [], fits: [], owns: [], evts: [], kin: {}, grand: []};
 let CARDJ = NOCARD;
-const redrawCards = () => { for (const c of Object.values(cards)) c.redraw && c.redraw(); };
+/* one card failing to redraw (a post held in a body this page does not list, a data row missing a field) never leaves the cards after it empty */
+const redrawCards = () => { for (const [k, c] of Object.entries(cards)) { try { c.redraw && c.redraw(); } catch (e) { console.error(`card ${k}:`, e); } } };
 /* AU2 (owner 2026-11-20: "we are accidentally creating two windows here ... the one in the filter/selected panel should
    remain the sole infobox with everything in it"): the entry's whole infobox and its links are drawn in the right column's
    Selected card; the middle card is left to the New entity panel's preview (labnew.js), which moves the body back there */
@@ -142,6 +158,7 @@ const sameSlot = (a, b) => {
     if (ka === 'own') return tgt(va) === tgt(vb) && /dir=by/.test(va) === /dir=by/.test(vb) && (va.match(/from=([\d-]+)/) || [])[1] === (vb.match(/from=([\d-]+)/) || [])[1];
     if (ka === 'evt') return tgt(va) === 'new' ? va === vb : tgt(va) === tgt(vb);
     if (ka === 'kin') return tgt(va) === tgt(vb);
+    if (ka === 'place' && /^"on=/.test(va)) return va.match(/on=([^;"]*)/)[1] === (vb.match(/on=([^;"]*)/) || [])[1];     // where a post is held: one place per position
     if (ka === 'place') {                                  // one place per one-value aspect; elsewhere only the same place is the same slot
         const r = v => (v.match(/^([a-z]+)@/) || [, ''])[1], val = v => v.replace(/^[a-z]+@/, '');
         return r(va) === r(vb) && (ONE.has(r(va)) || val(va) === val(vb));
@@ -248,7 +265,7 @@ const shapesFor = () => Object.fromEntries(pieces().filter(p => p.startsWith('dr
 function geoCard() {
     const roleOf = r => D.roles.find(x => x.id === r) || {id: r, label: r};
     const aspects = () => [...new Set([...(FOCUS ? D.aspects[N[FOCUS].s] || [] : []), 'country'])];
-    const sited = mk('ul', {class: 'lb-sited'});
+    const linked = mk('ul', {class: 'lb-linked'});
     const chips = mk('div', {});
     let role = '', cur = '', data = null, picked = null, mode = 'find';
     const find = field('Find a place…', 'Find a place');
@@ -282,7 +299,7 @@ function geoCard() {
             {onclick: () => { if (r !== role) { role = r; picked = null; cur = ''; draw(); load(); } setMode('find'); }})))));
         chips.replaceChildren(mk('div', {class: 'gp-head'}, ri(role), mk('b', {}, aspLabel(role)), mk('span', {class: 'grow'}),
             Object.assign(mk('button', {type: 'button', class: 'lt-ghost'}, 'Another aspect…'), {onclick: () => setMode('add')})));
-        sited.replaceChildren(...(CARDJ.places.length ? [label('Where it is')] : []), ...CARDJ.places.map(s => {
+        linked.replaceChildren(...(CARDJ.places.length ? [label('Where it is')] : []), ...CARDJ.places.map(s => {
             const li = mk('li', {}, mk('span', {class: 'lb-sn'}, s.primary ? Object.assign(ui('star'), {title: 'Primary place'}) : null, s.name), mk('small', {}, s.label));
             li.append(removeBtn(s.token, `Remove ${s.name}`));
             return li;
@@ -334,7 +351,7 @@ function geoCard() {
     const mapBtns = mk('div', {class: 'lt-maps', hidden: ''});
     const coords = mk('details', {class: 'lb-lad'}, mk('summary', {}, 'Coordinates'), mk('div', {class: 'lb-row2'}, lat, lon, addPt));
     findPane.append(chips, mk('div', {class: 'lt-search'}, find, auto), list, mapBtns, coords);
-    const card = sec('geo', 'Geography', tools, addPane, findPane, sited);
+    const card = sec('geo', 'Geography', tools, addPane, findPane, linked);
     card.redraw = draw;
     card.tool = m => m === 'draw' ? drawMap() : m === 'point' ? pointMap() : setMode(m);
     draw();
@@ -371,12 +388,85 @@ function readout(g) {
     }, 0), 0);
     return km2 < 1 ? `${Math.round(km2 * 1e6).toLocaleString()} m²` : `${km2.toFixed(km2 < 100 ? 2 : 0)} km²`;
 }
+/* the pop-up's map: the Atlas's basemap, the reader's own choice of it (Atlas, Streets, Satellite, Hybrid, None; satellite tiles are the Atlas's /geo/imagery),
+   restyled by the light/dark switch while open. `up` is filled as it goes (map, stop) so the window's close can always take it down; false when closed meanwhile */
+async function mapUp(mapEl, box, up, closed) {
+    const cfg = D.map;
+    const [ml, bm, gm, gd] = await Promise.all([import(cfg.vendor + '/maplibre-gl.mjs'), import(cfg.vendor + '/basemaps.mjs'), import('hydra-asset:geomap.js'), import('hydra-asset:geodraw.js')]);
+    if (closed()) return false;
+    const look3 = cfg;                                   // cfg.imagery comes from the server (geomap.imagery), as the Atlas's does
+    const map = up.map = new ml.Map({container: mapEl, style: gm.style(look3, bm), attributionControl: {compact: true}, center: box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : [20, 25],
+                                     zoom: box ? 6 : 1.6, maxZoom: 19, dragRotate: false, pitchWithRotate: false});
+    /* the light/dark switch (data-mode or data-theme on <html>, or the system's) restyles the map while it is open, as the Atlas's does; geodraw puts its layers back on style.load */
+    const root = document.documentElement, look = () => `${root.dataset.mode || ''}|${root.dataset.theme || ''}|${matchMedia('(prefers-color-scheme: dark)').matches}`;
+    let seen = look();
+    const swap = () => { if (look() === seen || closed() || !map) return; seen = look(); map.setStyle(gm.style(look3, bm), {diff: false}); map.once('style.load', () => gm.basemap(map, look3, bm)); };
+    const mo = new MutationObserver(swap), mq = matchMedia('(prefers-color-scheme: dark)');
+    mo.observe(root, {attributes: true, attributeFilter: ['data-mode', 'data-theme']});
+    mq.addEventListener('change', swap);
+    up.stop = () => { mo.disconnect(); mq.removeEventListener('change', swap); };
+    map.addControl(new ml.NavigationControl({showCompass: false}), 'top-right');
+    map.addControl(new ml.ScaleControl({unit: 'metric'}), 'bottom-left');
+    map.touchZoomRotate.disableRotation();
+    if (box) gm.fit(map, [[box[0], box[1]], [box[2], box[3]]], 9);
+    await new Promise(r => map.loaded() ? r() : map.once('load', r));
+    if (closed()) return false;
+    gm.basemap(map, look3, bm);
+    return {ml, gm, gd, map, look3};
+}
+/* L6b (geo-functions.md §4.1 #10): a Tools-tab tile that needs a click opens the pop-up map with the same grid in its side panel (geotools.js, mounted again here
+   with the map). The entry is the one in hand; the click places the point or shape; the card (geopick.js) is in the side panel with its Save; Save reads the page again (as Apply does), the entry still in hand,
+   Geography's fields then showing the new place. Esc: the card, then the tool, then the window. */
+async function openTools(id) {
+    const G = D.geoTools;
+    if (MAPOPEN || !G || (!FOCUS && !id.startsWith('n:'))) return;           // a new place needs no entry in hand
+    const title = FOCUS ? N[FOCUS].t : 'New';
+    const opener = document.activeElement;
+    let tools = null, closed = false;
+    const up = {};
+    const mapEl = mk('div', {class: 'lb-mm-map'});
+    const pane = mk('div', {class: 'lb-mm-pick'});
+    const dlg = mk('div', {class: 'lb-mm tools', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1'},
+        mk('div', {class: 'lb-mm-hd'}, mk('b', {}, title),
+           Object.assign(mk('button', {type: 'button', class: 'lb-x lb-mm-x', 'aria-label': 'Close', title: 'Close'}, ui('x')), {onclick: () => close()})),
+        mk('div', {class: 'lb-mm-body'}, pane, mapEl));
+    const scrim = mk('div', {class: 'lb-scrim'});
+    document.body.append(scrim, dlg);
+    MAPOPEN = dlg;
+    const onkey = ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); } };
+    document.addEventListener('keydown', onkey, true);
+    function close() {
+        if (closed) return;
+        closed = true;
+        document.removeEventListener('keydown', onkey, true);
+        try { tools?.dispose(); } catch {}
+        try { up.stop?.(); } catch {}
+        try { up.map?.remove(); } catch {}
+        scrim.remove(); dlg.remove();
+        MAPOPEN = null;
+        try { opener?.focus(); } catch {}
+    }
+    scrim.onclick = () => close();
+    dlg.focus();
+    try {
+        const at = CARDJ.at;
+        const g = await mapUp(mapEl, at ? [at[0], at[1], at[0], at[1]] : null, up, () => closed);
+        if (!g) return;
+        tools = window.HydraTools.mount({pane, map: g.map, ml: g.ml, vendor: D.map.vendor, icons: G.icons, kinds: G.kinds, archetypes: G.archetypes, roles: G.roles, levels: G.levels, edit: true,
+                                         sketch: false, fit: toolFit, selected: toolEntity, saved: () => location.reload()});   // as Apply: the page is a snapshot of the build, so it is read again, the entry still in hand
+        await tools.pick(id);
+    } catch (err) {
+        console.warn('pop-up map:', err);
+        if (!closed) mapEl.replaceChildren(mk('p', {class: 'lb-err'}, 'The map could not be drawn.'));
+    }
+}
 let MAPOPEN = null;
 async function openMap({kind, role, aspect, box, name}) {
     if (MAPOPEN) return;
     const opener = document.activeElement;
     const cfg = D.map;
-    let handle = null, map = null, shape = null, closed = false, style = null, restyle = null;
+    let handle = null, shape = null, closed = false;
+    const up = {};
     const hdTitle = mk('b', {}, `${aspect} · ${kind === 'point' ? 'exact point' : 'draw a feature'}`);
     const pick = mk('div', {class: 'lb-mm-pick'});
     const mapEl = mk('div', {class: 'lb-mm-map'});
@@ -399,8 +489,8 @@ async function openMap({kind, role, aspect, box, name}) {
         closed = true;
         document.removeEventListener('keydown', onkey, true);
         try { handle?.close(false); } catch {}
-        try { restyle?.stop(); } catch {}
-        try { map?.remove(); } catch {}
+        try { up.stop?.(); } catch {}
+        try { up.map?.remove(); } catch {}
         scrim.remove(); dlg.remove();
         MAPOPEN = null;
         try { opener?.focus(); } catch {}
@@ -409,25 +499,9 @@ async function openMap({kind, role, aspect, box, name}) {
     cancel.onclick = () => close();
     dlg.focus();
     try {
-        const [ml, bm, gm, gd] = await Promise.all([import(cfg.vendor + '/maplibre-gl.mjs'), import(cfg.vendor + '/basemaps.mjs'), import('/geo/geomap.js'), import('/geo/geodraw.js')]);
-        if (closed) return;
-        map = new ml.Map({container: mapEl, style: gm.style(cfg, bm), attributionControl: {compact: true}, center: box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : [20, 25],
-                          zoom: box ? 6 : 1.6, maxZoom: 19, dragRotate: false, pitchWithRotate: false});
-        style = () => gm.style(cfg, bm);
-        /* the light/dark switch (data-mode or data-theme on <html>, or the system's) restyles the map while it is open, as the Atlas's does; geodraw puts its layers back on style.load */
-        const root = document.documentElement, look = () => `${root.dataset.mode || ''}|${root.dataset.theme || ''}|${matchMedia('(prefers-color-scheme: dark)').matches}`;
-        let seen = look();
-        const swap = () => { if (look() === seen || closed || !map) return; seen = look(); map.setStyle(style(), {diff: false}); };
-        const mo = new MutationObserver(swap), mq = matchMedia('(prefers-color-scheme: dark)');
-        mo.observe(root, {attributes: true, attributeFilter: ['data-mode', 'data-theme']});
-        mq.addEventListener('change', swap);
-        restyle = {stop: () => { mo.disconnect(); mq.removeEventListener('change', swap); }};
-        map.addControl(new ml.NavigationControl({showCompass: false}), 'top-right');
-        map.addControl(new ml.ScaleControl({unit: 'metric'}), 'bottom-left');
-        map.touchZoomRotate.disableRotation();
-        if (box) gm.fit(map, [[box[0], box[1]], [box[2], box[3]]], 9);
-        await new Promise(r => map.loaded() ? r() : map.once('load', r));
-        if (closed) return;
+        const g = await mapUp(mapEl, box, up, () => closed);
+        if (!g) return;
+        const {ml, gm, gd, map, look3} = g;
         const ctx = {map, ml, D: {vendor: cfg.vendor, draw: D.draw, roles: {}, entities: {}, features: {features: []}}, side: {mk, icon: ui},
                      J: fetchJ, post, colours: gm.colours, done() {}, hide() {}};
         handle = await gd.open(ctx, {embed: {panel: pick, onchange: s => {
@@ -457,7 +531,7 @@ function orgCard() {
     const LINKS = {member: 'Member of', works: 'Works for', part: 'Part of', owns: 'Owns', represents: 'Represents', director: 'Director of'};
     const links = () => Object.keys(LINKS).filter(k => k === 'part' || (FOCUS && (D.links[N[FOCUS].s] || []).includes(k)));
     let link = 'member', org = null, role = '', fresh = false;
-    const affil = mk('ul', {class: 'lb-sited lt-affil'});
+    const affil = mk('ul', {class: 'lb-linked lt-affil'});
     const find = field('Find an organization…', 'Find an organization');
     const list = mk('ul', {class: 'lt-plain lt-orgs'});
     const form = mk('div', {class: 'lt-form'});
@@ -525,42 +599,100 @@ function orgCard() {
     return card;
 }
 
-/* Post: what it holds, a search, and the ladder by body. A held position is tinted with its years in place; any other
-   has a calendar button, which opens from, to and Add in the row */
+/* a years cell: the years as text; a click turns them into from and to, Enter stages them (stage(from, to)), Esc puts the text back */
+function yearsCell(start, end, stage) {
+    const cell = mk('span', {class: 'lt-when'});
+    const show = () => { const b = mk('button', {type: 'button', class: 'lt-yr', title: 'Years', 'aria-label': 'Edit years'}, span(start, end) || ''); b.onclick = edit; cell.replaceChildren(b); };
+    const edit = () => {
+        const a = mk('input', {type: 'text', placeholder: 'from', 'aria-label': 'From (year)', value: start || ''});
+        const z = mk('input', {type: 'text', placeholder: 'to', 'aria-label': 'To (year)', value: end || ''});
+        const done = () => { const x = a.value.trim(), y = z.value.trim(); if (x !== (start || '') || y !== (end || '')) { stage(x, y); start = x; end = y; } show(); };
+        for (const i of [a, z]) i.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); done(); } else if (ev.key === 'Escape') { ev.stopPropagation(); show(); } };
+        cell.replaceChildren(mk('span', {class: 'lt-yrs'}, a, '–', z));
+        a.focus();
+    };
+    show();
+    return cell;
+}
+/* where a post is held: a place picked as Geography's Browse picks it (labgeo.js placePick), staged on the position as `place:"on=<H>;role=posting"@<place>` */
+const PLACED = {};                                           // position body -> the name staged for it
+const placeTok = b => pieces().find(p => p.startsWith('place:"on=') && p.includes(`on=${N[b]?.h || b};`));
+const placeOf = (b, saved) => (placeTok(b) && PLACED[b]) || saved || '';
+
+/* Post: what it holds, a search and the ladder by body on the left; on the right the post's own rail (B165, owner 2026-11-27: "the
+   internal right rail to stay there awaiting selection instead of appearing there"): Position, Years, Where and Add, always in place,
+   empty and dimmed until a position is picked on the left. A held one fills it with its years and place, and Save restages them. */
 function postCard() {
     const find = field('Find a position…', 'Find a position');
-    const held = mk('ul', {class: 'lb-sited lt-affil'});
+    const held = mk('ul', {class: 'lb-linked lt-affil'});
     const list = mk('div', {class: 'lb-pick lt-ladder'});
-    const open = new Set();
+    let sel = null, where = null, picking = false;            // the position in the rail, the place picked there, the picker open
     const bodyOf = b => (D.holds.find(h => h.b === b) || {}).g || '';
-    const years = (mod) => mod || 'hold';
-    const inputs = (v1, v2) => {
-        const a = mk('input', {type: 'text', placeholder: 'from', 'aria-label': 'From (year)', value: v1 || ''});
-        const z = mk('input', {type: 'text', placeholder: 'to', 'aria-label': 'To (year)', value: v2 || ''});
-        return [a, z];
-    };
     const cal = (title, on) => Object.assign(mk('button', {type: 'button', class: 'lt-cal', title, 'aria-label': title}, ui('calendar')), {onclick: on});
-    const modOf = (a, z) => (a.value.trim() || z.value.trim()) ? `${a.value.trim()}..${z.value.trim()}` : 'hold';
-    /* BD6: the years of a held post are a column; the calendar button turns them into from and to, staged when changed */
-    const editing = new Set();
-    const restage = (mine, b, a, z) => {
-        if (a.value.trim() === mine.start && z.value.trim() === mine.end) return;
-        put(mine.token, true);
-        put(`post:${modOf(a, z)}@${N[b].h}`);
+    const stagePlace = (b, pl) => { PLACED[b] = pl.name; put(`place:"on=${N[b]?.h || b};role=posting"@${q(pl.key)}`); };
+
+    /* the rail */
+    const rName = mk('div', {class: 'lt-pr-name'});
+    const ra = mk('input', {type: 'text', placeholder: 'from', 'aria-label': 'From (year)'});
+    const rz = mk('input', {type: 'text', placeholder: 'to', 'aria-label': 'To (year)'});
+    const rPlace = mk('span', {class: 'lt-pr-pl'});
+    const rWhere = mk('button', {type: 'button', class: 'lt-pr-where', 'aria-label': 'Where it is held', 'aria-expanded': 'false'}, ui('map-pin'), rPlace);
+    const rPick = mk('div', {class: 'lt-pr-pick'});
+    const rGo = mk('button', {type: 'button', class: 'lt-addbtn'}, 'Add');
+    const canPlace = !!window.LBTabs?.placePick;
+    const rail = mk('aside', {class: 'lt-prail', 'aria-label': 'Post'},
+        label('Position'), rName, label('Years'), mk('span', {class: 'lt-yrs'}, ra, '–', rz),
+        ...(canPlace ? [label('Where'), rWhere, rPick] : []), mk('div', {class: 'lt-pr-go'}, rGo));
+    const mineOf = b => b ? holdsOf(b)[0] : null;
+    const closePick = () => { picking = false; rPick.replaceChildren(); rWhere.setAttribute('aria-expanded', 'false'); };
+    const drawRail = () => {
+        const on = !!(FOCUS && sel), mine = on ? mineOf(sel) : null;
+        rail.classList.toggle('idle', !on);
+        rName.replaceChildren(...(on ? [N[sel]?.t || (mine && mine.name) || sel, bodyOf(sel) ? mk('small', {}, bodyOf(sel)) : null] : []));
+        for (const x of [ra, rz, rWhere, rGo]) x.disabled = !on;
+        rPlace.textContent = on ? (where ? where.name : placeOf(sel, mine && mine.place)) : '';
+        rGo.textContent = mine ? 'Save' : 'Add';
+        if (!on) closePick();
     };
-    const drawHeld = () => held.replaceChildren(...CARDJ.holds.map(h => {
-        let when = mk('span', {class: 'lt-when'}, span(h.start, h.end));
-        if (editing.has(h.token)) {
-            const [a, z] = inputs(h.start, h.end);
-            a.onchange = z.onchange = () => restage(h, h.b, a, z);
-            when = mk('span', {class: 'lt-yrs'}, a, '–', z);
-        }
-        const li = mk('li', {class: 'lt-held'}, mk('span', {class: 'lb-sn'}, h.name, mk('small', {}, bodyOf(h.b))), when,
-                      cal('Edit from – to', () => { editing.has(h.token) ? editing.delete(h.token) : editing.add(h.token); drawHeld(); }));
+    const choose = b => {
+        if (b === sel) return;
+        const mine = mineOf(b);
+        sel = b; where = null; closePick();
+        ra.value = mine ? mine.start || '' : ''; rz.value = mine ? mine.end || '' : '';
+        drawRail(); drawHeld(); draw();
+    };
+    rWhere.onclick = () => {
+        if (picking) return closePick();
+        picking = true; rWhere.setAttribute('aria-expanded', 'true');
+        window.LBTabs.placePick(window.LB).open(rPick, {head: '', onpick: pl => { where = pl; closePick(); drawRail(); }, onclose: () => closePick()});
+    };
+    const go = () => {
+        if (!sel) return;
+        const a = ra.value.trim(), z = rz.value.trim(), mine = mineOf(sel);
+        if (mine) {
+            if (a !== (mine.start || '') || z !== (mine.end || '')) { put(mine.token, true); put(`post:${a || z ? `${a}..${z}` : 'hold'}@${N[sel]?.h || sel}`); }
+        } else put(`post:${a || z ? `${a}..${z}` : 'hold'}@${N[sel]?.h || sel}`);
+        if (where) stagePlace(sel, where);
+        drawHeld(); draw();
+    };
+    rGo.onclick = go;
+    for (const i of [ra, rz]) i.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); go(); } };
+
+    /* the left: held, the search, the ladder */
+    const pick = (el, b) => {
+        el.tabIndex = 0;
+        el.onclick = ev => { if (!ev.target.closest('.lb-x')) choose(b); };
+        el.onkeydown = ev => { if (ev.key === 'Enter' && ev.target === el) { ev.preventDefault(); choose(b); } };
+        return el;
+    };
+    const drawHeld = () => held.replaceChildren(...(FOCUS ? CARDJ.holds : []).map(h => {
+        const li = pick(mk('li', {class: 'lt-held' + (h.b === sel ? ' on' : '')}, mk('span', {class: 'lb-sn'}, h.name, mk('small', {}, [bodyOf(h.b), placeOf(h.b, h.place)].filter(Boolean).join(' · '))),
+                              mk('span', {class: 'lt-when'}, span(h.start, h.end))), h.b);
         li.append(removeBtn(h.token, `Remove ${h.name}`));
         return li;
     }));
     const draw = () => {
+        if (!FOCUS) { list.replaceChildren(); return; }
         const w = find.value.trim().toLowerCase();
         const kids = [];
         let g = null, shown = 0;
@@ -569,32 +701,22 @@ function postCard() {
             if (shown++ > 200) break;
             if (h.g !== g) { g = h.g; kids.push(mk('h3', {}, g)); }
             const mine = holdsOf(h.b)[0];
-            const name = mk('span', {class: 'lt-pn'}, N[h.b].t);
-            let side;
-            if (mine) {
-                const [a, z] = inputs(mine.start, mine.end);
-                a.onchange = z.onchange = () => restage(mine, h.b, a, z);
-                side = mk('span', {class: 'lt-yrs'}, a, '–', z);
-            } else if (open.has(h.b)) {
-                const [a, z] = inputs('', '');
-                const add = mk('button', {type: 'button', class: 'lt-addbtn lt-add'}, 'Add');
-                add.onclick = () => put(`post:${modOf(a, z)}@${N[h.b].h}`);
-                side = mk('span', {class: 'lt-yrs'}, a, '–', z, add);
-            } else {
-                side = cal('Add from – to', () => { open.add(h.b); draw(); });
-            }
-            kids.push(mk('div', {class: 'lt-pos' + (mine ? ' held' : '')}, name, side));
+            const side = mine ? mk('span', {class: 'lt-when'}, span(mine.start, mine.end)) : cal('Add from – to', () => {});
+            kids.push(pick(mk('div', {class: 'lt-pos' + (mine ? ' held' : '') + (h.b === sel ? ' on' : ''), 'aria-pressed': String(h.b === sel)}, mk('span', {class: 'lt-pn'}, N[h.b].t), side), h.b));
         }
         list.replaceChildren(...(kids.length ? kids : [mk('p', {class: 'lb-none'}, 'No position of that name.')]));
     };
     find.oninput = debounce(draw, 120);
     const rung = mk('input', {type: 'text', placeholder: 'Rung of the ladder', list: 'lb-rungs', 'aria-label': 'Rung'});
     const dl = mk('datalist', {id: 'lb-rungs'}, ...D.positions.map(p => mk('option', {value: p})));
-    const go = pre => () => { if (rung.value.trim()) put(`post:${pre}${q(rung.value.trim())}`); };
-    const ladder = mk('details', {class: 'lb-lad'}, mk('summary', {}, 'Rank ladder'), rung, dl, mk('div', {class: 'lb-row2'},
-        chipBtn('Joins', null, go('')), chipBtn('Above', null, go('above@')), chipBtn('Below', null, go('below@'))));
-    const card = sec('post', 'Post', held, find, list, ladder);
-    card.redraw = () => { open.clear(); editing.clear(); drawHeld(); draw(); };
+    const goRung = pre => () => { if (rung.value.trim()) put(`post:${pre}${q(rung.value.trim())}`); };
+    const ladder = mk('details', {class: 'lb-lad'}, mk('summary', {}, 'Ranks'), rung, dl, mk('div', {class: 'lb-row2'},
+        chipBtn('Joins', null, goRung('')), chipBtn('Above', null, goRung('above@')), chipBtn('Below', null, goRung('below@'))));
+    const left = mk('div', {class: 'lt-post-l'}, held, find, list, ladder);
+    const card = sec('post', 'Post', mk('div', {class: 'lt-post'}, left, rail));
+    card.redraw = () => { sel = null; where = null; left.hidden = !FOCUS; drawRail(); drawHeld(); draw(); };
+    /* Esc empties the rail first (true when it did) */
+    card.unselect = () => { if (!sel) return false; sel = null; where = null; drawRail(); drawHeld(); draw(); return true; };
     card.redraw();
     return card;
 }
@@ -612,7 +734,7 @@ function tagCard() {
     const draw = () => {
         const fit = CARDJ.fits.filter(f => def[f.id]);
         const ids = new Set(fit.map(f => f.id));
-        fits.replaceChildren(...(fit.length ? [label('Fits this entry')] : []), ...fit.map(f => {
+        fits.replaceChildren(...(fit.length ? [label('Fits')] : []), ...fit.map(f => {
             const box = mk('input', {type: 'checkbox', id: `lt-${f.id}`, checked: isOn(f.id) ? '' : null});
             box.checked = isOn(f.id);
             box.onchange = () => flip(f.id);
@@ -620,8 +742,9 @@ function tagCard() {
                       mk('span', {class: 'lt-fit', 'aria-hidden': 'true', title: `${f.score}`}, mk('i', {style: `width:${Math.max(3, Math.min(100, f.score))}%`})),
                       mk('span', {class: 'lt-why'}, f.why));
         }));
-        const others = D.tags.filter(a => !ids.has(a.id));
-        rest.replaceChildren(...(others.length ? [label(fit.length ? 'Other tags' : 'Tags')] : []),
+        const fitsKind = FOCUS && D.tagsFor && D.tagsFor[N[FOCUS].s];       // the tags whose archetype lists this kind of entry
+        const others = D.tags.filter(a => !ids.has(a.id) && (!fitsKind || fitsKind.includes(a.id)));
+        rest.replaceChildren(...(others.length ? [label(fit.length ? 'Other' : 'Tags')] : []),
             ...(others.length ? [chipRow(others.map(a => [a.id, a.label]), isOn, flip)] : [mk('p', {class: 'lb-none'}, 'No tags in this archive.')]));
     };
     const card = sec('tag', 'Tags', fits, rest);
@@ -689,21 +812,32 @@ function ownCard() {
         };
         const form = mk('div', {class: 'lt-formcard'}, mk('div', {class: 'lt-row'}, f.el, share, from, to, add), mk('div', {class: 'lt-row'}, via.el),
             mk('details', {class: 'lb-lad'}, mk('summary', {}, 'More'), mk('div', {class: 'lt-row'}, count, cur, kind)));
+        /* a column shows only when some row of it has something */
         const draw = () => {
             const rows = mine(dir);
-            holder.replaceChildren(form, ...(rows.length ? [otbl([dir === 'by' ? 'Owner' : 'Owns', 'Share', 'Years', 'Through', ''], rows.map(o =>
-                mk('tr', {}, cell(nameLink(o.b, o.name)),
-                   cell(...(o.share ? [mk('span', {class: 'lt-share', 'aria-hidden': 'true'}, mk('i', {style: `width:${Math.max(2, Math.min(100, parseFloat(o.share) || 0))}%`})), `${o.share}%`] : [])),
-                   cell(when(o.start, o.end)), cell(...o.via.map(v => nameLink(v.b, v.name))), delCell(o.token))))] : []));
+            const cols = [[dir === 'by' ? 'Owner' : 'Owns', true, o => cell(nameLink(o.b, o.name))],
+                ['Share', rows.some(o => o.share), o => cell(...(o.share ? [mk('span', {class: 'lt-share', 'aria-hidden': 'true'}, mk('i', {style: `width:${Math.max(2, Math.min(100, parseFloat(o.share) || 0))}%`})), `${o.share}%`] : []))],
+                ['Years', rows.some(o => o.start || o.end), o => cell(when(o.start, o.end))],
+                ['Through', rows.some(o => o.via.length), o => cell(...o.via.map(v => nameLink(v.b, v.name)))],
+                ['', true, o => delCell(o.token)]].filter(c => c[1]);
+            holder.replaceChildren(...(rows.length ? [otbl(cols.map(c => c[0]), rows.map(o => mk('tr', {}, ...cols.map(c => c[2](o)))))] : []));
         };
-        blocks[dir] = {draw, holder};
+        blocks[dir] = {draw, holder, form};
         return holder;
     };
+    /* one add form, for the direction picked when the entry can be both an owner and an asset */
+    let dirNow = '';
+    const which = mk('select', {class: 'lt-sel', 'aria-label': 'Direction'}, mk('option', {value: 'owns'}, 'Owns'), mk('option', {value: 'by'}, 'Owned by'));
+    which.onchange = () => { dirNow = which.value; card.redraw(); };
     const wrap = mk('div', {});
     const card = sec('own', 'Holdings', wrap);
     card.redraw = () => {
-        wrap.replaceChildren(...dirs().map(d => (blocks[d] || (block(d, d === 'by' ? 'Owned by' : 'Owns', () => d === 'by' ? D.owners : D.assets, d === 'by' ? 'Find an owner…' : 'Find a company or asset…'), blocks[d])).holder));
-        dirs().forEach(d => blocks[d].draw());
+        const ds = dirs();
+        for (const d of ds) if (!blocks[d]) block(d, d === 'by' ? 'Owned by' : 'Owns', () => d === 'by' ? D.owners : D.assets, d === 'by' ? 'Find an owner…' : 'Find a company or asset…');
+        if (!ds.includes(dirNow)) dirNow = ds[0] || '';
+        which.value = dirNow;
+        wrap.replaceChildren(...(ds.length > 1 ? [which] : []), ...(dirNow ? [blocks[dirNow].form] : []), ...ds.map(d => blocks[d].holder));
+        ds.forEach(d => blocks[d].draw());
     };
     card.redraw();
     return card;
@@ -794,7 +928,7 @@ function famCard() {
         tree.replaceChildren(...gens.map(g => mk('div', {class: 'lt-gen'}, ...g)));
         boxes.replaceChildren(...KINDS.filter(([kind]) => kind !== 'other' || say('other').length || at?.kind === 'other').map(([kind, title]) => mk('section', {class: 'lt-box'},
             mk('h4', {}, title, plusBtn(`Add to ${title}`, () => at && at.kind === kind ? (at = null, draw()) : open(kind), {'aria-expanded': String(at && at.kind === kind)})),
-            ...(say(kind).length ? [mk('ul', {class: 'lb-sited'}, ...say(kind).map(x => { const li = mk('li', {}, mk('span', {class: 'lb-sn'}, nameLink(x.b, x.name)), mk('small', {}, x.word)); li.append(removeBtn(x.token, `Remove ${x.name}`)); return li; }))] : []),
+            ...(say(kind).length ? [mk('ul', {class: 'lb-linked'}, ...say(kind).map(x => { const li = mk('li', {}, mk('span', {class: 'lb-sn'}, nameLink(x.b, x.name)), mk('small', {}, x.word)); li.append(removeBtn(x.token, `Remove ${x.name}`)); return li; }))] : []),
             ...(at && at.kind === kind ? [form(kind)] : []))));
     };
     const card = sec('fam', 'Family', tree, boxes);
@@ -805,19 +939,35 @@ function famCard() {
 
 const ALL_TABS = [['geo', 'Geography'], ['org', 'Organization'], ['post', 'Post'], ['tag', 'Tags'], ['own', 'Holdings'], ['evt', 'Events'], ['fam', 'Family']];
 /* Organization, Holdings, Events and Family show for the kinds of entry that can have them (AU1: an event or a place had an empty Organization) */
-const TABS = [];
-const syncTabs = () => { const ok = FOCUS ? D.can[N[FOCUS].s] || [] : null; TABS.splice(0, TABS.length, ...ALL_TABS.filter(([k]) => !ok || !['org', 'own', 'evt', 'fam'].includes(k) || ok.includes(k))); };   // BD5: with nothing selected every tab shows (the Organization tab vanished with no selection)
+const TABS = ALL_TABS;      // B91: every tab is always in the row (Organization vanished whenever the page opened on an event or a document); the ones the entry cannot have are dimmed and do nothing
+/* B103: Tags dims too when no tag of the archive applies to this kind of entry (an Event, a Position): the panel never says "No tags in this archive" while the archive has them */
+const tabOff = k => {
+    if (!FOCUS) return false;
+    if (k === 'tag') { const t = D.tagsFor && D.tagsFor[N[FOCUS].s]; return !!t && !t.length; }
+    return ['org', 'own', 'evt', 'fam', 'post'].includes(k) && !(D.can[N[FOCUS].s] || []).includes(k);
+};
+const syncTabs = () => {};
+/* CZ641: the next entry in the right column's list (after the one in hand, wrapping) that can have tab k */
+function nextWith(k) {
+    const rows = [...document.querySelectorAll('.vs-hitlist .frow')].map(r => r.dataset.h).filter(b => N[b]);
+    const ok = b => { const f = FOCUS; FOCUS = b; const off = tabOff(k); FOCUS = f; return !off; };
+    const i = rows.indexOf(FOCUS);
+    return [...rows.slice(i + 1), ...rows.slice(0, i + 1)].find(ok) || null;
+}
 const KIND_TAB = {place: 'geo', org: 'org', post: 'post', tag: 'tag', badge: 'tag', own: 'own', evt: 'evt', kin: 'fam', drop: null};
 let TAB = 'geo';
 try { const t = hydraPrefs.get('lb:tab'); if (ALL_TABS.some(x => x[0] === t)) TAB = t; } catch {}
 const tabsEl = $('lb-tabs');
 function drawTabs() {
     syncTabs();
-    if (!TABS.some(x => x[0] === TAB) && cards.geo) { TAB = 'geo'; secs.replaceChildren(cards.geo); }
+    if (tabOff(TAB) && cards.geo) TAB = 'geo';
+    const want = cards[TAB] && (FOCUS || TAB === 'post' || TAB === 'org') ? [cards[TAB]] : [];      // B165 / B190: Post and Organization keep their right pane in place with nothing in hand
+    if (secs.childElementCount !== want.length || secs.firstElementChild !== (want[0] || null)) secs.replaceChildren(...want);
     const staged = new Set(pieces().map(p => KIND_TAB[p.split(':')[0]]));
     tabsEl.replaceChildren(...TABS.map(([k, label], i) => {
         const b = mk('button', {type: 'button', role: 'tab', 'data-tab': k, 'aria-selected': String(k === TAB), title: `${label} (${i + 1})`}, label, staged.has(k) ? mk('small', {'aria-label': 'staged'}, '●') : null);
-        b.onclick = () => showTab(k);
+        if (tabOff(k)) b.classList.add('off');      // CZ641: a tab the entry cannot have stays clickable: it moves to the next entry that has it
+        b.onclick = () => { if (tabOff(k)) { const nb = nextWith(k); if (nb) focus(nb); } showTab(k); };
         return b;
     }), mk('span', {class: 'lb-tabs-grow'}), APPLY);
 }
@@ -853,11 +1003,38 @@ addEventListener('popstate', ev => {
         if (s.panel === 'new' && window.LB.panel !== 'new') ne?.open({});
     } finally { RESTORING = false; }
 });
+/* Esc closes a window first (the pop-up map and the action windows each take their own); with none open it puts the entry down */
+let WINOPEN = false;
+const windowsOpen = () => !!MAPOPEN || !!(window.HydraAct && (window.HydraAct.docked().length || window.HydraAct.chatOn()));
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') WINOPEN = windowsOpen(); }, true);
+document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape' || ev.defaultPrevented || WINOPEN || windowsOpen() || window.LB.panel === 'new') return;
+    const t = ev.target;       /* Esc in a text, search or choice field only leaves that field (its typed value stays); the next Esc puts the entry down */
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) { t.blur(); return; }
+    if (TAB === 'post' && cards.post?.unselect?.()) return;      // B165: the Post rail empties first, then the entry is put down
+    deselect();
+});
+/* Up / Down on a focused row of the entity list step to the previous / next row, as they do from the search field */
+document.addEventListener('keydown', ev => {
+    if ((ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') || ev.ctrlKey || ev.metaKey || ev.altKey || ev.defaultPrevented) return;
+    const row = ev.target && ev.target.closest && ev.target.closest('.vs-hitlist .frow');
+    if (!row) return;
+    const list = row.closest('.vs-hitlist'), rs = [...list.querySelectorAll('.frow')], i = rs.indexOf(row);
+    const to = rs[Math.max(0, Math.min(rs.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1)))];
+    ev.preventDefault();
+    if (!to || to === row) return;
+    to.click();
+    const now = [...list.querySelectorAll('.frow')].find(x => x.dataset.h === to.dataset.h) || to;
+    if (!now.hasAttribute('tabindex')) now.tabIndex = -1;
+    now.focus();
+});
 document.addEventListener('keydown', ev => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey || !/^[1-7]$/.test(ev.key) || !TABS[+ev.key - 1]) return;
     const t = ev.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    showTab(TABS[+ev.key - 1][0]);
+    const k = TABS[+ev.key - 1][0];
+    if (tabOff(k)) { const nb = nextWith(k); if (nb) focus(nb); }      // CZ641: like a click, a key for a tab this entry cannot have moves to the next entry that has it
+    showTab(k);
 });
 
 /* LV5 (2026-11-19, plan docs/plans/labels-v5.md): a tab may come from its own module (labgeo.js, laborg.js, labnew.js),
@@ -865,7 +1042,7 @@ document.addEventListener('keydown', ev => {
    an optional `redraw()` (called when the focused entry or its card data change) and, for Geography, `tool(m)`.
    `window.LB` is what a module may use; anything else in this file stays private. */
 window.LB = {
-    D, N, LIVE, mk, svg, ui, post, fetchJ, debounce, store, sec, field, chipBtn, label, chipRow, removeBtn, put, pieces, preview, q,
+    D, N, LIVE, mk, svg, ui, post, fetchJ, debounce, store, sec, field, chipBtn, label, chipRow, removeBtn, put, pieces, preview, q, yearsCell,
     get FOCUS() { return FOCUS; }, get CARDJ() { return CARDJ; }, get cmd() { return cmd; }, ONE,
     cardEl, cardBody,
     focus: b => N[b] && focus(b, true), showTab: k => showTab(k), redraw: () => redrawCards(),
@@ -899,6 +1076,14 @@ if (LIVE && window.LBTabs?.newEntity) {
     if (location.hash) history.replaceState(null, '', location.pathname);
 }
 drawList();
+/* a page with nothing in hand shows nothing: the last entry in hand if it is still here, else the first in the right column's list that the tab applies to */
+if (!FOCUS) {
+    const applies = (b, tab) => !['org', 'own', 'evt', 'fam', 'post'].includes(tab) || (D.can[N[b].s] || []).includes(tab);
+    const rows = [...document.querySelectorAll('.vs-hitlist .frow')].map(r => r.dataset.h).filter(b => N[b]);
+    const rich = b => (D.can[N[b].s] || []).length > 0;      // CZ641: open on an entry the most tabs apply to, not the first event in the list
+    FOCUS = rows.find(b => applies(b, TAB) && rich(b)) || rows.find(b => applies(b, TAB)) || rows[0] || null;
+    if (FOCUS) { saveSel(); side.mark(FOCUS); }
+}
 drawCards();
 drawCard();
 drawTabs();

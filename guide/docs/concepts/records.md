@@ -46,7 +46,7 @@ Everything in `collections/` is linked. You can copy a file in and run `build`, 
 
 ## Ids
 
-Every id is written as `<prefix>:<id>`, so records from different collections never collide. The prefix is the archive's, or one made from the collection's file name; `hydra-ctl collections` shows them, and the build stores them in `collections/manifest.json`. Only the first `:` splits the prefix from the id.
+Every id is written as `<prefix>:<id>`, so records from different collections never collide. The prefix is the archive's, or one made from the collection's file name; `hydra-ctl collections` shows them. A prefix you set is kept in `hydra.yaml` (`collections.<name>.prefix`); the build lists every collection with its prefix in `.hydra/parsed/collections.json`. Only the first `:` splits the prefix from the id.
 
 Hydra takes any id made of letters, digits, `-` and `_`. The ids in the demo are the form [hydra-mcp](https://github.com/meridiangray/open-hydra-mcp) makes: a three-letter code for the kind of record, an underscore and ten random characters (`per-w3v2f7z7pe` is a Person, `mem-tg0re7j07m` a Membership). The id says nothing about the name, so correcting a name never moves it, and the same person in two collections has two ids that a merge question can join. A page of a document is the document's id and `~p4`.
 

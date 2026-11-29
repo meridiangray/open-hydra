@@ -305,6 +305,12 @@ def _release(p: Path, token: str) -> None:
             time.sleep(0.05)
 
 
+def held(root) -> bool:
+    """Does this process hold the archive's write lock now (inside a `hold`)?"""
+    slot = _mine.get(str(Path(root).resolve()))
+    return bool(slot and slot[1] > 0)
+
+
 @contextlib.contextmanager
 def hold(root, holder: str | None = None, wait: float | None = None):
     """Take the archive's write lock for the block. Re-entrant in this process; Busy after `wait` seconds."""

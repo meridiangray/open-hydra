@@ -46,6 +46,7 @@ from hydra.archive import (
     yamlcache,
     manifest as manifest_mod,
 )
+from hydra.media import index as media_index
 from hydra.records.ingest import parse_records
 from hydra.shape import entities as entities_mod
 from hydra.universe import bridge, compose, layer
@@ -322,9 +323,10 @@ def _build_archive(root, *, prefix: bool, write: bool, now: str | None, capture:
     out[layout.BUILD_YAML] = yaml.safe_dump(summary, sort_keys=False, allow_unicode=True)
     for rel, text in out.items():
         hio.write_atomic(root / rel, text)           # a reader sees the old file or the new one; a kill leaves one whole
+    media_index.write(root)                          # derived like the rest: one row per media file, from the files
     if prefix:                                    # what `build` checks before building again
         freshness.remember_build(root, stamped)       # an input edited while this ran is kept as stale, not as built (H4)
-        yamlcache.save()                         # on disk now: the desktop's Python is ended by its window, without atexit
+        yamlcache.save(force=True)                       # on disk now: the desktop's Python is ended by its window, without atexit
     gencache.advance(root)                        # what this process kept from the last build is dropped together (P2)
     return summary
 
@@ -342,7 +344,12 @@ def build_id(out: dict, summary: dict) -> dict:
 
 def _universe_of_one(root: Path, compiled: dict, now) -> None:
     """A universe whose only member is this archive gets its Hs from every build, from
-    the archive just compiled (a universe with other members: `universe build`)."""
+    the archive just compiled (a universe with other members: `universe build`). The canon
+    alone: its `report.json` says `pages_built: false`, which marks the pages left from an
+    earlier build stale, so `entities.catalog` rebuilds them (or refuses with `Stale`) rather
+    than serve canon and pages of two builds. Building the pages here as well would cost
+    ~0.8 s of a ~4.3 s mapsaud build, and they would be stale at once: they fingerprint this
+    archive's parsed outputs, written after this runs (format-upgrade S3)."""
     if not layer.is_universe(root):
         return
     doc = layer.read_manifest(root)
@@ -385,7 +392,7 @@ def ensure_built(root, label=None) -> Path:
     return root
 
 
-def open_archive(path=None, *, read_only: bool = False) -> Path:
+def open_archive(path=None, *, read_only: bool = False, older: bool = False) -> Path:
     """`resources.archive`, then built when `path` is a pack that carries no build (a pack opens unbuilt)."""
-    root = resources.archive(path, read_only=read_only)
+    root = resources.archive(path, read_only=read_only, older=older)
     return ensure_built(root, label=path) if path and resources.is_pack(path) else root

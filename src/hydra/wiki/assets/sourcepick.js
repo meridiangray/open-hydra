@@ -6,7 +6,7 @@
    the states, then the kept sources. Keys: Up and Down move, Enter picks, Esc closes. The value is a source id or a ~state, as the servers take it. */
 (() => {
 const STATES = [['~sourceless', 'Sourceless', 'No source; kept with the step'], ['~assumed', 'Assumed', 'Assumed, not stated by a source; kept with the step'],
-    ['~inferred', 'Inferred', 'Reasoned from other facts'], ['~reported', 'Reported', 'Said by others, not shown in a kept source'],
+    ['~inferred', 'Inferred', 'Reasoned from other facts'], ['~reported', 'Reported', 'Said by others, not shown in a local source'],
     ['~recalled', 'Recalled', 'From your own knowledge'], ['~estimated', 'Estimated', 'An approximate value'], ['~disputed', 'Disputed', 'Sources disagree']];
 const mk = (tag, attrs = {}, ...kids) => {
     const x = document.createElement(tag);

@@ -2,8 +2,8 @@
 
 Three rules, the whole list (RULES, LINK): a Person with a death date and no birth date, an Organization with a
 dissolution date and no incorporation date, and an Occupancy, Employment or Membership with an end and no start.
-Each is one question, `date-<record id>.<property>`. The answer is a date and the state it rests on, or "unknown":
-"unknown" is kept as the verdict `date-<id>.<prop>: unknown` so the card is not asked again.
+Each is one question, `dat-<record id>.<property>`. The answer is a date and the state it rests on, or "unknown":
+"unknown" is kept as the verdict `dat-<id>.<prop>: unknown` so the card is not asked again.
 
     cards(root)                the open questions, as the Review page's "Dates" cards
     set_date(root, rec, prop, date, state)
@@ -16,13 +16,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from hydra.records import collectionops as ops
+from hydra.records import collectionops as ops, entities
 from hydra.sources import provenance
 from hydra.schema import dates, loader as schema, wdprops
-from hydra.archive import collections_io, layout, resources
+from hydra.archive import collections_io
 from hydra.review import verdicts as vd
 
-KEY = "date-"
+KEY = vd.DATE
 RULES = (("Person", "deathDate", "birthDate", "When was {who} born?"),
          ("Organization", "dissolutionDate", "incorporationDate", "When was {who} founded?"))
 LINK = {"Occupancy": "When did {who} start in {post}?", "Employment": "When did {who} start at {post}?",
@@ -36,8 +36,7 @@ class Refused(ValueError):
 
 
 def _pages(root: Path) -> dict:
-    return {p["body"]: p for p in resources.read_jsonl_kept(root / layout.UNIVERSE_PARSED / "pages.jsonl")
-            if (p.get("scope") or {}).get("in", True)}
+    return entities.catalog(root).listed
 
 
 def _has(page: dict, prop: str) -> bool:

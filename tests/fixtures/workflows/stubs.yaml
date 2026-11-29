@@ -1,0 +1,35 @@
+name: stubs
+title: Turn stubs into entries where a source supports it
+use_when: The wiki has red links (names that link to nothing) and you want each to become an entry only where a kept source states enough.
+guides: [rules, sources, identity]
+blocks:
+  S:
+    title: Stubs
+    steps:
+      - code: S1
+        text: List the stubs
+        tool: stubs
+        do: Call stubs().
+        done: Each stub's name, link count and likely type are in the result.
+      - code: S2
+        text: Read what mentions each
+        tool: read_source
+        do: >-
+          For each stub: sources(query=the name), then read_source(source, find=[the name]) on each hit. Copy the
+          sentences that state what it is. A shared name is not proof that two names are one entity; find_entities
+          shows whether the archive already has it.
+        done: Each stub has its sentences and source ids, or "no kept source states it".
+        stop: Two entries could be the one the name means. Ask the person which.
+      - code: S3
+        text: Make the entry where a source supports it
+        tool: graduate_stub
+        do: >-
+          graduate_stub(name) for a stub whose sources state enough to know what it is. When they state its facts,
+          prefer a real record (enrich steps B3-B7). Preview; confirm after the person agrees.
+        done: Each graduated stub is in the result; the rest are listed as waiting, each with the reason.
+        stop: Only a name or one passing mention supports it. Leave it waiting.
+      - code: S4
+        text: Build and look again
+        tool: universe_build
+        do: Call universe_build and stubs() again.
+        done: The remaining stubs are listed, or the result says none are left.

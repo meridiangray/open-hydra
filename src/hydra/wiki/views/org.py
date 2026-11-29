@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 
-from hydra.wiki.views import facts, methods as views, viewside, viewurl, radial
+from hydra.wiki.views import facts, pagectx, viewside, viewurl, radial
 from hydra.wiki.look import assets, icons
 from hydra.wiki.views.radial import ENDED
 from hydra.structure import tree
@@ -34,7 +34,7 @@ def _role(reg, title: str) -> str | None:
     return b.post_role(title)
 
 
-def graph(wiki, L, icon) -> dict:
+def graph(wiki, L, icon, rad: dict | None = None) -> dict:
     """The Links view: the archive's record graph (`tree.archive_graph`, what `hydra-ctl tree
     --format mermaid` draws) on the wiki's pages. {"nodes": {page: {s, k, sub, icon, c, g}},
     "edges": [{a, b, l, k, t}], "sets", "conf"}: `k` is parent (solid, the primary parent), other
@@ -42,8 +42,9 @@ def graph(wiki, L, icon) -> dict:
     reads what the Radial's does (radial.model): each page's collections `c` and groups `g` as
     indices into `sets`, and wiki.yaml `radial:` for what starts switched off (`conf`).
     Records map to pages by the universe's H table; a link with an end that is not a listed
-    page, or with both ends on one page, is left out, and each is kept once."""
-    rad = radial.model(wiki, L)
+    page, or with both ends on one page, is left out, and each is kept once. `rad` is radial.model's, when
+    the caller has it already (the Graph)."""
+    rad = rad or radial.model(wiki, L)
     g = tree.archive_graph(wiki.root)
     page = layer.h_of_records(wiki.root)
     listed, P = wiki.listed, wiki.pages
@@ -64,7 +65,7 @@ def graph(wiki, L, icon) -> dict:
         if a in nodes and b in nodes and a != b and key not in seen:
             seen.add(key)
             edges.append({"a": a, "b": b, "l": x["label"], "k": x["kind"], "t": x["via"] or "Other"})
-    return {"nodes": nodes, "edges": edges, "sets": rad["sets"], "conf": rad["conf"], "colours": rad["colours"],
+    return {"nodes": nodes, "edges": edges, "sets": rad["sets"], "conf": rad["conf"], "colours": rad["colours"], "order": rad["order"],
             "types": sorted({e[2] for e in rad["edges"]})}      # the Radial's link types, so a type's colour is one
 
 
@@ -76,7 +77,7 @@ def model(wiki, L) -> dict:
     for b, x in pid.items():
         if x and x != b:
             kids.setdefault(x, []).append(b)
-    img = lambda b: (lambda m: L.asset(m[0]["path"]) if m else None)(views.images(P[b], small=True))
+    img = lambda b: (lambda m: L.asset(m[0]["path"]) if m else None)(pagectx.images(P[b], small=True))
     former = lambda b: any(wiki.first(b, prop) for prop in ENDED)
     used = {}
 
@@ -90,7 +91,7 @@ def model(wiki, L) -> dict:
         p = P[b]
         if p["schema"] == post or (p["schema"] == person and b not in kids):
             continue
-        c, posts = views.Ctx(wiki, L, p), []
+        c, posts = pagectx.Ctx(wiki, L, p), []
         for q in sorted((x for x in wiki.back.get(b, ()) if x in listed and P[x]["schema"] == post), key=wiki.title):
             terms = c.holders(q)
             title = wiki.title(q, qualified=False)
@@ -104,8 +105,8 @@ def model(wiki, L) -> dict:
                     people.setdefault(t["other"], t)      # a person's first term on the post
             last = [t for t in terms if t.get("other") in listed][::-1]          # every term, latest first: the Years filter needs them all
             posts.append({"b": q, "t": title, "role": role and "b:" + role, "n": len(people),
-                          "h": [{"b": t["other"], "from": views.year(t.get("startDate") or t.get("date")),
-                                 "to": views.year(t.get("endDate")),
+                          "h": [{"b": t["other"], "from": pagectx.year(t.get("startDate") or t.get("date")),
+                                 "to": pagectx.year(t.get("endDate")),
                                  "now": t is terms[-1] and c.incumbent(t)} for t in last]})
         if not posts and not pid[b] and b not in kids:
             continue
@@ -158,12 +159,12 @@ def _tools(wiki) -> str:
 def render(wiki, L, query: dict | None = None) -> str:
     m = model(wiki, L)
     data = json.dumps(m, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    body = ("<h1>Org Chart</h1>"
-            "<div class='radial vwrap'>" + viewside.tools(_tools(wiki))
+    body = ("<h1>Org Chart</h1>" +
+            "<div class='radial vwrap'>" + viewside.chart_tools(wiki, _tools(wiki))
             + "<div class='org-stage vstage' id=org-stage></div>"
             + viewside.html() + "</div>"
             + viewside.script(wiki, L, sorted(m["ents"]), "org") +
             viewurl.tag(wiki, query) +
             f"<script type=application/json id=org-data>{data}</script>"
-            f"{assets.tag('org.js')}")
+            f"{assets.tag('linkcards.js')}{assets.tag('org.js')}")
     return wiki.frame(L, "Org Chart", body)

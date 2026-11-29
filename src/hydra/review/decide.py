@@ -2,7 +2,7 @@
 
     answer(root, key, choice)    `hydra-ctl answer`'s write for a card's key, then the archive and its pages rebuilt;
                                  choice "clear" removes the decision wherever it is written
-    ARCH                         the key prefix of an archetype question: arch-<H body>--<archetype id>
+    ARCH                         the key prefix of an archetype question: arc-<H body>--<archetype id>
 
 This is the page's copy of the review answer (the CLI's is cli/answer.py, the MCP's api/answers.py); the union of the
 three waits for the owner's rules. It moved here from wiki/reviewqueue.py, which re-exports every name."""
@@ -12,16 +12,17 @@ from pathlib import Path
 
 from hydra.shape import archetypes as A
 from hydra.build import run as build
-from hydra.archive import history, layout, resources, writelock
+from hydra.archive import layout, writelock
+from hydra.archive.history import store as history
+from hydra.records import entities
 from hydra.review import answer as cli, cutoffs, missing, verdicts as vd
 from hydra.universe import build as ubuild
 
-ARCH = "arch-"        # arch-<H body>--<archetype id>: is this entry one of these? (hydra/archetypes.py)
+ARCH = "arc-"         # arc-<H body>--<archetype id>: is this entry one of these? (hydra/archetypes.py)
 
 
 def _pages(root: Path) -> dict:
-    return {p["body"]: p for p in resources.read_jsonl_kept(root / layout.UNIVERSE_PARSED / "pages.jsonl")
-            if (p.get("scope") or {}).get("in", True)}
+    return entities.catalog(root).listed
 
 
 def _open_arch(root) -> dict[str, list[dict]]:
@@ -63,10 +64,17 @@ def answer(root, key: str, choice: str) -> str:
     also keeps two threads of this process apart; there is no separate in-process lock here."""
     root = Path(root)
     with writelock.hold(root, "wiki-review"):
-        return _answer(root, key, choice)
+        said, builds = record(root, key, choice)
+        if builds:
+            rebuild(root, f"wiki review: answer {key} {choice}")
+        return said
 
 
-def _answer(root: Path, key: str, choice: str) -> str:
+def record(root, key: str, choice: str) -> tuple[str, bool]:
+    """The write half of `answer`: the decision is written (and, for a kind that changes no record, its history step is
+    taken). -> (what was written, whether the archive and its pages must now be rebuilt: `rebuild`). The caller holds the
+    archive's write lock; the wiki's page answers at once with this and runs `rebuild` behind the reader."""
+    root = Path(root)
     if not isinstance(key, str) or not key or not isinstance(choice, str) or not choice:
         raise ValueError("an answer needs a key and a choice")
     if key.startswith("sug-"):                             # a dismissed suggestion: only "clear" offers it again
@@ -74,13 +82,13 @@ def _answer(root: Path, key: str, choice: str) -> str:
             raise ValueError("a dismissed suggestion can only be cleared")
         vd.set_verdict(root / layout.VERDICTS, key, None)
         history.auto(root, f"wiki review: offer {key} again")
-        return f"Cleared {key}"
+        return f"Cleared {key}", False
     if key.startswith(ARCH):                               # kept in the universe by H body: no rebuild
         said = _answer_arch(root, key, choice)
         history.auto(root, f"wiki review: archetype {key} {choice}")
-        return said
+        return said, False
     if choice.startswith("set:") and (key.startswith(("end-", missing.KEY))):     # a typed date and its state: the record itself
-        return _answer_date(root, key, choice)
+        return _answer_date(root, key, choice), False
     if key.startswith(missing.KEY):                        # a date nobody could give: kept so it is not asked again
         if choice not in ("unknown", "clear"):
             raise ValueError("a missing date takes a date with its state, unknown, or clear")
@@ -88,7 +96,7 @@ def _answer(root: Path, key: str, choice: str) -> str:
             raise ValueError(f"{key} is not a date this archive expects")
         vd.set_verdict(root / layout.VERDICTS, key, "unknown" if choice == "unknown" else None)
         history.auto(root, f"wiki review: answer {key} {choice}")
-        return f"Cleared {key}" if choice == "clear" else f"{key}: unknown"
+        return (f"Cleared {key}" if choice == "clear" else f"{key}: unknown"), False
     value = cli.value_for(root, key, choice)
     k = cli.h_key(root, key)
     if value is None:
@@ -96,10 +104,19 @@ def _answer(root: Path, key: str, choice: str) -> str:
         said = f"Cleared {key}"
     else:
         said = vd.set_verdict(root / layout.VERDICTS, k, value) or ""
-    build.build_archive(root)
-    ubuild.build(root)
-    history.auto(root, f"wiki review: answer {key} {choice}")
-    return said
+    return said, True
+
+
+def rebuild(root, message: str) -> None:
+    """The archive and its pages rebuilt from the verdicts as written, with the one history step (`message`) that covers
+    them. The caller holds the archive's write lock. The archive's compile is handed to the pages build, so the records
+    are compiled once; but a Same that merged two kept Hs moves what was kept (`rekey`), and the pages then compile afresh."""
+    root = Path(root)
+    with history.hold(root, message):
+        cap: dict = {}
+        build.build_archive(root, capture=cap)
+        moved = entities.rekey_redirected(root, confirm=True, by="review")     # a Same that merged two kept Hs: the survivor
+        ubuild.build(root, **({} if moved else {"capture": cap}))             # takes what was kept under the other
 
 
 def _answer_date(root, key: str, choice: str) -> str:

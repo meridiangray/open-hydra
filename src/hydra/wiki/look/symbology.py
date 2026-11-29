@@ -1,20 +1,18 @@
-"""symbology.py — the Symbology page: every icon, badge, image rule and link colour the archive draws with, in one
+"""symbology.py — the Symbology page: every icon, badge and image rule the archive draws with, in one
 place, each with what it reaches, and the empty ones ready to fill.
 
     Entry types   each type's icon (wiki.yaml `icons:` over the built-in set) and how many entries it marks
     Badges        each derived badge (badges.py) as a sentence: role, service and industry rules, each with its icon and
                   the pages it reaches; the editor writes .hydra/rules/badges.yaml (wiki.yaml `badge_rules:` still wins)
     Positions     the rank ladder, and the icon a hints.yaml rule gives each position
-    Links         each relationship type, its colour in the Radial and the filters (wiki.yaml `link_colours:`), and
-                  what the Timeline draws for one with a start and no end (wiki.yaml `timeline_marks:`: a start mark,
-                  a bar fading out, or a bar running to today; timelineview.py)
     Image rules   every hints.yaml rule: what it matches, what it sets, how many entries it reached
     Library       the icons there are to choose from: the archive's own (.hydra/resources/icons/), then hydra's; the picker
                   also searches this machine's icon library (iconlib.py: Tabler, game-icons.net) by name, `tabler:home`,
                   `game:spell-book`, and a chosen one is copied into the archive's resources/icons/ as one file
 
-model(wiki) -> the page's data; set_(root, kind, key, value) writes one choice (the live wiki's POST
-/symbology/set), then the archive and its pages are rebuilt. assets/symbology.js draws the page.
+model(wiki) -> the page's data, with a pane for every selection (symrules.panes: its declared keys and values, source, reach and
+findings); symrules.set_ is the one writer (the live wiki's POST /symbology/set). assets/symbology.js draws the page from
+the panes with assets/rulectl.js, one control for each kind of key.
 """
 from __future__ import annotations
 
@@ -26,20 +24,19 @@ from pathlib import Path
 
 import yaml
 
-from hydra.shape import archetypes
+from hydra.schema import loader as hschema
+from hydra.shape import archetypes, rarityof
 from hydra.structure import tree
 from hydra.machine import iconlib
-from hydra.archive import layout, resources, history
+from hydra.archive import layout, resources
 from hydra.wiki import manage
-from hydra.wiki.views import timelineview
 from hydra.wiki.look import assets, badges, icons
-from hydra.shape import hints, rules as shape_rules
-from hydra.universe import build as ubuild
+from hydra.shape import rules as shape_rules
+from hydra.geo import aspects, atlasstyle, conf as gconf
+from hydra.rarity import layer
+from hydra.wiki.look import rarity
 
 TOKEN = re.compile(r"[a-z0-9-]+")
-COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
-KINDS = ("type-icon", "badge-icon", "badge-rule", "position-icon", "link-colour", "link-mark")
-RULE_KEYS = ("label", "group", "icon", "tip", "when", "except")
 
 
 def library(root) -> dict[str, dict]:
@@ -104,6 +101,65 @@ def _first_reached(wiki) -> dict:
     return out
 
 
+def _atlas(root) -> dict:
+    """The Atlas's classes from the active style (geo/atlasstyle.py: the installed package's, else the built-in one), by what they
+    draw: points (an icon each: the aspect roles, and with a package its geo tools and place types), lines and areas (a colour per
+    mode, a width per zoom). `land` is the colour a swatch sits on."""
+    st = atlasstyle.load(root)
+    land = atlasstyle.for_map(root)["areas"]["land"]
+    if st["points"]:
+        points = [{"id": k, "label": d["label"], "group": d["group"], "icon": d["icon"], "svg": icons.svg(root, d["icon"], 20),
+                   "colour": st["groups"][d["group"]], "for": " ".join(f"{w} {d[w]}" for w in ("role", "kind") if d.get(w)) or d["osm"],
+                   **({"osm": d["osm"]} if d.get("osm") else {})} for k, d in st["points"].items()]
+    else:
+        try:
+            conf = gconf.load(root)
+        except (ValueError, OSError, SystemExit):
+            conf = {"roles": {}}
+        roles = dict.fromkeys([*aspects.ICONS, *conf.get("roles", {})])
+        points = [{"id": "role." + r, "label": (conf["roles"].get(r) or {}).get("label") or r.title(), "group": "", "icon": aspects.icon(conf, r),
+                   "svg": icons.svg(root, aspects.icon(conf, r), 20), "for": f"role {r}", "set": bool((conf["roles"].get(r) or {}).get("icon"))}
+                  for r in roles if r != "label"]
+
+    def paints(d):
+        fl = [d["flavour"]] if isinstance(d.get("flavour"), str) else d.get("flavour") or []
+        return [*(["Atlas " + d["atlas"]] if d.get("atlas") else []), *["Streets " + k for k in fl]]
+    lines = [{"id": k, **{x: d[x] for x in ("label", "light", "dark", "width", "dash", "opacity", "casing") if x in d}, "paints": paints(d)}
+             for k, d in st["lines"].items()]
+    areas = [{"id": k, **{x: d[x] for x in ("label", "light", "dark") if x in d}, "paints": paints(d)} for k, d in st["areas"].items()]
+    return {"source": st["source"], "land": land, "points": points, "lines": lines, "areas": areas}
+
+
+def _families(wiki) -> dict:
+    """The display rules with no editor here, read from where each is defined: the rarity scale and its marks (rarity/layer.py,
+    look/rarity.py), each archetype's colour, icon and rarity (shape/archetypes.py), the Atlas aspect icons (geo/aspects.py with
+    the archive's geo.yaml roles)."""
+    root = wiki.root
+    held = Counter(f for b in wiki.listed for f in rarity.facet(wiki, b))
+    gem = rarity.gems(wiki, 18)
+    scale = [{"level": i, "name": nm, "tone": tone, "mark": gem[nm], "n": held.get(nm, 0)} for i, (nm, tone) in enumerate(layer.SCALE, 1)]
+    scale.append({"level": 0, "name": rarity.UNRATED, "tone": "", "mark": "", "n": held.get(rarity.UNRATED, 0)})
+    try:
+        defs = archetypes.definitions(root)
+    except ValueError:
+        defs = {}
+    arch = [{"id": a, "label": d["label"], "icon": icons.svg(root, d["icon"], 20), "colour": d["colour"], "schema": d["schema"],
+             "aspect": d["aspect"] or "seat", "rarity": d["rarity"], "reason": d["rarity_reason"]} for a, d in defs.items()]
+    atlas = _atlas(root)
+    rows, positions = layer.read(root), []                   # the Position rows of .hydra/rarity.yaml: the rules that set a level, with their reason
+    for b, p in wiki.pages.items():
+        try:
+            if not hschema.is_a(p.get("schema") or "", "Position"):
+                continue
+        except Exception:
+            continue
+        r = next((rows[k] for k in rarityof.keys(p) if k in rows and rows[k].get("level") in layer.LEVELS), None)
+        if r:
+            positions.append({"level": r["level"], "name": p.get("title") or b, "reason": r.get("reason") or "", "by": r.get("by") or ""})
+    positions.sort(key=lambda x: x["name"].casefold())
+    return {"rarity": scale, "archetypeMarks": arch, "atlas": atlas, "rarityPositions": positions}
+
+
 def model(wiki) -> dict:
     root = wiki.root
     lib = library(root)
@@ -112,9 +168,6 @@ def model(wiki) -> dict:
     file = lambda t: icons.FILE.get(t, t) if t else ""       # a token's file name (landmark is public-body.svg)
     types = [{"key": s, "label": wiki.type_label(s), "n": n, "icon": file(icons.token(s)),
               "set": s in icons.OVERRIDE} for s, n in kinds.most_common()]
-    links = Counter(r["edge"] for p in listed for r in p["relations"] if r.get("side") == "source")
-    given = wiki.conf.get("link_colours") or {}
-    marks = wiki.conf.get("timeline_marks") or {}
     hints = _hints(root)
     reach = shape_rules.image_reach(root) or {}
     first = _first_reached(wiki)
@@ -151,106 +204,116 @@ def model(wiki) -> dict:
         arch = [{"id": a, "label": d.get("label") or a} for a, d in archetypes.definitions(root).items()]
     except ValueError:
         arch = []
-    return {"library": lib, "types": types, "badges": [{**x, "icon": file(x["icon"])} for x in manage.badge_report(wiki)],
-            "methods": [{"id": k, "label": v} for k, v in badges.METHODS.items()], "groups": list(badges.GROUPS),
-            "fields": [{"prop": k, "label": v} for k, v in sorted(fields.items(), key=lambda kv: kv[1].lower())], "archetypes": arch,
-            "links": [{"key": t, "n": n, "colour": given.get(t) or "", "mark": "" if t in timelineview.NEVER else timelineview.mark(wiki, t), "markSet": t in marks}
-                      for t, n in sorted(links.items())],
-            "marks": list(timelineview.NO_END),
-            "linkTypes": sorted({r["edge"] for p in wiki.pages.values() for r in p["relations"]}),
-            "positions": positions, "rules": rules}
+    out = {"library": lib, "types": types, "badges": [{**x, "icon": file(x["icon"])} for x in manage.badge_report(wiki)],
+           "methods": [{"id": k, "label": v} for k, v in badges.METHODS.items()], "groups": list(badges.GROUPS),
+           "fields": [{"prop": k, "label": v} for k, v in sorted(fields.items(), key=lambda kv: kv[1].lower())], "archetypes": arch,
+           "positions": positions, "rules": rules, **_families(wiki)}
+    from hydra.wiki.look import symrules  # lazy: cycle (symrules reads this module's library and icon helpers)
+    return {**out, "panes": symrules.panes(wiki, out), "decl": symrules.declared()}
 
 
-def set_(root, kind: str, key: str, value: str, who: str | None = None) -> str:
-    """Write one choice; returns what was written. ValueError (or SystemExit from the rules check) when it cannot be.
-    `who` is the history snapshot's author (hydra-mcp passes its agent)."""
-    root = Path(root)
-    if kind not in KINDS or not isinstance(key, str) or not key or not isinstance(value, str):
-        raise ValueError("say what to set: kind, key and value")
-    if kind in ("type-icon", "badge-icon", "position-icon"):
-        value = _adopt(root, value)
-    if kind in ("badge-rule", "badge-icon"):
-        said = set_badge(root, kind, key, value)
-        history.auto(root, f"wiki symbology: {said}", who=who)
-        return said
-    if kind == "link-colour":
-        if value and not COLOUR.fullmatch(value):
-            raise ValueError("a colour is written #rrggbb")
-    elif kind == "link-mark":
-        if value and value not in timelineview.NO_END:
-            raise ValueError(f"a link with no end date draws one of: {', '.join(timelineview.NO_END)}")
-    elif value and value not in library(root):
-        raise ValueError(f"no icon '{value}' in the library")
-    said = ""
-    if kind == "position-icon":
-        if not value:
-            raise ValueError("a position's icon is a rule in hints.yaml: remove it there")
-        own = root / layout.RESOURCES_DIR / "icons" / f"{value}.svg"
-        src = own if own.is_file() else resources.TEMPLATE / layout.RESOURCES_DIR / "icons" / f"{value}.svg"
-        hints.set_rule(root, "thumb", src, {"position": key}, no_build=False, say=lambda *_: None)
-        said = f"hints.yaml: position {key} → icons/{value}.svg"
-    else:
-        doc, text = manage.read(root)
-        field = {"type-icon": "icons", "link-colour": "link_colours", "link-mark": "timeline_marks"}[kind]
-        table = doc.get(field) if isinstance(doc.get(field), dict) else {}
-        table = {**table, key: value} if value else {k: v for k, v in table.items() if k != key}
-        doc = {**doc, field: table} if table else {k: v for k, v in doc.items() if k != field}
-        manage.write(root, doc, text, force=False)       # a wiki.yaml with comments is never rewritten
-        said = f"wiki.yaml {field}: {key} → {value or '(default)'}"
-    ubuild.build(root)
-    history.auto(root, f"wiki symbology: {said}", who=who)
-    return said
+UPLOAD_PREFIX = {"types": "type", "hints": "position", "positions": "position", "badges": "badge", "archetypes": "archetype", "atlas-points": "point"}
+MAX_SVG, MAX_PNG = 100_000, 200_000
+SAFE_TAGS = {"svg", "g", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "defs", "lineargradient", "radialgradient",
+             "stop", "clippath", "mask", "title", "desc", "use", "image", "symbol"}
+SAFE_URL = re.compile(r"^#[\w.-]+$")
+SAFE_DATA = re.compile(r"^data:image/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$")
 
 
-def set_badge(root, kind: str, key: str, value: str) -> str:
-    """Write one badge rule (kind badge-rule: `value` is the rule as JSON, "" removes the archive's rule) or just its
-    icon (badge-icon) into .hydra/rules/badges.yaml. The rule is checked as the wiki will read it."""
-    if not badges.KEY_RE.fullmatch(key):
-        raise ValueError("a badge key is lowercase letters, digits, - and _")
-    doc, _ = manage.read(root)
-    if isinstance(doc.get("badge_rules"), dict) and key in doc["badge_rules"]:
-        raise ValueError(f"wiki.yaml badge_rules also sets '{key}' and wins over this file: change it there")
-    mine = dict(badges.archive_rules(root))
-    if kind == "badge-icon":
-        rule = dict(mine.get(key) or {})
-        rule = {**rule, "icon": value} if value else {k: v for k, v in rule.items() if k != "icon"}
-        mine = {**mine, key: rule} if rule else {k: v for k, v in mine.items() if k != key}
-        said = f"badges.yaml: {key} icon → {value or '(default)'}"
-    elif not value:
-        mine.pop(key, None)
-        said = f"badges.yaml: {key} → (default)"
-    else:
+def sanitise_svg(text: str) -> str:
+    """An SVG with nothing active in it: drawing elements only (no script, style, foreignObject or animation), no `on*`
+    attributes, no reference that leaves the file (a `#id` or an embedded image only). Raises ValueError for anything
+    that is not a plain SVG."""
+    import xml.etree.ElementTree as ET
+    if re.search(r"<!(?:DOCTYPE|ENTITY)", text, re.I):
+        raise ValueError("that SVG declares entities, which an icon cannot")
+    try:
+        tree_ = ET.fromstring(text.strip().encode("utf-8"))
+    except ET.ParseError:
+        raise ValueError("that file is not a readable SVG")
+    local = lambda s: s.rsplit("}", 1)[-1]
+    if local(tree_.tag) != "svg":
+        raise ValueError("that file is not an SVG")
+
+    def clean(el):
+        for ch in list(el):
+            if not isinstance(ch.tag, str) or local(ch.tag).lower() not in SAFE_TAGS:
+                el.remove(ch)
+                continue
+            clean(ch)
+        keep = {}
+        for k, v in el.attrib.items():
+            name = local(k).lower()
+            if name.startswith("on"):
+                continue
+            if name == "href":
+                if not (SAFE_URL.match(v) or (local(el.tag).lower() == "image" and SAFE_DATA.match(v))):
+                    continue
+                k = "href"
+            elif re.search(r"url\s*\(\s*(?!['\"]?#)|javascript:|@import|expression\s*\(", v, re.I):
+                continue
+            elif name == "style" and "url(" in v.lower():
+                continue
+            keep[k] = v
+        el.attrib.clear()
+        el.attrib.update(keep)
+        if el.text and local(el.tag).lower() not in ("title", "desc"):
+            el.text = None
+        el.tail = None
+    clean(tree_)
+    ET.register_namespace("", "http://www.w3.org/2000/svg")
+    ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
+    if "viewBox" not in tree_.attrib:
+        w, h = (re.match(r"[\d.]+", tree_.get(a, "") or "") for a in ("width", "height"))
+        tree_.set("viewBox", f"0 0 {w.group() if w else 24} {h.group() if h else 24}")
+    for a in ("width", "height"):
+        tree_.set(a, "24")
+    if "}" not in tree_.tag:
+        tree_.set("xmlns", "http://www.w3.org/2000/svg")
+    return ET.tostring(tree_, encoding="unicode")
+
+
+def _png_as_svg(data: bytes) -> str:
+    import struct
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        raise ValueError("that file is not a PNG")
+    w, h = struct.unpack(">II", data[16:24])
+    if not (0 < w <= 2048 and 0 < h <= 2048):
+        raise ValueError("a PNG icon is at most 2048 pixels each way")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" data-colour="full" width="24" height="24" viewBox="0 0 {w} {h}">'
+            f'<image href="data:image/png;base64,{base64.b64encode(data).decode()}" width="{w}" height="{h}"/></svg>')
+
+
+def upload(root, kind: str, key: str, filename: str, data: bytes) -> str:
+    """Keep a dropped .svg / .png as the archive's own icon (resources/icons/custom-<kind>-<key>.svg: a PNG is wrapped in an
+    SVG, an SVG is sanitised first); returns the icon name, which the caller then sets like any library icon."""
+    if kind not in UPLOAD_PREFIX or not isinstance(key, str) or not key.strip():
+        raise ValueError("say which entry the icon is for")
+    ext = Path(str(filename or "")).suffix.lower()
+    if ext == ".svg":
+        if len(data) > MAX_SVG:
+            raise ValueError("an SVG icon is at most 100 KB")
         try:
-            spec = json.loads(value)
-        except ValueError:
-            raise ValueError("a badge rule is sent as JSON")
-        if not isinstance(spec, dict) or (bad := set(spec) - set(RULE_KEYS)):
-            raise ValueError(f"a badge rule has {', '.join(RULE_KEYS)}" + (f"; not {sorted(bad)}" if isinstance(spec, dict) else ""))
-        spec = {k: v for k, v in spec.items() if v not in ("", None, [])}
-        if ":" in spec.get("icon", ""):
-            spec["icon"] = _adopt(root, spec["icon"])
-        if spec.get("icon") and spec["icon"] not in library(root):
-            raise ValueError(f"no icon '{spec['icon']}' in the library")
-        if key not in badges.DEFAULTS and key not in mine and not spec.get("label"):
-            raise ValueError("name the badge (its label)")
-        mine = {**mine, key: spec}
-        try:
-            rs = badges.RuleSet(None, True, mine)
-            known = archetypes.definitions(root)
-            for c in rs.rules[key]["when"] + rs.rules[key]["except"]:
-                if "archetype" in c and c["archetype"] not in known:
-                    raise ValueError(f"no archetype '{c['archetype']}'")
-        except ValueError as e:
-            raise ValueError(str(e).removeprefix(".hydra/rules/badges.yaml: "))
-        said = f"badges.yaml: {key} → {badges.describe(rs.rules[key])}"
-    f = root / layout.BADGES
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(yaml.safe_dump(mine, sort_keys=False, allow_unicode=True, default_flow_style=None, width=120), encoding="utf-8")
-    return said
+            body = sanitise_svg(data.decode("utf-8"))
+        except UnicodeDecodeError:
+            raise ValueError("that file is not a readable SVG")
+    elif ext == ".png":
+        if len(data) > MAX_PNG:
+            raise ValueError("a PNG icon is at most 200 KB")
+        body = _png_as_svg(data)
+    else:
+        raise ValueError("drop an .svg or .png file")
+    slug = re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-") or "icon"
+    token = f"custom-{UPLOAD_PREFIX[kind]}-{slug}"[:60].rstrip("-")
+    dest = Path(root) / layout.RESOURCES_DIR / "icons"
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / f"{token}.svg").write_text(body + "\n", encoding="utf-8")
+    icons._cache.clear()
+    return token
 
 
 def render(wiki, L) -> str:
     data = json.dumps(model(wiki), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return ("<h1>Symbology</h1><div class=sym id=sym></div>"
             f"<script type=application/json id=sym-data>{data}</script>"
-            f"<script>window.SYM_LIVE={json.dumps(not L.static)}</script>{assets.tag('symbology.js')}")
+            f"<script>window.SYM_LIVE={json.dumps(not L.static)}</script>{assets.tag('rulectl.js')}{assets.tag('symbology.js')}")

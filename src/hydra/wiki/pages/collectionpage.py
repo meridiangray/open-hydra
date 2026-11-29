@@ -11,7 +11,7 @@ from html import escape as e
 from hydra.agents import tasks
 from hydra.records import collectionops as ops, scope as hscope
 from hydra.archive import collmeta, layout
-from hydra.wiki.views import methods as views, viewcheck as vc, geomap, viewside
+from hydra.wiki.views import pagectx, viewcheck as vc, geomap, viewside
 from hydra.wiki.pages import sourcebrowser
 from hydra.wiki.look import icons, assets
 
@@ -137,7 +137,7 @@ def model(wiki, L) -> list[dict]:
         configured, handles = {}, {}
     worked = _tasks(wiki)
     try:
-        grouped = {c: {"key": g, "title": d["title"]} for g, d in collmeta.groups(ops._manifest(wiki.root)).items()
+        grouped = {c: {"key": g, "title": d["title"], "description": d.get("description", "")} for g, d in collmeta.groups(ops._manifest(wiki.root)).items()
                    for c in d["collections"]}
     except Exception:
         grouped = {}
@@ -154,13 +154,13 @@ def model(wiki, L) -> list[dict]:
         generated = raw.startswith(layout.SOURCE_COLLECTION)
         if generated:                                  # a source's own collection belongs to Sources
             continue
-        bodies = [b for b in bodies if b in wiki.pages and not sourcebrowser.is_record(wiki.pages[b])]   # entities, not source records
+        bodies = [b for b in sorted(bodies) if b in wiki.pages and not sourcebrowser.is_record(wiki.pages[b])]   # entities, not source records
         if not bodies:
             continue
         name = raw
         kinds = Counter(wiki.pages[b]["schema"] for b in bodies)
         types = [{"schema": s, "label": wiki.type_label(s, plural=n != 1), "n": n, "icon": icons.token(s) or icons.PLACEHOLDER}
-                 for s, n in kinds.most_common()]
+                 for s, n in sorted(kinds.items(), key=lambda kv: (-kv[1], wiki.type_label(kv[0], plural=kv[1] != 1).casefold(), kv[0]))]
         item = {"key": key, "name": name, "generated": generated, "n": len(bodies), "href": L.cat(kind, key), "types": types,
                 "title": collmeta.collection_title(wiki.root, raw), "raw": raw,
                 "handles": self_handles(handles.get(raw) or {}, raw), "archetypes": [], "atlas": None, "lenses": [], "tasks": worked.get(raw, []), "media": {"n": 0, "thumbs": []},
@@ -178,7 +178,7 @@ def model(wiki, L) -> list[dict]:
             checks = _lens_checks(wiki, bodies, enabled)
             item["lenses"] = [{"id": v, "icon": LENS[v][0], "label": LENS[v][1], "lacks": checks.get(v, [])}
                               for v in enabled if v in checks]
-            faces = [(b, views.images(wiki.pages[b])) for b in bodies]
+            faces = [(b, pagectx.images(wiki.pages[b])) for b in bodies]
             faces = [(b, im) for b, im in faces if any(m["kind"] in ("portrait", "logo") for m in im)]
             item["media"] = {"n": len(faces), "thumbs": [{"title": wiki.title(b), "src": L.asset(im[0]["path"])}
                                                           for b, im in faces[:THUMBS]]}
@@ -188,10 +188,10 @@ def model(wiki, L) -> list[dict]:
         item["scope"] = "in scope" if seeds is None or raw in seeds else "background"
         item["portraits"] = item["media"]["n"]
         by_type: dict = {}
-        for b in sorted(bodies, key=lambda b: wiki.title(b).casefold()):
+        for b in sorted(bodies, key=lambda b: (wiki.title(b).casefold(), b)):
             by_type.setdefault(wiki.type_label(wiki.pages[b]["schema"], plural=True), []).append(b)
         item["entries"] = [{"label": t, "n": len(bs), "items": [{"b": b, "t": wiki.title(b), "href": L.page(b)} for b in bs[:ENTRIES]]}
-                           for t, bs in sorted(by_type.items(), key=lambda kv: -len(kv[1]))]
+                           for t, bs in sorted(by_type.items(), key=lambda kv: (-len(kv[1]), kv[0].casefold()))]
         enabled = {v for v, on in (configured.get(raw) or {}).items() if on}
         lacks = {l["id"]: len(l["lacks"]) for l in item["lenses"]}
         first = {h["view"]: h["href"] for h in reversed(item["handles"])}
@@ -259,7 +259,7 @@ def _unroll(wiki, c, live) -> str:
     parts = [f"<div class=full><div class=cl-lbl>{tot:,} {'entity' if tot == 1 else 'entities'}</div>{_bar(c, 'cl-comp')}<div class=cl-legend>{legend}</div></div>"]
     if c["archetypes"]:
         tags = "".join(f"<span>{icons.svg(wiki.root, a['icon'], 12) if a['icon'] else ''}{e(a['label'])}<small>{a['n']:,}</small></span>"
-                       for a in sorted(c["archetypes"], key=lambda a: -a["n"]))
+                       for a in sorted(c["archetypes"], key=lambda a: (-a["n"], a["label"].casefold(), a["id"])))
         parts.append(f"<div class=full><div class=cl-lbl>Tags</div><div class=cl-tags>{tags}</div></div>")
     ents = "".join(f"<details class=ent-g><summary><span class=ent-car>▸</span>{e(g['label'])}</summary>" + "".join(f"<a href='{e(x['href'], quote=True)}' data-b='{e(x['b'], quote=True)}'>{e(x['t'])}</a>" for x in g["items"])
                    + (f"<a class=more href='{e(c['href'], quote=True)}'>+ {g['n'] - len(g['items']):,} more</a>" if g["n"] > len(g["items"]) else "")
@@ -310,7 +310,9 @@ def render(wiki, L) -> str:
         sections.setdefault(head, []).append(c)
     order = sorted(sections, key=lambda h: (h == "Source documents", h == "Collections", h.casefold()))
     live = not L.static and getattr(wiki, "writable", False)
-    lst = "".join(f"<section class=cl-group><h3>{e(h)}</h3>{''.join(_item(wiki, c, live) for c in sections[h])}</section>" for h in order)
+    desc = {(c["group"] or {}).get("title"): (c["group"] or {}).get("description") for c in cards if c["group"]}   # a Complex Collection's own text
+    lst = "".join(f"<section class=cl-group><h3>{e(h)}</h3>" + (f"<p class=cl-desc>{e(desc[h])}</p>" if desc.get(h) else "")
+                  + f"{''.join(_item(wiki, c, live) for c in sections[h])}</section>" for h in order)
     data = {"live": live, "groups": [{"key": g["key"], "title": g["title"]} for g in groups_model(wiki, L, cards)],
             "cs": [{"raw": c["raw"], "title": c["title"] if c["title"] != c["raw"] else "", "key": c["raw"], "n": c["n"], "href": c["href"],
                     "generated": c["generated"], "group": (c["group"] or {}).get("key") or "", "scope": c["scope"],

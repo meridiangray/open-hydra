@@ -11,7 +11,8 @@ same entity in two collections gets two ids; hydra's merge questions join them. 
 minted once and then frozen: nothing here recomputes one. `:` is not minted: the collection
 tag in front of an id (`pollard:per-przeh8pztb`) is added by hydra at build time.
 
-The code table is append-only: ids are stored, and decisions are keyed by them.
+The code table is append-only: ids are stored, and decisions are keyed by them. A code is
+renamed only with an upgrade step that re-keys the stored ids (`LEGACY`; `hydra-ctl upgrade`).
 """
 from __future__ import annotations
 
@@ -42,8 +43,11 @@ LINKS = {
     "occ": ["Occupancy"], "own": ["Ownership"], "pay": ["Payment"], "plc": ["Placement"], "pst": ["Post"],
     "prp": ["ProjectParticipant"], "rep": ["Representation"], "san": ["Sanction"], "sim": ["Similar"],
     "suc": ["Succession"], "txr": ["TaxRoll"], "unk": ["UnknownLink"],
-    "sit": ["GeoLink"],
+    "geo": ["GeoLink"],                               # hydra.geo.bind derives a GeoLink's from what it says
 }
+# Codes renamed: an id with the old code is still a minted id, nothing new is minted with it, and the
+# upgrade (archive/upgrade.py) re-keys stored ones to the new code, the ten characters after it unchanged.
+LEGACY = {"sit": "geo"}
 SUBPART = ("Page",)                                    # never an id of its own: `<document id>~p3`
 ABSTRACT = ("Analyzable", "Interest", "Interval", "Thing", "Value")
 
@@ -68,6 +72,16 @@ def code_for(schema: str) -> str:
 def is_minted(record_id: str) -> bool:
     """Whether an id (with or without its collection tag) has the minted form."""
     return bool(LOCAL.match(str(record_id).rsplit(":", 1)[-1]))
+
+
+def renamed(record_id: str) -> str | None:
+    """A minted id with a legacy code under its code now (`sit-x` -> `geo-x`; a collection tag and a page
+    locator stay); None for any other id."""
+    tag, sep, local = str(record_id).rpartition(":")
+    code = local[:3]
+    if code not in LEGACY or not LOCAL.match(local):
+        return None
+    return f"{tag}{sep}{LEGACY[code]}{local[3:]}"
 
 
 def _random_part(rng) -> str:

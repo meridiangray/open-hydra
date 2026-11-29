@@ -12,6 +12,7 @@ from hydra.archive import collmeta, layout, resources
 from hydra.geo import query, worker as gworker
 from hydra.universe import build as ubuild
 from hydra.wiki import site
+from hydra.wiki import export
 from test_labgeo import _make, body  # noqa: F401
 
 
@@ -101,7 +102,7 @@ def test_two_archives_and_a_static_export_never_see_each_others_values(built, tm
         assert collmeta.collection_title(b, "base") == "Only in B"
         assert resources.read_jsonl_kept(a / layout.UNIVERSE_PARSED / "pages.jsonl") is not \
             resources.read_jsonl_kept(b / layout.UNIVERSE_PARSED / "pages.jsonl")
-        out, _ = site.site(a, tmp_path / "out")                     # a static export of A, while A is served
+        out, _ = export.site(a, tmp_path / "out")                     # a static export of A, while A is served
         assert (out / "index.html").is_file()
         assert collmeta.collection_title(a, "base") != "Only in B"
     finally:
@@ -149,7 +150,7 @@ def test_a_band_with_places_still_being_matched_says_so_and_comes_back_complete(
         while b"data-pending" in got and time.monotonic() < deadline:
             time.sleep(.2)
             got = get()
-        assert b"data-pending" not in got and b"data-sg='places." in got
+        assert b"data-pending" not in got and b"data-sg='plc." in got
     finally:
         _stop(httpd)
     assert gworker.active() is None

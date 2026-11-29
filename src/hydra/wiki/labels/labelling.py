@@ -25,7 +25,7 @@ from hydra.shape import archetypes as A
 from hydra.enrich import labels
 from hydra.schema import loader as schema
 from hydra.archive import writelock
-from hydra.wiki.views import geomap, radial, viewside, methods as views
+from hydra.wiki.views import geomap, radial, viewside, methods as views, pagectx
 from hydra.wiki.labels import laborg
 from hydra.wiki.look import assets, icons, mapvendor
 from hydra.api import sources
@@ -37,6 +37,32 @@ SECTION_ICONS = ("zoom-in", "wiki-w", "map-pin", "building-2", "network", "layou
                  "ship", "gem", "building", "target")
 GROUPS = [("Events", ("Event",)), ("Posts", ("Occupancy",)), ("Memberships", ("Membership", "Employment", "Directorship", "Representation")),
           ("Places", ("GeoLink",)), ("Family", ("Family",)), ("Ownership", ("Ownership",))]
+
+
+def geo_tools(wiki, gc: dict, types: list[str]) -> dict | None:
+    """L6b: what the rail's Tools tab (assets/geotools.js) is given: the GeoLink kinds and icons the Atlas ships (geomap._kinds, _tool_icons: one
+    definition), and for each type of entry the kinds that fit it with the roles each takes there (geo.yaml `aspects:` for the type, else its
+    primary roles and `location`; a vehicle kind for the vehicle itself, and `aboard` for a person or an organization other than a company: the
+    owner narrowed a Company to Office, Site and Nearby, CZ599). None where the wiki cannot write."""
+    kinds = geomap._kinds(wiki)
+    if not kinds or mapvendor.missing():
+        return None
+    fit = {}
+    for sc in types:
+        have = set(gasp.roles_for(gc, sc))
+        crew = schema.is_a(sc, "Person") or (schema.is_a(sc, "LegalEntity") and not schema.is_a(sc, "Company"))
+        got = {}
+        for k, d in kinds.items():
+            if d.get("schema"):                                  # a vessel's or a plane's own legs; aboard for the people and bodies on it
+                own = schema.is_a(sc, d["schema"])
+                roles = [r for r in d.get("roles", ()) if (r != "aboard") == own and (own or crew)]
+            else:
+                roles = [r for r in d.get("roles", ()) if r in have]
+            if roles:
+                got[k] = roles
+        fit[sc] = got
+    return {"kinds": kinds, "archetypes": geomap._archetypes(wiki), "icons": geomap._tool_icons(wiki), "roles": {k: v["label"] for k, v in geomap._roles(wiki).items()},
+            "levels": gasp.LEVEL_LABEL, "fit": fit}
 
 
 def _flags(wiki, b: str) -> str:
@@ -71,7 +97,7 @@ def _group_of(wiki, p: dict) -> str:
         return wiki.title(o)
     c = wiki.first(p["body"], "country")
     if c:
-        return views.country(str(c))
+        return pagectx.country(str(c))
     return "Other"
 
 
@@ -82,23 +108,29 @@ def model(wiki) -> dict:
                  "h": wiki.pages[b].get("h") or b, "f": _flags(wiki, b), **of(b),
                  **({"a": list(wiki.pages[b]["aliases"])} if wiki.pages[b].get("aliases") else {})} for b in bodies}
     org = [b for b in bodies if schema.is_a(nodes[b]["s"], "Organization")]
-    org.sort(key=lambda b: (-len(wiki.pages[b].get("relations") or ()), nodes[b]["t"].casefold()))
+    org.sort(key=lambda b: (-len(wiki.pages[b].get("relations") or ()), nodes[b]["t"].casefold(), b))
     holds = sorted(({"b": b, "g": _group_of(wiki, wiki.pages[b]), "o": _org_of(wiki, wiki.pages[b])} for b in bodies if schema.is_a(nodes[b]["s"], "Position")),
-                   key=lambda x: (x["g"].casefold(), nodes[x["b"]]["t"].casefold()))
+                   key=lambda x: (x["g"].casefold(), nodes[x["b"]]["t"].casefold(), x["b"]))
     voc = labels.vocabulary(wiki.root)
     voc["ui"] = {t: icons.svg(wiki.root, t, 16) for t in SECTION_ICONS if icons.svg(wiki.root, t, 16)}
     gc = gconf.load(wiki.root)
-    voc["aspects"] = {sc: gasp.roles_for(gc, sc) for sc in {n["s"] for n in nodes.values()}}
+    voc["aspects"] = {sc: gasp.roles_for(gc, sc) for sc in sorted({n["s"] for n in nodes.values()})}
+    voc["geoTools"] = geo_tools(wiki, gc, sorted({n["s"] for n in nodes.values()}))
     for r in voc["roles"]:                                  # the Atlas's own icon for each aspect
         r["icon"] = "globe" if r["id"] == "country" else gasp.icon(gc, r["id"])
         if icons.svg(wiki.root, r["icon"], 16):
             voc["ui"][r["icon"]] = icons.svg(wiki.root, r["icon"], 16)
     voc["links"] = {sc: [k for k, (kind, me, _them) in labels.LINKS.items() if schema.is_a(sc, schema.resolve(kind)["props"][me]["range"])]
-                    for sc in {n["s"] for n in nodes.values()}}
-    kinds = {n["s"] for n in nodes.values()}
+                    for sc in sorted({n["s"] for n in nodes.values()})}
+    kinds = sorted({n["s"] for n in nodes.values()})
     voc["can"] = {sc: [t for t, ok in (("org", schema.is_a(sc, "Organization") or schema.is_a(sc, "Position") or bool(laborg._can(sc, laborg.ME))),
                                        ("own", schema.is_a(sc, "LegalEntity") or schema.is_a(sc, "Asset")), ("evt", schema.is_a(sc, "LegalEntity")),
-                                       ("fam", schema.is_a(sc, "Person"))) if ok] for sc in kinds}
+                                       ("fam", schema.is_a(sc, "Person")), ("post", schema.is_a(sc, "Person"))) if ok] for sc in kinds}
+    try:                                                    # the tags (archetypes.yaml `schema`) that apply to each kind of entry
+        defs = A.definitions(wiki.root)
+        voc["tagsFor"] = {sc: [a for a, d in defs.items() if any(schema.is_a(sc, x) for x in d["schema"])] for sc in kinds}
+    except A.ArchetypeError:
+        voc["tagsFor"] = {}
     voc["ownDirs"] = {sc: [d for d, ok in (("owns", schema.is_a(sc, "LegalEntity")), ("by", schema.is_a(sc, "Asset"))) if ok] for sc in kinds}
     voc["assets"] = [b for b in bodies if schema.is_a(nodes[b]["s"], "Asset")]
     voc["owners"] = [b for b in bodies if schema.is_a(nodes[b]["s"], "LegalEntity")]
@@ -106,7 +138,8 @@ def model(wiki) -> dict:
     voc["draw"] = geomap.edit_kinds(wiki)
     voc["map"] = None if mapvendor.missing() else {
         "tiles": "/geo/basemap/{z}/{x}/{y}.mvt", "assets": "/geo/assets", "vendor": "/geo/vendor", "maxzoom": 15,
-        "lang": str((wiki.conf.get("map") or {}).get("lang") or "en"), "attribution": geomap._attribution()}
+        "lang": str((wiki.conf.get("map") or {}).get("lang") or "en"), "attribution": geomap._attribution(),
+        "imagery": geomap.imagery()}
     for a in (voc["draw"] or {}).get("archetypes", ()):      # the Atlas's own archetypes, with their icons
         if a.get("icon") and icons.svg(wiki.root, a["icon"], 16):
             voc["ui"][a["icon"]] = icons.svg(wiki.root, a["icon"], 16)
@@ -135,6 +168,7 @@ def render(wiki, L) -> str:
             + viewside.script(wiki, L, m["bodies"], "labelling") +
             f"<script type=application/json id=lb-data>{data}</script>"
             # LV5: the Geography, Organization and New entity modules register themselves before the page script runs
+            + ("".join(assets.tag(m) for m in ("geopick.js", "geonew.js", "geotools.js")) if m["geoTools"] else "")
             + "".join(assets.tag(m) for m in ("labgeo.js", "laborg.js", "labnew.js"))
             + f"<script>window.LB_LIVE={json.dumps(bool(wiki.writable))}</script>{assets.tag('labelling.js')}")
     return wiki.frame(L, "Labels", body)
@@ -149,7 +183,7 @@ def card(wiki, L, body: str) -> dict:
     if not p:
         raise labels.LabelError("no such entry")
     data = labels.card_data(wiki.root, body)
-    info = views.infobox(p, views.Ctx(wiki, L, p))
+    info = views.infobox(p, pagectx.Ctx(wiki, L, p))
     out = {}
     for lk in data["links"]:
         others = [f"<a href='{e(L.page(b))}'>{e(wiki.title(b))}</a>" for b in lk["ends"] if b in wiki.pages]
@@ -184,7 +218,7 @@ def card(wiki, L, body: str) -> dict:
             if box["prop"] == "parent":
                 parent = rows
     return {"title": p["title"], "h": p.get("h") or body, "schema": p["schema"], "info": info, "groups": groups, "props": props,
-            "places": _sited(wiki, body), "at": _centre(wiki, body), "affil": _affil(wiki, data, parent), "holds": _holds(wiki, data),
+            "places": _linked(wiki, body), "at": _centre(wiki, body), "affil": _affil(wiki, data, parent), "holds": _holds(wiki, data),
             "fits": _fits(wiki, body), "owns": _owns(wiki, data), "evts": _evts(wiki, data), **_family(wiki, body)}
 
 
@@ -223,9 +257,15 @@ def _holds(wiki, data: dict) -> list[dict]:
         if lk["schema"] != "Occupancy" or lk.get("as") != "holder":
             continue
         for b in lk["ends"]:
-            if b in wiki.pages:
-                out.append({"b": b, "name": wiki.title(b), "start": lk["start"], "end": lk["end"], "token": f"drop:rec@{lk['id']}"})
+            if b in wiki.listed:
+                out.append({"b": b, "name": wiki.title(b), "start": lk["start"], "end": lk["end"], "token": f"drop:rec@{lk['id']}",
+                            "place": post_place(wiki, b)})
     return out
+
+
+def post_place(wiki, body: str) -> str:
+    """Where a post is held: the name of the position's GeoLink in a post aspect (geo.yaml `posting`), or ''."""
+    return next((x["name"] for x in _linked(wiki, body) if x["role"] in labels.POST_ROLES), "")
 
 
 def _owns(wiki, data: dict) -> list[dict]:
@@ -269,7 +309,7 @@ def _fits(wiki, body: str) -> list[dict]:
             for a, x in sorted(rows, key=lambda r: -r[1]["score"])]
 
 
-def _sited(wiki, body: str) -> list[dict]:
+def _linked(wiki, body: str) -> list[dict]:
     """The entry's own GeoLink records as the Geography tab lists them: [{role, label, name, primary, token}]."""
     try:
         row = query.load_kept(wiki.root).rows.get(body) or {}

@@ -9,7 +9,7 @@ Built-in workflows live in `hydra/workflows/*.yaml`; an archive may add or overr
 `.hydra/workflows/*.yaml`. `_views.yaml` holds the block each wiki view adds to a task.
 
     list_workflows(root=None)                  -> [{name, title, use_when, guides, blocks, steps, source}]
-    load_workflow(name, root=None)             -> the workflow
+    load_workflow(name, root=None)             -> the workflow (an old name in RENAMED loads its new one)
     expand_blocks(wf, views=None, subjects=None) -> (blocks, guides)
     step_spec(wf, views, code)                 -> the step's full spec (tool, do, done, stop, verify, guide)
     render_workflow(name, root=None)           -> the workflow as a Markdown guide
@@ -28,6 +28,8 @@ VIEWS_FILE = WORKFLOWS_DIR / "_views.yaml"
 ORDER = ("enrich", "view-prep", "places", "review", "resource", "country-audit", "media",
          "label", "collection-shape", "geo-analysis")
 STEP_KEYS = ("code", "text", "tool", "do", "done", "stop", "verify", "guide")
+# A built-in renamed: tasks written under the old name still load it (an archive's own workflow of that name wins).
+RENAMED = {"links": "wikidata"}                       # 2026-11-26: Links became Wikidata; its merges went to Assemble
 
 
 class WorkflowError(ValueError):
@@ -79,6 +81,8 @@ def list_workflows(root=None) -> list[dict]:
 def load_workflow(name: str, root=None) -> dict:
     cat = _catalog(Path(root) if root else None)
     key = str(name or "").strip()
+    if key not in cat and RENAMED.get(key) in cat:
+        return cat[RENAMED[key]]
     if key not in cat:
         raise WorkflowError(f"no workflow '{key}' (workflows: {', '.join(sorted(cat))})")
     return cat[key]
@@ -147,7 +151,11 @@ def _render_step(s: dict) -> list[str]:
     for key, label in (("do", "Do"), ("done", "Done when"), ("stop", "Stop if")):
         if s.get(key):
             lines.append(f"  - {label}: {s[key]}")
-    if s.get("verify"):
+    if s.get("verify") == "links_left" or str(s.get("verify") or "").startswith("run_left:"):
+        what = "suggestions" if s["verify"] == "links_left" else s["verify"].split(":", 1)[1] + " findings"
+        lines.append(f"  - Checked: the task counts the {what} left unhandled when you tick this step; it ticks only "
+                     "at 0, and it cannot be skipped.")
+    elif s.get("verify"):
         lines.append(f"  - Checked: the task runs `{s['verify'].replace(':', ' ')}` when you tick this step; "
                      "it must pass, or you give the reason its findings are expected.")
     return lines

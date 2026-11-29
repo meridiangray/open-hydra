@@ -39,36 +39,36 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from hydra import media
 from hydra.shape import archetypes
 from hydra.enrich import enrichlog, labels
 from hydra.build import gencache
-from hydra.records import articles
+from hydra.records import articles, entities
 from hydra.sources import citations, provenance
 from hydra.schema import loader as schema
-from hydra.archive import collections_io, history, layout, resources, yamlcache, writelock
+from hydra.archive import collections_io, layout, resources, writelock
+from hydra.archive.history import store as history
 from hydra import text as text_mod
 from hydra.api import edits, sources
 from hydra.api.errors import IngestError
 from hydra.schema import keys as hkeys
 from hydra.records import stubs as st
-from hydra.identity import types
+from hydra.identity import coref, types
 from hydra.review import decide, verdicts as vd
 from hydra.geo import register as geo_register, worker as gworker
 from hydra.records.ingest import schema_name  # a page built before a type was renamed still says the old name
-from hydra.universe import build as ubuild, hid, layer, review
+from hydra.universe import build as ubuild, hid, review
 from hydra.wikidata import api, collect, mapping, read
 from hydra.wikidata.api import UA
 
-from hydra.enrich.suggeststate import (KEY, MADE, PROBES, _CACHE, _keep_made, _made, _qid,  # noqa: F401  (moved down; names kept)
+from hydra.enrich.suggeststate import (KEY, MADE, PROBES, _CACHE, _keep_made, _made, _qid, rule_of, suggestion_id,  # noqa: F401  (moved down; names kept)
                                 decisions_made, dismissal_key, dismissed)
+from hydra.enrich.castrules import CASTS, ENRICHERS, SHIPPED, _enrichers, _rules, casts, enrichers  # noqa: F401  (moved down; names kept)
 
 TABS = ("graduate", "enrich", "link")
-CASTS = f"{layout.RULES_DIR}/casts.yaml"
-ENRICHERS = f"{layout.RULES_DIR}/enrichers.yaml"
-SHIPPED = resources.TEMPLATE / layout.RULES_DIR / "defaults"
 ICONS = {"locate": "place", "appoint": "post", "affiliate": "member", "identify": "key", "classify": "tag",
          "wikidata": "wikidata", "wikidata-find": "search", "wikipedia": "wikipedia", "commons": "image",
-         "footnotes": "source", "places": "place", "merge": "same", "resolve": "link"}
+         "footnotes": "source", "places": "place", "merge": "same", "coref": "same", "resolve": "link"}
 LOCAL = ("wikidata_import", "article_import", "swap_wikipedia_refs", "portrait_import")
 _PLACES: dict[tuple, list[dict]] = {}              # the register is slow to scan for a town: asked once per text
 _PENDING: set = set()                                # texts the place worker is matching now
@@ -76,40 +76,18 @@ _PLOCK = threading.Lock()
 _DEFER = contextvars.ContextVar("hydra_suggest_defer", default=False)    # True: a place not matched yet is pending, not waited for
 
 
-# ---- the rules --------------------------------------------------------------------------------------
-
-def _rules(root, rel: str) -> dict:
-    own = Path(root) / rel
-    f = own if yamlcache.is_file(own) else SHIPPED / Path(rel).name
-    doc = yamlcache.load(f) if yamlcache.is_file(f) else {}
-    return doc if isinstance(doc, dict) else {}
-
-
-def casts(root) -> dict[str, dict]:
-    return {str(k): v for k, v in _rules(root, CASTS).items() if isinstance(v, dict)}
-
-
-def _enrichers(root) -> dict[str, dict]:
-    return {str(k): v for k, v in _rules(root, ENRICHERS).items() if isinstance(v, dict)}
-
-
-def enrichers(root) -> list[dict]:
-    """The enrichers: [{id, label, tip, needs, source}]."""
-    return [{"id": k, "label": v.get("label") or k.title(), "tip": v.get("tip") or "", "needs": v.get("needs") or {},
-             "source": v.get("source")} for k, v in _enrichers(root).items()]
-
-
 # ---- the build, read once per stamp -------------------------------------------------------------------
 
-def _stamp(root: Path) -> tuple:
-    """What the context was read from: the build's files and the rules a person edits. Under a live wiki the build's
-    part is its generation and the rules are compared once per request (gencache), not on every call."""
+def _stamp(root: Path, cat: entities.Catalog) -> tuple:
+    """What the context was read from: the pages (the catalog's build), the archive build's files and the rules a person
+    edits. Under a live wiki the archive build's part is its generation and the rules are compared once per request
+    (gencache), not on every call."""
     gen = gencache.generation(root)
     if gen is not None:
         rules = lambda: _files(root, (CASTS, ENRICHERS, layout.KEYS))
-        return ("gen", gen, gencache.kept(root, "suggest.rules", rules, authored=rules))
-    return _files(root, (layout.UNIVERSE_PARSED + "/pages.jsonl", layout.BUILD_YAML, layout.LEDGER_JSONL,
-                         layout.IDENTICAL_JSONL, CASTS, ENRICHERS, layout.KEYS))
+        return ("gen", gen, cat.build_id, gencache.kept(root, "suggest.rules", rules, authored=rules))
+    return (cat.build_id, *_files(root, (layout.BUILD_YAML, layout.LEDGER_JSONL, layout.IDENTICAL_JSONL, CASTS,
+                                         ENRICHERS, layout.KEYS)))
 
 
 def _files(root: Path, rels) -> tuple:
@@ -134,14 +112,15 @@ def _schema(root) -> None:
 
 def _ctx(root) -> dict:
     root = Path(root)
-    stamp = _stamp(root)
+    cat = entities.catalog(root)                # current: an archive build of a universe of one writes the canon alone, and its old pages hold the old record ids
+    stamp = _stamp(root, cat)
     hit = _CACHE.get(str(root.resolve()))
     if hit and hit[0] == stamp:
         return hit[1]
-    if stamp[0] is None:
+    if not cat.report.get("pages_built"):
         raise SystemExit(f"hydra: {root} has no universe pages; build the universe first: hydra-ctl universe build {root}")
     _schema(root)
-    pages = {p["body"]: p for p in layer.read_parsed(root, "pages.jsonl")}
+    pages = dict(cat.pages)                     # the catalog's pages: read only
     by_title: dict[str, list[str]] = defaultdict(list)
     by_record: dict[str, str] = {}
     countries: Counter = Counter()
@@ -162,7 +141,7 @@ def _ctx(root) -> dict:
            "countries": [c for c, _ in countries.most_common(5)], "built": {}, "keys": hkeys.load(root)}
     ctx["stubs"] = _stub_rows(root, pages, by_record)
     ctx["merges"] = _merge_rows(root)
-    ctx["wiki"] = _wiki_only(root)
+    ctx["wiki"] = _wiki_only(root, pages)
     ctx["archetypes"] = None                              # measured on first use (the slow one)
     _CACHE[str(root.resolve())] = (stamp, ctx)
     return ctx
@@ -210,9 +189,9 @@ def _merge_rows(root: Path) -> dict[str, list[dict]]:
     return out
 
 
-def _wiki_only(root: Path) -> dict[str, dict]:
+def _wiki_only(root: Path, pages: dict) -> dict[str, dict]:
     try:
-        return {e["body"]: e for e in provenance.report(root, top=0)["entries"] if e["wikipedia_only"]}
+        return {e["body"]: e for e in provenance.report(pages, top=0)["entries"] if e["wikipedia_only"]}
     except (OSError, KeyError, ValueError, SystemExit):
         return {}
 
@@ -267,7 +246,7 @@ def _cand(page: dict) -> dict:
 
 
 def _s(tab, kind, rule, key, label, tip, preview, apply) -> dict:
-    return {"tab": tab, "kind": kind, "rule": rule, "id": f"{rule}.{key}" if key else rule, "icon": ICONS.get(rule, "tag"),
+    return {"tab": tab, "kind": kind, "rule": rule, "id": suggestion_id(rule, key), "icon": ICONS.get(rule, "tag"),
             "label": label, "tip": tip, "preview": preview, "apply": apply}
 
 
@@ -493,8 +472,92 @@ def _field_words(page: dict, prop: str) -> str:
     return (pdefs.get(prop) or {}).get("label") or text_mod.words(prop)
 
 
+def _families(root: Path) -> dict[str, str]:
+    """{record id: its run's collection family}: a page-flow run writes `<run>-actors`, `<run>-bodies`, ...; the part
+    of the source one run read is what a short form falls back to when its page names no candidate (its chapter)."""
+    out = {}
+    try:
+        for name in collections_io.names(root):
+            fam = name.rsplit("-", 1)[0] if "-" in name else name
+            for r in collections_io.read(collections_io.path(root, name))[0] or []:
+                if isinstance(r, dict) and r.get("id"):
+                    out.setdefault(str(r["id"]).split(":", 1)[-1], fam)
+    except (OSError, ValueError):
+        return out
+    return out
+
+
+def _coref_index(ctx: dict) -> dict[str, list[dict]]:
+    """{body: [{source, page, quote, family}]}: where each entry's records are cited (citations.jsonl), read once per
+    build."""
+    if ctx.get("coref") is None:
+        at: dict[str, list[dict]] = defaultdict(list)
+        try:
+            cites = citations.load(ctx["root"])
+        except (OSError, ValueError):
+            cites = {}
+        fam = _families(ctx["root"]) if cites else {}
+        for (rec, src), d in cites.items():
+            b = ctx["by_record"].get(rec)
+            if not b:
+                continue
+            at[b].append({"source": src, "page": str(d.get("pdfPages") or d.get("pages") or "").strip(),
+                          "quote": citations.shown_quote(d.get("quote")), "family": fam.get(rec.split(":", 1)[-1])})
+        ctx["coref"] = dict(at)
+    return ctx["coref"]
+
+
+def coreference(ctx: dict, page: dict) -> dict:
+    """Which entry this one's name is a short form of, inside the sources it is cited from (hydra.identity.coref): the
+    cited page, else the part of the source the same run read, names exactly one entry whose full name contains it
+    -> `same`; two or more -> `question`; none -> `none`. With the source, the page and both sentences."""
+    idx = _coref_index(ctx)
+    mine = idx.get(page["body"]) or []
+    kind = page.get("schema") or ""
+    found, quotes, at = [], [], None
+    for c in mine:
+        on_page, in_part = [], []
+        for b, rows in idx.items():
+            if b == page["body"] or b not in ctx["pages"]:
+                continue
+            q = ctx["pages"][b]
+            cand = {"id": b, "name": q["title"], "kind": q.get("schema") or "", "names": list(q.get("aliases") or [])}
+            if any(r["source"] == c["source"] and c["page"] and r["page"] == c["page"] for r in rows):
+                on_page.append(cand)
+            elif any(r["source"] == c["source"] and c["family"] and r["family"] == c["family"] for r in rows):
+                in_part.append(cand)
+        got = coref.pick(page["title"], kind, on_page, in_part)
+        if got["verdict"] != "none":
+            found.append((c, got))
+    if not found:
+        return {"verdict": "none", "candidates": []}
+    bodies = list(dict.fromkeys(x["id"] for _c, g in found for x in g["candidates"]))
+    c, g = found[0]
+    verdict = "same" if len(bodies) == 1 and all(gg["verdict"] == "same" for _c, gg in found) else "question"
+    quotes = [c["quote"]] if c.get("quote") else []          # the short form's own sentence; a merge adds the other's
+    if verdict == "same":
+        theirs = idx.get(bodies[0]) or []
+        hit = next((r for r in theirs if r["source"] == c["source"] and r["page"] == c["page"]), None) or \
+            next((r for r in theirs if r["source"] == c["source"]), None)
+        quotes = [q for q in (c["quote"], (hit or {}).get("quote")) if q]
+        at = (hit or {}).get("page")
+    return {"verdict": verdict, "where": g["where"], "short": page["title"], "candidates": bodies,
+            "names": [ctx["pages"][b]["title"] for b in bodies], "source": c["source"], "page": c["page"],
+            "other_page": at, "quotes": list(dict.fromkeys(quotes))}
+
+
+def _coref_tip(ev: dict) -> str:
+    where = f"p. {ev['page']}" if ev.get("where") == "page" else "the part of the source this run read"
+    if ev["verdict"] == "same":
+        return (f"Inside {ev['source']}, {where} names one entry whose full name contains “{ev['short']}”: "
+                f"{ev['names'][0]}. The passage settles it.")
+    return (f"“{ev['short']}” could be {', '.join(ev['names'][:-1])} or {ev['names'][-1]}: {where} names each. "
+            "Ask the person which one.")
+
+
 def _link(page: dict, ctx: dict):
-    seen = set()
+    seen, paired = set(), set()
+    ev = coreference(ctx, page) if _record_id(page) else {"verdict": "none", "candidates": []}
     for m in page.get("members") or ():
         rid = m.split("/", 1)[-1]
         for r in ctx["merges"].get(rid, ()):
@@ -503,13 +566,47 @@ def _link(page: dict, ctx: dict):
             seen.add(r["id"])
             other = "b" if r["a"] == rid else "a"
             name = r.get(other + "cap") or r[other]
-            yield _s("link", "merge", "merge", r["id"], "Merge",
-                     f"{name} looks like this entry ({r.get('criteria') or 'similar'}); confirm to merge, reject to keep them apart.",
-                     {"other": {"name": name, "record": r[other], "body": ctx["by_record"].get(r[other])},
-                      "criteria": r.get("criteria"), "conflicts": r.get("conflicts") or []},
-                     {"tool": "answer", "args": {"id": r["id"], "choice": "confirm"}})
+            ob = ctx["by_record"].get(r[other])
+            paired.add(ob)
+            # the pair's evidence: whichever end is the short form, and what its passage says
+            pev, opage = None, ctx["pages"].get(ob)
+            if opage is not None and coref.contains(page["title"], opage["title"], page.get("schema") or ""):
+                pev = ev
+            elif opage is not None and coref.contains(opage["title"], page["title"], opage.get("schema") or ""):
+                pev = coreference(ctx, opage)
+            settled = bool(pev and pev["verdict"] == "same" and pev["candidates"] and
+                           pev["candidates"][0] in (ob, page["body"]))
+            pv = {"other": {"name": name, "record": r[other], "body": ob},
+                  "criteria": r.get("criteria"), "conflicts": r.get("conflicts") or []}
+            if pev and pev["verdict"] != "none":
+                pv["evidence"] = {"rule": "coreference", **pev}
+            s = _s("enrich", "merge", "merge", r["id"], "Merge",
+                   _coref_tip(pev) if settled else
+                   f"{name} looks like this entry ({r.get('criteria') or 'similar'}); confirm to merge, reject to keep them apart.",
+                   pv, {"tool": "answer", "args": {"id": r["id"], "choice": "confirm",
+                                                   **({"quote": " / ".join(pev["quotes"]), "source": pev["source"]}
+                                                      if settled and pev.get("quotes") else {})}})
+            s["auto"] = settled
+            yield s
+    if ev["verdict"] == "same" and ev["candidates"][0] not in paired:
+        q = ctx["pages"][ev["candidates"][0]]
+        home = _record_home(ctx["root"], page)
+        s = _s("enrich", "merge", "coref", _slugify(q["title"]), "Merge", _coref_tip(ev),
+               {"other": {"name": q["title"], "record": q.get("members") and _record_id(q), "body": q["body"]},
+                "criteria": "coreference inside one source", "conflicts": [], "evidence": {"rule": "coreference", **ev}},
+               {"tool": "pin_upstream", "args": {"collection": home[0], "record": home[1], "h": q["h"]}} if home else None)
+        s["auto"] = bool(home)
+        yield s
+    elif ev["verdict"] == "question":                        # never a merge: one question listing every candidate
+        s = _s("enrich", "merge", "coref", "ask", "Merge", _coref_tip(ev),
+               {"other": None, "criteria": "coreference inside one source", "conflicts": [],
+                "candidates": [{"title": ctx["pages"][b]["title"], "body": b, "h": ctx["pages"][b]["h"],
+                                "record": _record_id(ctx["pages"][b])} for b in ev["candidates"]],
+                "evidence": {"rule": "coreference", **ev}}, None)
+        s["auto"] = False
+        yield s
     for s in ctx["stubs"].get(page["body"], ()):
-        yield _s("link", "resolve", "resolve", s["slug"], "Resolve",
+        yield _s("enrich", "resolve", "resolve", s["slug"], "Resolve",
                  f"“{s['name']}” is linked from {', '.join(s['fields'][:2])} but has no record; pick the entry it means.",
                  {"name": s["name"], "ids": s["ids"], "fits": s["fits"], "candidates": resolve_candidates(ctx, s)}, None)
 
@@ -592,6 +689,9 @@ def _places(page: dict, ctx: dict):
         return
     if got["pending"]:
         ctx.setdefault("cold", set()).add(body)
+        return
+    located = any(got["filled"].values())                                      # a GeoLink, or a country-typed property
+    if page.get("schema") != "Place" and not located:                         # B148: offered only to a place, or an entry with a location property or GeoLink
         return
     fields = [d for d in got["catalog"] if not (d["one"] and got["filled"].get(d["k"]))]
     n = 0
@@ -698,7 +798,7 @@ def dismiss(root, body: str, sid: str) -> dict:
     in MADE tells Reset which decisions came from here. Any other suggestion is `sug-<body>.<id>: rejected` in
     verdicts.yaml, so it is not offered again. One history step; Reset brings it back."""
     root = Path(root)
-    page, found = _all(root, body, sid.startswith("places."))
+    page, found = _all(root, body, sid.startswith(suggestion_id("places") + "."))
     s = next((x for x in found if x["id"] == sid), None)
     if s is None:
         raise SystemExit(f"hydra: '{sid}' is not a suggestion for {page['title']} ({', '.join(x['id'] for x in found) or 'none'})")
@@ -708,13 +808,13 @@ def dismiss(root, body: str, sid: str) -> dict:
         decide.answer(root, args["id"], "reject")           # rebuilds, and takes the history step
         return {"dismissed": sid, "key": args["id"], "written": "rejected"}
     if (s.get("apply") or {}).get("tool") == "archetypes.decide":
-        review.publish_one(root, page["body"], by="dismiss")
+        entities.keep(root, page["body"], by="dismiss")
         archetypes.decide(root, page["body"], args["archetype"], "no")
         _keep_made(root, page["body"], sid, {"kind": "archetype", "archetype": args["archetype"]})
         history.auto(root, f"dismiss suggestion {sid} on {page['title']}")
         _CACHE.clear()
         return {"dismissed": sid, "key": KEY + archetypes.KEY + page["body"], "written": f"{args['archetype']}: no"}
-    review.publish_one(root, page["body"], by="dismiss")
+    entities.keep(root, page["body"], by="dismiss")
     key = dismissal_key(page["body"], sid)
     line = vd.set_verdict(root / layout.VERDICTS, key, "rejected")
     history.auto(root, f"dismiss suggestion {sid} on {page['title']}")
@@ -726,7 +826,7 @@ def apply(root, body: str, sid: str, picks: dict | None = None) -> dict:
     or Resolve, {"rows": [{property, value}]} to keep some of a Compare, {"qid": Q} for a Match). Writes
     nothing: the MCP runs the named tool, previewing first."""
     picks = picks or {}
-    page, found = _all(root, body, sid.startswith("places."))
+    page, found = _all(root, body, sid.startswith(suggestion_id("places") + "."))
     s = next((x for x in found if x["id"] == sid), None)
     if s is None:
         raise SystemExit(f"hydra: '{sid}' is not a suggestion for {page['title']}")
@@ -773,7 +873,7 @@ def _probe_apply(root, page: dict, ctx: dict, s: dict, picks: dict) -> dict:
         if not m.get("file") or not rid:
             return {"tool": None, "args": {}, "note": "this entry has no record in the archive to hold a portrait" if m.get("file")
                     else "Wikidata names no image for this entry"}
-        keep = ("file", "download", "commons", "licence", "licence_url", "artist")
+        keep = ("file", "role", "download", "commons", "licence", "licence_url", "artist")
         return {"tool": "portrait_import", "args": {"body": page["body"], "record": rid, "title": page["title"],
                                                     **{k: m[k] for k in keep if m.get(k)}}}
     if eid == "footnotes":
@@ -886,7 +986,7 @@ def probe(root, body: str, enricher: str, fetchers: dict | None = None, refresh:
                 "raw": src(page, {**request, "root": str(root)})}       # the network call: outside the write lock
     if fresh:
         with writelock.hold(root), history.hold(root, f"probe {enricher} on {page['title']}", "probe"):   # H table: a write, one step
-            review.publish_one(root, page["body"], by="probe")
+            entities.keep(root, page["body"], by="probe")
     old_mapped = kept.get("mapped")
     kept["mapped"] = MAPPERS[e["source"]](root, page, kept["raw"])
     if fresh or kept["mapped"] != old_mapped:                           # the write part only, under the lock
@@ -904,7 +1004,50 @@ def _src_wikidata(page: dict, req: dict) -> dict:
     return {"qid": q, "items": api.fetch([q], Path(req["root"]) / layout.CACHE_DIR / "wikidata")}
 
 
-SEARCH_TYPE = {"Person": "haswbstatement:P31=Q5"}        # Wikidata's own statement filter; other schemas search unfiltered
+def _p31(*classes: str) -> str:
+    """Wikidata's own statement filter (CirrusSearch `haswbstatement`; `|` separates alternatives). It matches the
+    item's direct `instance of` only, so each kind names the classes its items are usually filed under."""
+    return "haswbstatement:" + "|".join(f"P31={c}" for c in classes)
+
+
+# The kinds searched through a type filter, most specific first (a Company is an Organization): a type matches the
+# first row it is, or descends from. A kind with no row is searched unfiltered.
+SEARCH_TYPE = {
+    "Person": _p31("Q5"),
+    "Company": _p31("Q4830453", "Q783794", "Q891723", "Q6881511"),                    # business, company, public company, enterprise
+    "PublicBody": _p31("Q327333", "Q2659904", "Q192350"),                              # government agency, government organization, ministry
+    "Organization": _p31("Q43229", "Q4830453", "Q783794", "Q163740", "Q484652"),      # organization, business, company, nonprofit, international organization
+    "Place": _p31("Q2221906", "Q486972", "Q515", "Q3957", "Q532", "Q6256", "Q15284", "Q82794"),   # geographic location, settlement, city, town, village, country, municipality, region
+    "Address": _p31("Q2221906", "Q41176", "Q811979"),                                  # geographic location, building, architectural structure
+    "Vessel": _p31("Q11446", "Q2811"),                                                 # ship, submarine
+    "Airplane": _p31("Q197", "Q11436"),                                                # airplane, aircraft
+    "Event": _p31("Q1190554", "Q1656682", "Q178561", "Q198"),                          # occurrence, event, battle, war
+}
+
+
+def _search_filter(schema_name) -> str:
+    for kind, flt in SEARCH_TYPE.items():
+        if schema_name == kind or (bool(schema_name) and schema.is_a(schema_name, kind)):
+            return flt
+    return ""
+
+
+# What Wikidata holds a picture under, by kind of entry, in the order one is offered: (property, role the wiki gives
+# it). A logo stays a logo, a photo a portrait; a flag, coat of arms or locator map is a small mark (thumb).
+IMAGE_PROPS = {
+    "PublicBody": (("P154", "logo"), ("P94", "thumb"), ("P41", "thumb"), ("P18", "portrait")),
+    "Place": (("P18", "portrait"), ("P242", "thumb"), ("P94", "thumb"), ("P41", "thumb")),
+    "Address": (("P18", "portrait"), ("P242", "thumb")),
+    "Organization": (("P154", "logo"), ("P18", "portrait")),
+}
+IMAGE_DEFAULT = (("P18", "portrait"),)
+
+
+def _image_props(schema_name) -> tuple:
+    for kind, props in IMAGE_PROPS.items():
+        if schema_name == kind or (bool(schema_name) and schema.is_a(schema_name, kind)):
+            return props
+    return IMAGE_DEFAULT
 SEARCH_LIMIT = 8
 
 
@@ -936,7 +1079,7 @@ def _src_search(page: dict, req: dict) -> dict:
     full text first; each row carries its label and description."""
     typed = req.get("query")
     text = typed or " ".join([page["title"], *_context(page, _ctx(req["root"]))])
-    flt = SEARCH_TYPE.get(page.get("schema"), "")
+    flt = _search_filter(page.get("schema"))
     full = api._get({"action": "query", "list": "search", "srsearch": f"{text} {flt}".strip(), "srnamespace": 0,
                      "srlimit": SEARCH_LIMIT, "format": "json"})
     ids = [h["title"] for h in (full.get("query") or {}).get("search") or [] if re.fullmatch(r"Q\d+", str(h.get("title")))]
@@ -974,16 +1117,23 @@ def _src_lead(page: dict, req: dict) -> dict:
 
 
 def _src_p18(page: dict, req: dict) -> dict:
+    """The entry's picture on Wikidata: the first of its kind's image properties (IMAGE_PROPS) that the item holds,
+    with the role the wiki gives it and its Commons licence."""
     items = _src_wikidata(page, req)["items"]
     q = _qid(page)
-    files = [c["mainsnak"]["datavalue"]["value"] for c in ((items.get(q) or {}).get("claims") or {}).get("P18", [])
-             if (c["mainsnak"].get("datavalue") or {}).get("value")]
-    out = {"qid": q, "file": files[0] if files else None, "licence": None}
-    if files:
+    claims = (items.get(q) or {}).get("claims") or {}
+    out = {"qid": q, "file": None, "prop": None, "role": None, "licence": None}
+    for prop, role in _image_props(page.get("schema")):
+        files = [c["mainsnak"]["datavalue"]["value"] for c in claims.get(prop, [])
+                 if (c["mainsnak"].get("datavalue") or {}).get("value")]
+        if files:
+            out.update(file=files[0], prop=prop, role=role)
+            break
+    if out["file"]:
         import urllib.parse
         import urllib.request
         u = ("https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo&iiprop=extmetadata&format=json&titles="
-             + urllib.parse.quote("File:" + files[0]))
+             + urllib.parse.quote("File:" + out["file"]))
         with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=30) as r:
             pg = next(iter((json.load(r).get("query") or {}).get("pages", {}).values()), {})
         meta = ((pg.get("imageinfo") or [{}])[0]).get("extmetadata") or {}
@@ -1050,7 +1200,7 @@ def _map_p18(root: Path, page: dict, raw: dict) -> dict:
     n = f.replace(" ", "_")
     import html
     artist = " ".join(html.unescape(re.sub(r"<[^>]*>", " ", str(raw.get("artist") or ""))).split()) or None
-    return {"file": f, "licence": raw.get("licence"), "licence_url": raw.get("licence_url"), "artist": artist,
+    return {"file": f, "prop": raw.get("prop") or "P18", "role": raw.get("role") or "portrait", "licence": raw.get("licence"), "licence_url": raw.get("licence_url"), "artist": artist,
             "download": f"https://commons.wikimedia.org/wiki/Special:FilePath/{n}?width={PORTRAIT_WIDTH}",
             "commons": f"https://commons.wikimedia.org/wiki/File:{n}"}
 
@@ -1104,9 +1254,8 @@ def _get_image(url: str) -> tuple[bytes, str]:
 
 def _portrait_import(root: Path, a: dict) -> dict:
     """Portrait: download the Commons file (kept raw in the probe cache, so a repeat apply asks nobody), put it in
-    .hydra/resources/portraits/ with its credit beside it (`<image>.credit.json`, read into the page's media), and
+    .hydra/resources/media/ (by its hash) with its credit beside it (`<image>.credit.json`, read into the page's media), and
     add a hints.yaml rule for this entry's record alone (a name is never proof of identity)."""
-    import shutil
     from hydra.cli import hints  # lazy: upward
     root = Path(root)
     cdir = root / PROBES / "commons"
@@ -1116,23 +1265,19 @@ def _portrait_import(root: Path, a: dict) -> dict:
         got = cdir / f"{a['body']}{_IMAGE_EXT[ctype]}"
         cdir.mkdir(parents=True, exist_ok=True)
         got.write_bytes(data)
-    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(str(a["file"]).replace(" ", "_")).stem).strip("._")[:80] or a["body"]
-    dest = root / layout.RESOURCES_DIR / "portraits" / f"{stem}{got.suffix}"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    fresh = not dest.exists()                          # a file another entry already holds is not this apply's to delete
-    if fresh:
-        shutil.copyfile(got, dest)
+    store = media.archive_store(root)
+    fresh = store.head(media.sha256_of(got)) is None   # a file another entry already holds is not this apply's to delete
     credit = {k: a[k] for k in ("artist", "licence", "licence_url", "commons") if a.get(k)}
-    if credit:
-        (dest.parent / f"{dest.name}.credit.json").write_text(json.dumps(credit, ensure_ascii=False, indent=1), encoding="utf-8")
-    review.publish_one(root, a["body"], by="portrait")
-    hints.set_rule(root, "portrait", dest, {"record": a["record"]}, False, lambda *_: None)
+    dest = root / layout.RESOURCES_DIR / media.resource_path(store.put(got, credit=credit))
+    entities.keep(root, a["body"], by="portrait")
+    role = a.get("role") or "portrait"
+    hints.set_rule(root, role, dest, {"record": a["record"]}, False, lambda *_: None)
     ubuild.build(root, keep_geo=True)                  # a picture moves no place: the located places stay as built
     _CACHE.clear()
     history.auto(root, f"portrait for {a['title']}", who="portrait")
     rel = dest.relative_to(root / layout.RESOURCES_DIR).as_posix()
     return {"image": rel, "record": a["record"], "credit": credit,
-            "files": [rel] if fresh else [], "rule": {"match": {"record": a["record"]}, "set": {"portrait": rel}}}
+            "files": [rel] if fresh else [], "rule": {"match": {"record": a["record"]}, "set": {role: rel}}}
 
 
 def _keep_title(root: Path, body: str, title: str) -> None:

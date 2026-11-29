@@ -5,7 +5,7 @@ import zipfile
 import pytest
 import yaml
 
-from hydra.archive import history as H
+from hydra.archive.history import store as H, read, branches, saves, savedialog, merge
 from hydra.archive import layout
 from hydra.cli import init as hinit
 from hydra.cli import main as cli
@@ -40,27 +40,27 @@ def test_diff_reads_records_and_decisions(arch):
     H.snapshot(arch, "first")
     write(arch, "case", [P("p1", "Person", name="Ann Lee", birthDate="1970"), P("p3", "Person", name="Cy Vale")])
     (arch / layout.VERDICTS).write_text("merge-abc: rejected\n", encoding="utf-8")
-    rows = {r["path"]: r for r in H.diff(arch, "HEAD")}
+    rows = {r["path"]: r for r in read.diff(arch, "HEAD")}
     assert rows["collections/case.json"]["records"] == {"added": ["p3"], "removed": ["p2"], "changed": ["p1"]}
     assert rows[layout.VERDICTS]["decisions"]["added"] == ["merge-abc"]
 
 
 def test_branch_switch_restore(arch):
     first = H.snapshot(arch, "first")
-    H.switch(arch, "agent", create=True)
+    branches.switch(arch, "agent", create=True)
     write(arch, "more", [P("x1", "Person", name="Di Moss")])
     H.snapshot(arch, "agent adds more")
     assert (arch / "collections/more.json").is_file()
-    H.switch(arch, "main")
+    branches.switch(arch, "main")
     assert not (arch / "collections/more.json").exists()          # main never had it
     write(arch, "case", [])
     with pytest.raises(SystemExit):
-        H.switch(arch, "agent")                                     # refuses unsnapshotted changes
-    changed, sid = H.restore(arch, "HEAD", ["collections/case.json"])
+        branches.switch(arch, "agent")                                     # refuses unsnapshotted changes
+    changed, sid = branches.restore(arch, "HEAD", ["collections/case.json"])
     assert changed == ["collections/case.json"] and sid is None and not H.dirty(arch)   # dropped, nothing to record
     write(arch, "case", [P("p9", "Person", name="Gil Hart")])
     H.snapshot(arch, "a mistake")
-    changed, sid = H.restore(arch, first)
+    changed, sid = branches.restore(arch, first)
     assert changed == ["collections/case.json"] and sid and not H.dirty(arch)
     assert [r["message"] for r in H.log(arch)][1:] == ["a mistake", "first"]   # restore adds, rewrites nothing
     assert H.resolve(arch, "HEAD~2") == first
@@ -68,31 +68,31 @@ def test_branch_switch_restore(arch):
 
 def test_merge_record_by_record_and_conflicts(arch):
     H.snapshot(arch, "base")
-    H.switch(arch, "agent", create=True)
+    branches.switch(arch, "agent", create=True)
     write(arch, "case", [P("p1", "Person", name="Ann Lee"), P("p2", "Person", name="Bo Grant", birthDate="1960"),
                          P("p4", "Person", name="Ed Rowe")])
     H.snapshot(arch, "agent")
-    H.switch(arch, "main")
+    branches.switch(arch, "main")
     write(arch, "case", [P("p1", "Person", name="Ann Lee", nationality="gb"), P("p2", "Person", name="Bo Grant")])
     H.snapshot(arch, "person")
-    res = H.merge(arch, "agent")
+    res = merge.merge(arch, "agent")
     assert res["merged"], res
     recs = {r["id"]: r for r in json.loads((arch / "collections/case.json").read_text(encoding="utf-8"))}
     assert set(recs) == {"p1", "p2", "p4"}
     assert recs["p1"]["properties"].get("nationality") == ["gb"] and recs["p2"]["properties"]["birthDate"] == ["1960"]
     assert len(H.snap(arch, res["snapshot"])["parents"]) == 2
     # the same record changed differently on both sides: a conflict, nothing written
-    H.switch(arch, "agent")
+    branches.switch(arch, "agent")
     write(arch, "case", [P("p1", "Person", name="Ann Lee", birthDate="1971")])
     H.snapshot(arch, "agent 2")
-    H.switch(arch, "main")
+    branches.switch(arch, "main")
     write(arch, "case", [P("p1", "Person", name="Ann Lee", birthDate="1972")])
     H.snapshot(arch, "person 2")
     before = (arch / "collections/case.json").read_bytes()
-    res = H.merge(arch, "agent")
+    res = merge.merge(arch, "agent")
     assert not res["merged"] and res["conflicts"]["collections/case.json"] == ["p1"]
     assert (arch / "collections/case.json").read_bytes() == before
-    res = H.merge(arch, "agent", prefer="theirs")
+    res = merge.merge(arch, "agent", prefer="theirs")
     p1 = next(r for r in json.loads((arch / "collections/case.json").read_text(encoding="utf-8")) if r["id"] == "p1")
     assert res["merged"] and p1["properties"]["birthDate"] == ["1971"]
 
@@ -101,13 +101,13 @@ def test_merge_decisions_takes_the_safe_answer(arch):
     v = arch / layout.VERDICTS
     v.write_text("merge-aaa: confirmed\n", encoding="utf-8")
     H.snapshot(arch, "base")
-    H.switch(arch, "b", create=True)
+    branches.switch(arch, "b", create=True)
     v.write_text("merge-aaa: proposed\nmerge-bbb: confirmed\n", encoding="utf-8")
     H.snapshot(arch, "b")
-    H.switch(arch, "main")
+    branches.switch(arch, "main")
     v.write_text("merge-aaa: rejected\ncap-x: Pinned\n", encoding="utf-8")
     H.snapshot(arch, "main")
-    res = H.merge(arch, "b")
+    res = merge.merge(arch, "b")
     assert res["merged"] and res["settled"][layout.VERDICTS] == ["merge-aaa"]
     assert yaml.safe_load(v.read_text(encoding="utf-8")) == {"merge-aaa": "rejected", "merge-bbb": "confirmed",
                                                                "cap-x": "Pinned"}
@@ -117,7 +117,7 @@ def test_compare_builds_both_sides(arch):
     H.snapshot(arch, "base")
     write(arch, "case", [P("p1", "Person", name="Ann Lee"), P("p2", "Person", name="Bo Grant"),
                          P("p5", "Person", name="Fay Nolan")])
-    res = H.compare(arch, "HEAD")
+    res = read.compare(arch, "HEAD")
     assert res["entities"]["added"] == ["Fay Nolan"] and res["entities"]["after"] == res["entities"]["before"] + 1
 
 
@@ -157,37 +157,37 @@ def _steps(arch):
 
 def test_pending_and_save_fold_the_steps(arch):
     _steps(arch)
-    pend = H.since_last_save(arch)
+    pend = saves.since_last_save(arch)
     assert pend["dirty"] and len(pend["steps"]) == 2
     assert [(e["id"], e["change"], e["name"]) for e in pend["entities"]] == \
         [("p1", "added", "Ann Lee"), ("p2", "added", "Bo Grant"), ("p3", "added", "Cy Vale")]
-    sid = H.save(arch, "Three people", "from the case file")
+    sid = saves.save(arch, "Three people", "from the case file")
     s = H.snap(arch, sid)
     assert s["kind"] == "save" and not s["auto"] and s["fields"]["description"] == "from the case file"
     assert [e["id"] for e in s["fields"]["entities"]] == ["p1", "p2", "p3"] and s["fields"]["packages"] == []
-    assert H.last_save(arch) == sid
-    assert not H.since_last_save(arch)["dirty"] and H.since_last_save(arch)["steps"] == []
-    again = H.save(arch, "Same files, said again")                 # a save may equal the previous snapshot
+    assert saves.last_save(arch) == sid
+    assert not saves.since_last_save(arch)["dirty"] and saves.since_last_save(arch)["steps"] == []
+    again = saves.save(arch, "Same files, said again")                 # a save may equal the previous snapshot
     assert again != sid and H.snap(arch, again)["files"] == s["files"]
     assert len(H.log(arch)) == 4 and H.log(arch)[0]["id"] == again  # nothing squashed
 
 
 def test_saves_fold_steps_and_list_unsaved_first(arch):
     _steps(arch)
-    first = H.save(arch, "First")
+    first = saves.save(arch, "First")
     write(arch, "case", [P("p1", "Person", name="Ann Lee")])
     H.auto(arch, "step three")
-    rows = H.saves(arch)
+    rows = saves.saves(arch)
     assert rows[0]["unsaved"] and [s["message"] for s in rows[0]["steps"]] == ["step three"]
     assert rows[1]["id"] == first and [s["message"] for s in rows[1]["steps"]] == ["step two", "step one"]
-    pend = H.since_last_save(arch)
+    pend = saves.since_last_save(arch)
     assert [(e["id"], e["change"]) for e in pend["entities"]] == [("p2", "removed"), ("p3", "removed")]
-    assert H.describe(arch, first)["kind"] == "save" and H.describe(arch, first)["message"] == "First"
+    assert read.describe(arch, first)["kind"] == "save" and read.describe(arch, first)["message"] == "First"
 
 
 def test_save_needs_a_message(arch):
     with pytest.raises(SystemExit):
-        H.save(arch, "  ")
+        saves.save(arch, "  ")
 
 
 def test_signing_with_mocked_tools(arch, monkeypatch, tmp_path):
@@ -198,32 +198,32 @@ def test_signing_with_mocked_tools(arch, monkeypatch, tmp_path):
         calls.append((cmd, kw.get("input")))
         out = b"-----SIGNATURE-----\n" if "--detach-sign" in cmd else b""
         return subprocess.CompletedProcess(cmd, 0, out, b"")
-    monkeypatch.setattr(H.subprocess, "run", run)
-    monkeypatch.setattr(H.shutil, "which", lambda n: "/bin/" + n)
+    monkeypatch.setattr(saves.subprocess, "run", run)
+    monkeypatch.setattr(saves.shutil, "which", lambda n: "/bin/" + n)
     cfg = tmp_path / "desktop.json"
     cfg.write_text(json.dumps({"signing": {"method": "gpg", "key": "ABC123"}}), encoding="utf-8")
-    assert H.signing_config(cfg) == {"method": "gpg", "key": "ABC123"}
+    assert saves.signing_config(cfg) == {"method": "gpg", "key": "ABC123"}
     _steps(arch)
-    sid = H.save(arch, "Signed", sign=H.signing_config(cfg))
+    sid = saves.save(arch, "Signed", sign=saves.signing_config(cfg))
     s = H.snap(arch, sid)
     assert s["signature"]["sig"].startswith("-----SIGNATURE") and calls[0][0][:2] == ["gpg", "--batch"]
-    assert "--local-user" in calls[0][0] and calls[0][1] == H.canonical(s)    # signed over the body without `signature`
-    assert b'"signature"' not in H.canonical(s) and b'": ' not in H.canonical(s)
-    assert H.verify(s) == "verified" and H.saves(arch)[0]["verified"] == "verified"
-    monkeypatch.setattr(H.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, b"", b"bad"))
-    assert H.verify(s) == "bad"
-    monkeypatch.setattr(H.shutil, "which", lambda n: None)
-    assert H.verify(s) == "no verifier" and H.signing_config(cfg) is None
-    assert H.verify({"signature": None}) == "unsigned"
+    assert "--local-user" in calls[0][0] and calls[0][1] == saves.canonical(s)    # signed over the body without `signature`
+    assert b'"signature"' not in saves.canonical(s) and b'": ' not in saves.canonical(s)
+    assert saves.verify(s) == "verified" and saves.saves(arch)[0]["verified"] == "verified"
+    monkeypatch.setattr(saves.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, b"", b"bad"))
+    assert saves.verify(s) == "bad"
+    monkeypatch.setattr(saves.shutil, "which", lambda n: None)
+    assert saves.verify(s) == "no verifier" and saves.signing_config(cfg) is None
+    assert saves.verify({"signature": None}) == "unsigned"
     with pytest.raises(SystemExit):
-        H.save(arch, "No tool", sign=True)
+        saves.save(arch, "No tool", sign=True)
 
 
 def test_ssh_signing_command(arch, monkeypatch):
     import subprocess
     seen = []
-    monkeypatch.setattr(H.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or subprocess.CompletedProcess(cmd, 0, b"SSHSIG", b""))
-    H.sign_bytes(b"x", {"method": "ssh", "key": "/k/id"})
+    monkeypatch.setattr(saves.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or subprocess.CompletedProcess(cmd, 0, b"SSHSIG", b""))
+    saves.sign_bytes(b"x", {"method": "ssh", "key": "/k/id"})
     assert seen[0] == ["ssh-keygen", "-Y", "sign", "-n", "hydra", "-f", "/k/id"]
 
 
@@ -242,12 +242,12 @@ def test_export_git(arch, tmp_path):
     if not shutil.which("git"):
         pytest.skip("git is not installed")
     _steps(arch)
-    H.save(arch, "One", "desc")
+    saves.save(arch, "One", "desc")
     write(arch, "case", [P("p1", "Person", name="Ann Lee")])
     H.auto(arch, "x")
-    H.save(arch, "Two")
+    saves.save(arch, "Two")
     dest = tmp_path / "g"
-    assert H.export_git(arch, dest) == 2
+    assert saves.export_git(arch, dest) == 2
     log = subprocess.run(["git", "-C", str(dest), "log", "--format=%s", "hydra"], capture_output=True, text=True).stdout.split()
     assert log == ["Two", "One"]
     shown = subprocess.run(["git", "-C", str(dest), "show", "hydra:collections/case.json"], capture_output=True, text=True).stdout
@@ -256,22 +256,23 @@ def test_export_git(arch, tmp_path):
 
 def test_recent_changes_lists_saves_with_steps_folded(arch):
     from hydra.wiki import site
+    from hydra.wiki.links import Links
     from test_wiki import dynasty
     root = dynasty(arch.parent / "dyn")
-    from hydra.archive import history
+    from hydra.archive.history import store as history, saves
     history.auto(root, "first step")
     col = root / "collections" / "dyn.json"
     recs = json.loads(col.read_text(encoding="utf-8"))
     recs[0]["properties"]["name"] = ["Renamed King"]
     col.write_text(json.dumps(recs), encoding="utf-8")
     history.auto(root, "second step")
-    history.save(root, "Rename the king", "after the new reading")
+    saves.save(root, "Rename the king", "after the new reading")
     recs[0]["properties"]["name"] = ["Renamed Again"]
     col.write_text(json.dumps(recs), encoding="utf-8")
     history.auto(root, "third step")
     from hydra.universe import build as ubuild
     ubuild.build(root)
-    html = site.Wiki(root).render_changes(site.Links(static=False))
+    html = site.Wiki(root).render_changes(Links(static=False))
     assert html.index("Not saved") < html.index("Rename the king") and "after the new reading" in html
     assert "<details" in html
 
@@ -288,7 +289,7 @@ def test_configured_author_is_never_the_system_user(arch, monkeypatch):
 def _two_collections(arch):
     write(arch, "case", [P("p1", "Person", name="Ann Lee"), P("p2", "Person", name="Bo Grant")])
     H.auto(arch, "case")
-    first = H.save(arch, "First")
+    first = saves.save(arch, "First")
     write(arch, "case", [P("p1", "Person", name="Ann Lee", notes="seen"), P("p3", "Person", name="Cy Vale", sources="doc-1")])
     write(arch, "deals", [P("c1", "Company", name="Acme"),
                           P("o1", "Ownership", owner="p3", asset="c1", sources="doc-1")])
@@ -298,7 +299,7 @@ def _two_collections(arch):
 
 def test_plan_groups_collections_with_counts(arch):
     _two_collections(arch)
-    plan = H.plan(arch)
+    plan = savedialog.plan(arch)
     assert plan["dirty"] and plan["last"]["message"] == "First" and plan["steps"] == 1
     cols = {c["name"]: c for c in plan["collections"]}
     assert [c["name"] for c in plan["collections"]] == ["deals", "case"]          # new collections first
@@ -314,59 +315,59 @@ def test_plan_groups_collections_with_counts(arch):
 def test_save_can_leave_records_and_files_out(arch):
     first = _two_collections(arch)
     hold = {"records": [["collections/case.json", "p3"], ["collections/case.json", "p2"]], "files": ["collections/deals.json"]}
-    sid = H.save(arch, "Only Ann", hold=hold)
-    saved = H.records_at(arch, sid, "collections/case.json")
+    sid = saves.save(arch, "Only Ann", hold=hold)
+    saved = read.records_at(arch, sid, "collections/case.json")
     assert saved["p1"]["properties"]["notes"] == ["seen"] and "p2" in saved and "p3" not in saved
     assert "collections/deals.json" not in H.snap(arch, sid)["files"]
     assert H.snap(arch, sid)["fields"]["held"]["files"] == ["collections/deals.json"]
-    assert H.held_open(arch) and H.since_last_save(arch)["dirty"]                  # still to save
-    left = {(e["path"], e["id"]) for e in H.since_last_save(arch)["entities"]}
+    assert savedialog.held_open(arch) and saves.since_last_save(arch)["dirty"]                  # still to save
+    left = {(e["path"], e["id"]) for e in saves.since_last_save(arch)["entities"]}
     assert ("collections/case.json", "p3") in left and ("collections/deals.json", "c1") in left
     assert json.loads((arch / "collections" / "case.json").read_text(encoding="utf-8"))[1]["id"] == "p3"   # working file untouched
-    assert H.last_save(arch) == sid and H.snap(arch, sid)["parents"][0] != first
+    assert saves.last_save(arch) == sid and H.snap(arch, sid)["parents"][0] != first
 
 
 def test_record_diff_and_discard(arch):
     _two_collections(arch)
-    d = H.record_diff(arch, "collections/case.json", "p1")
+    d = savedialog.record_diff(arch, "collections/case.json", "p1")
     assert d["change"] == "changed" and [(f["field"], f["before"], f["after"]) for f in d["fields"]] == [("notes", [], ["seen"])]
-    assert H.record_diff(arch, "collections/deals.json", "o1")["names"] == {"p3": "Cy Vale", "c1": "Acme"}
-    out = H.discard(arch, "collections/case.json", "p1")
+    assert savedialog.record_diff(arch, "collections/deals.json", "o1")["names"] == {"p3": "Cy Vale", "c1": "Acme"}
+    out = savedialog.discard(arch, "collections/case.json", "p1")
     assert out["step"] and H.snap(arch, out["step"])["auto"]
     recs = {r["id"]: r for r in json.loads((arch / "collections" / "case.json").read_text(encoding="utf-8"))}
     assert "notes" not in recs["p1"]["properties"]
-    H.discard(arch, "collections/case.json", "p2")                                  # a removal undone: back in the file
+    savedialog.discard(arch, "collections/case.json", "p2")                                  # a removal undone: back in the file
     assert "p2" in {r["id"] for r in json.loads((arch / "collections" / "case.json").read_text(encoding="utf-8"))}
     with pytest.raises(SystemExit):
-        H.discard(arch, "collections/case.json", "p1")                              # nothing left to discard
-    H.discard(arch, files=["collections/deals.json"])                               # a new file: gone
+        savedialog.discard(arch, "collections/case.json", "p1")                              # nothing left to discard
+    savedialog.discard(arch, files=["collections/deals.json"])                               # a new file: gone
     assert not (arch / "collections" / "deals.json").exists()
-    assert {i["id"] for c in H.plan(arch)["collections"] for i in c["items"]} == {"p3"}
+    assert {i["id"] for c in savedialog.plan(arch)["collections"] for i in c["items"]} == {"p3"}
 
 
 def test_amend_rewrites_the_newest_save_only(arch):
     _two_collections(arch)
-    sid = H.save(arch, "Typo hre", "why")
+    sid = saves.save(arch, "Typo hre", "why")
     write(arch, "case", [P("p9", "Person", name="Dee")])
     H.auto(arch, "after")
-    out = H.amend(arch, "Typo here", None)
-    assert out["old"] == sid and H.last_save(arch) == out["id"]
+    out = savedialog.amend(arch, "Typo here", None)
+    assert out["old"] == sid and saves.last_save(arch) == out["id"]
     s = H.snap(arch, out["id"])
     assert s["message"] == s["fields"]["message"] == "Typo here" and s["fields"]["description"] == "why"
-    assert H.steps_since(arch, None)[0]["message"] == "after"                     # the step after it, written again on top
+    assert saves.steps_since(arch, None)[0]["message"] == "after"                     # the step after it, written again on top
     assert not H._snap_path(arch, sid).exists()
-    H.tag(arch, "v1", out["id"])
+    branches.tag(arch, "v1", out["id"])
     with pytest.raises(SystemExit):
-        H.amend(arch, "Again", None)                                                 # a version holds it
+        savedialog.amend(arch, "Again", None)                                                 # a version holds it
 
 
 def test_restore_preview_and_restore_to_a_save(arch):
     first = _two_collections(arch)
-    pv = H.restore_preview(arch, first)
+    pv = savedialog.restore_preview(arch, first)
     assert {c["name"]: (c["added"], c["changed"], c["removed"]) for c in pv["collections"]} == \
         {"case": (1, 1, 1), "deals": (0, 0, 2)}
-    out = H.restore_to(arch, first)
+    out = savedialog.restore_to(arch, first)
     assert out["snapshot"] and H.snap(arch, out["snapshot"])["message"] == "Restored to “First”"
     assert not (arch / "collections" / "deals.json").exists()
-    rows = H.recent(arch)
+    rows = savedialog.recent(arch)
     assert rows[0]["id"] == first and rows[0]["newest"] and rows[0]["tags"] == []

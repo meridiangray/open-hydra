@@ -23,6 +23,7 @@ from hydra.universe import backdrop
 
 OWN = f"{layout.RULES_DIR}/domains.yaml"
 SHIPPED = resources.TEMPLATE / layout.RULES_DIR / "defaults" / "domains.yaml"
+READS = {"*": ("label", "icon", "types", "links", "archetypes", "match")}    # the keys _check reads (archive/rulekeys.py)
 
 
 class DomainError(ValueError):

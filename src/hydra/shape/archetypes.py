@@ -3,11 +3,12 @@
 An archetype is not a schema. A schema says what fields a record may hold; an archetype says what an entry of
 some kind tends to show: a diplomatic mission is a PublicBody whose name says embassy or consulate, whose
 Wikidata item is an instance of one, and which has a geo link. An entry of a listed schema scores the weight
-of the signs it shows over the weight of them all; at the archetype's `fit` or above it fits. An archetype may also say how its entries are
+of the signs it shows over the weight of them all; at the archetype's `fit` or above it fits. An archetype may name a `rarity` (1-6, hydra/rarity/layer.py) and its `rarity_reason` (one line, required with it) its entries take when no level is
+set on them or on a position they hold, and one `show` field their portrait line shows (shape/rarityof.py). It may also say how its entries are
 drawn on the Atlas (hydra/geo/draw.py): `geometry` (point, line or polygon), `multi` (several of them), `osm` (the OSM
 tag its Features carry) and `aspect` (the GeoLink role it fills, `seat` when left out). A person confirms
 or rejects a fit on the Review page; that decision is kept by H body in the universe
-(`arch-H-<body>` lines of universe/review/verdicts.yaml), so it holds through merges, and outranks the score.
+(`arc-H-<body>` lines of universe/review/verdicts.yaml), so it holds through merges, and outranks the score.
 
 Definitions, first holding an id wins (see universe/backdrop.py):
 
@@ -16,7 +17,7 @@ Definitions, first holding an id wins (see universe/backdrop.py):
     <config folder>/archetypes.yaml              this machine's (userdirs.config_dir())
     hydra's .hydra/rules/defaults/archetypes.yaml   what hydra ships (the format is described there)
 
-    definitions(root)            -> {id: {label, icon, colour, schema, fit, signs, geometry, multi, osm, aspect}}
+    definitions(root)            -> {id: {label, icon, colour, schema, fit, signs, geometry, multi, osm, aspect, rarity, rarity_reason, show}}
     measure(root, pages, defs)   -> {body: {id: {"score": 0-100, "met": [i], "said": "yes"|"no"|""}}}
     fits(measured, defs)         -> {body: [id, ...]}: what each entry fits (a yes always, a no never)
     decide(root, body, id, choice)   choice yes | no | clear
@@ -32,19 +33,35 @@ from pathlib import Path
 
 from hydra.machine import userdirs, packages
 from hydra.schema import loader as hschema
-from hydra.archive import layout, resources, yamlcache
-from hydra.universe import backdrop, layer, review
+from hydra.archive import layout, resources, rulekeys as rk, yamlcache
+from hydra.records import keeping
+from hydra.rarity import layer as rlayer
+from hydra.universe import backdrop, layer, redirects
 
 OWN = f"{layout.RULES_DIR}/archetypes.yaml"
 SHIPPED = resources.TEMPLATE / layout.RULES_DIR / "defaults" / "archetypes.yaml"
-DECISIONS = layout.UNIVERSE_VERDICTS          # `arch-H-<body>: {<archetype id>: yes|no}` lines, with the other universe pins
-KEY = "arch-H-"
+DECISIONS = layout.UNIVERSE_VERDICTS          # `arc-H-<body>: {<archetype id>: yes|no}` lines, with the other universe pins
+KEY = "arc-H-"
 FIT = 60
 ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 GEOMETRIES = ("point", "line", "polygon")
 ASPECT = re.compile(r"[a-z][a-z0-9_]*")
+SHOW = re.compile(r"[A-Za-z][A-Za-z0-9]*|P[0-9]+")        # a hydra field, or a Wikidata property code
 SIGNS = ("name", "prop", "link", "key", "wikidata")
+# the keys _check and _met read, described once (archive/rulekeys.py): an archetype, then each of its signs. `opts` named
+# "schemas" or "roles" are filled by the page from the archive's types and geo.yaml roles.
+DESC = {"*": [rk.key("label", "name"), rk.key("icon", "icon"), rk.key("colour", "colour", "Colour", "Look"),
+              rk.key("schema", "multi", "Schema", "Match", opts="schemas", always=True),
+              rk.key("signs", "signs", "Signs", "Match", always=True),
+              rk.key("fit", "number", "Fit", "Match", step=5, unit="%", default=FIT, always=True),
+              rk.key("geometry", "enum", "Geometry", "Atlas", opts=[(g, g.capitalize()) for g in GEOMETRIES]),
+              rk.key("multi", "toggle", "Multi", "Atlas", text="Several of them"),
+              rk.key("osm", "pair", "OSM", "Atlas"), rk.key("aspect", "select", "Aspect", "Atlas", opts="roles", default="seat"),
+              rk.key("rarity", "level", "Rarity", "Rarity"), rk.key("rarity_reason", "text", "Reason", "Rarity"),
+              rk.key("show", "text", "Show", "Rarity")],
+        "*.signs.*": [rk.key(s, "hidden") for s in (*SIGNS, "value", "to", "min", "weight")]}
+READS = rk.reads(DESC)
 
 
 class ArchetypeError(ValueError):
@@ -112,9 +129,20 @@ def _check(aid: str, d, where: Path) -> dict:
     aspect = d.get("aspect")
     if aspect is not None and not (isinstance(aspect, str) and ASPECT.fullmatch(aspect)):
         raise say("aspect: a role name such as seat")
+    rarity = d.get("rarity")
+    if rarity is not None and (isinstance(rarity, bool) or rarity not in rlayer.LEVELS):
+        raise say(f"rarity: a level from {rlayer.LEVELS[0]} to {rlayer.LEVELS[-1]}")
+    reason = d.get("rarity_reason")
+    if rarity is not None and not (isinstance(reason, str) and reason.strip()):
+        raise say("rarity_reason: a rarity needs its reason, one line (why this level)")
+    if rarity is None and reason is not None:
+        raise say("rarity_reason: only with a rarity")
+    show = d.get("show")
+    if show is not None and not (isinstance(show, str) and SHOW.fullmatch(show)):
+        raise say("show: one field, a hydra property name or a Wikidata property code (P39)")
     return {"label": str(d.get("label") or aid), "icon": str(d.get("icon") or ""), "colour": colour,
             "schema": list(schema), "fit": fit, "signs": out, "geometry": geometry or "", "multi": multi,
-            "osm": {k: str(v) for k, v in osm.items()}, "aspect": aspect or ""}
+            "osm": {k: str(v) for k, v in osm.items()}, "aspect": aspect or "", "rarity": rarity, "rarity_reason": str(reason or "").strip(), "show": show or ""}
 
 
 def definitions(root=None) -> dict[str, dict]:
@@ -132,12 +160,13 @@ def definitions(root=None) -> dict[str, dict]:
 # ---- decisions: by H body, in the universe ----
 
 def decisions(root) -> dict[str, dict[str, str]]:
-    """{H body: {archetype id: yes|no}} from the `arch-H-<body>` lines of universe/review/verdicts.yaml."""
+    """{H body: {archetype id: yes|no}} from the `arc-H-<body>` lines of universe/review/verdicts.yaml; a merged
+    entry's answers joined under the body that holds it now (its own answer wins)."""
     f = Path(root) / DECISIONS
     doc = (yamlcache.parse_kept(f.read_text(encoding="utf-8")) or {}) if f.is_file() else {}      # once per distinct text: a page asks per collection
-    return {str(k)[len(KEY):]: {str(a): str(v) for a, v in x.items() if v in ("yes", "no")}
+    return redirects.folded(root, {str(k)[len(KEY):]: {str(a): str(v) for a, v in x.items() if v in ("yes", "no")}
             for k, x in (doc.items() if isinstance(doc, dict) else ())
-            if str(k).startswith(KEY) and isinstance(x, dict)}
+            if str(k).startswith(KEY) and isinstance(x, dict)})
 
 
 def decide(root, body: str, aid: str, choice: str) -> str:
@@ -146,14 +175,24 @@ def decide(root, body: str, aid: str, choice: str) -> str:
         raise ArchetypeError("an archetype decision is yes, no or clear")
     if aid not in definitions(root):
         raise ArchetypeError(f"no archetype {aid!r}")
-    review.publish_one(root, body, by="archetype")
+    body = keeping.keep(root, body, by="archetype")
     mine = dict(decisions(root).get(body) or {})
     if choice == "clear":
         mine.pop(aid, None)
     else:
         mine[aid] = choice
     layer.set_pin(root, KEY + body, dict(sorted(mine.items())) or None)
+    for b in redirects.gathered(root, body)[1:]:         # a merged entry's answers were read into `mine`: kept here now
+        if b in _raw(root):
+            layer.set_pin(root, KEY + b, None)
     return f"{body}: {aid} {choice}"
+
+
+def _raw(root) -> set[str]:
+    """The bodies an `arc-H-` line is written under (not folded)."""
+    f = Path(root) / DECISIONS
+    doc = (yamlcache.parse_kept(f.read_text(encoding="utf-8")) or {}) if f.is_file() else {}
+    return {str(k)[len(KEY):] for k in (doc if isinstance(doc, dict) else ()) if str(k).startswith(KEY)}
 
 
 # ---- measuring ----

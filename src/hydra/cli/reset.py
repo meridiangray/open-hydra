@@ -19,10 +19,12 @@ import yaml
 from hydra.build import run as build
 from hydra.archive import layout, resources
 from hydra.cli import style
+from hydra.records import stubs
+from hydra.review import ids, missing, verdicts as vd
 from hydra.review.verdicts import set_verdict
 
-KINDS = {"merges": ("merge-",), "placements": ("place-",), "references": ("ref-",), "captions": ("cap-",),
-         "stubs": ("stub-",), "primaries": ("geo-",), "ends": ("end-",), "dates": ("date-",)}
+KINDS = {"merges": (ids.MERGE,), "placements": (ids.PLACE,), "references": (ids.REF,), "captions": (ids.CAP,),
+         "stubs": (stubs.KEY,), "primaries": ("geo-",), "ends": (vd.END,), "dates": (missing.KEY,)}
 
 
 def main(argv: list[str] | None = None, ask=input, say=print) -> int:

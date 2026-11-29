@@ -164,7 +164,7 @@ def self_edge_rows(self_edges: list[dict], identical: list[dict], survivors: dic
             how = "both ends name the same record"
         else:
             how = "the merged records its ends name could not be told apart"
-        key = "self-" + hashlib.sha256("\x1f".join(
+        key = "slf-" + hashlib.sha256("\x1f".join(
             (s["record"], s["sp"], s["a_value"] or "", s["tp"], s["b_value"] or "")).encode()).hexdigest()[:16]
         out.append({"id": key, "rel": "selfEdge", "status": "conflict",
                     "record": find(s["record"]), "schema": s["schema"], "entity": ent,

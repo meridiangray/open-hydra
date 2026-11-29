@@ -13,9 +13,10 @@ from __future__ import annotations
 import json
 import urllib.parse
 
-from hydra.wiki.views import methods as views, geomap
+from hydra.wiki.views import pagectx, geomap
 from hydra.wiki.look import icons
 from hydra.records import entities
+from hydra.universe import hid
 
 FIND = 12                                         # entries a search lists
 
@@ -28,7 +29,7 @@ def entry(wiki, L, body: str, here: bool = False) -> dict | None:
     acts = []                                      # the charts are the page's own shortcuts (charts()), not the ring's
     if not L.static and getattr(wiki, "writable", False):
         acts.append({"svg": ic("tags"), "label": "Label it", "href": "/labelling#sel=" + urllib.parse.quote(body)})
-    imgs = views.images(p)
+    imgs = pagectx.images(p)
     face = next((m for m in imgs if m["kind"] in ("portrait", "logo")), None)
     return {"b": body, "t": wiki.title(body), "k": wiki.type_label(p["schema"]),
             "img": L.asset(face["path"]) if face else None,
@@ -43,8 +44,11 @@ def find(wiki, L, q: str) -> list[dict]:
     if len(raw) < 2:
         return []
     hits = []
+    if raw[:2].upper() == "H-" and hid.is_h(raw):       # an H-ID pasted in, the upper-case display form included
+        b = hid.body(raw)
+        hits = [b] if b in wiki.listed and b in wiki.pages else []
     try:
-        hits = [h.get("body") for h in entities.catalog(wiki.root, build=False).search(raw, limit=FIND * 4)]
+        hits += [h.get("body") for h in entities.catalog(wiki.root, build=False).search(raw, limit=FIND * 4)]
         hits = [b for b in dict.fromkeys(hits) if b in wiki.listed and b in wiki.pages]
     except Exception:                                  # no universe build to read: the titles alone
         hits = []

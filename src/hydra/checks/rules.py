@@ -7,7 +7,9 @@ the archive's own, else the one hydra ships (the loaders do that: `kinship`, `vo
 
     kinship.yaml                  a Family word's direction (quote, then birth dates), the relative's gender, the word listed
     schema ranges + direction.yaml each end of a record is a type its property allows (a Representation of Places fails);
-                                  an end that is the other end
+                                  an end that is the other end. A party end that is a Place or a Position carries
+                                  `suggest`, the ends it likely means (checks/ranges.py); one the person kept as written
+                                  is not raised again
     vocabularies.yaml             a covered property (status, capacity) holds a listed word; a Representation names capacity
                                   and transaction
     positions.yaml                problems the file compiles with; an Occupancy role the positions do not place
@@ -26,8 +28,10 @@ from pathlib import Path
 
 from hydra.schema import dates, kinship, loader as schema, vocab
 from hydra.archive import layout, resources, yamlcache
+from hydra.checks import ranges
 from hydra.checks.common import View, finding, name_of, readonly, result
 from hydra.checks.values import _flat
+from hydra.review import questions as Q
 from hydra.shape import rules as shape_rules
 from hydra.structure import fold
 
@@ -198,7 +202,19 @@ def _position_named_person(view, rec, out, F, people):
         out.append(f)
 
 
-def _ranges(view, rec, out, F, direction):
+def kept_as_written(root) -> set[tuple[str, str, str]]:
+    """(record, property, end) the person kept as written on a "schema range" question (its option's action
+    `keep-as-written`): asked once, settled, never raised again."""
+    out = set()
+    for q in Q.load(root):
+        a = (q.get("answer") or {}).get("choice")
+        act = (q.get("actions") or {}).get(a) if a else None
+        if isinstance(act, dict) and act.get("do") == "keep-as-written":
+            out.add((str(act.get("record")), str(act.get("prop")), str(act.get("end"))))
+    return out
+
+
+def _ranges(view, rec, out, F, direction, kept=frozenset()):
     sch = rec.get("schema") or "Thing"
     props = schema.resolve(sch)["props"]
     ends = []
@@ -206,10 +222,14 @@ def _ranges(view, rec, out, F, direction):
         d = props.get(pname) or {}
         rng = d.get("range")
         ts = tgt.get("schema") or "Thing"
-        if rng and ts in schema.SCHEMA and not schema.is_a(ts, rng):
-            out.append(F("error", rec, "schema range",
-                         f"{sch}.{pname} takes a {rng}, but '{name_of(tgt) or eid}' is a {ts}.",
-                         f"Use a {rng} for `{pname}` (for a place, a GeoLink or the body that holds it), or change the record's schema."))
+        if rng and ts in schema.SCHEMA and not schema.is_a(ts, rng) and (rec["id"], pname, eid) not in kept:
+            f = F("error", rec, "schema range",
+                  f"{sch}.{pname} takes a {rng}, but '{name_of(tgt) or eid}' is a {ts}.",
+                  f"Use a {rng} for `{pname}` (for a place, a GeoLink or the body that holds it), or change the record's schema.")
+            if rng == "LegalEntity" and (ts == "Place" or schema.is_a(ts, "Position")):
+                f["prop"], f["end"] = pname, eid
+                f["suggest"] = ranges.suggestions(view, rec, pname, eid)   # a state is its government; a post its holder or body
+            out.append(f)
         ends.append((pname, eid))
     edge = (schema.SCHEMA.get(sch) or {}).get("edge")
     if edge:
@@ -229,9 +249,9 @@ def _vocab(view, vocabs, rec, out, F):
         for v in view.prop(rec, p):
             if vocab.outside(vocabs, sch, p, v):
                 name, voc = vocab.lookup(vocabs, sch, p)
-                out.append(F("warn", rec, "vocabularies.yaml: value",
+                out.append(F("error" if voc.get("strict") else "warn", rec, "vocabularies.yaml: value",
                              f"{p} '{v}' is not one of the {name} words ({', '.join(sorted(voc['values']))}).",
-                             f"Use a listed word, or add '{v}' to .hydra/rules/vocabularies.yaml."))
+                             f"Use a listed word, or add '{v}' to .hydra/rules/{'sourcekinds' if voc.get('strict') else 'vocabularies'}.yaml."))
     if schema.is_a(sch, "Representation"):
         if not view.prop(rec, "capacity"):
             out.append(F("warn", rec, "capacity.yaml: capacity", "the Representation names no capacity.",
@@ -249,9 +269,9 @@ def _positions(view, pos, rec, out, F):
                              "Add it as a title of the position it means, in .hydra/rules/positions.yaml."))
 
 
-def rule_check(root, records=None) -> dict:
+def rule_check(root, records=None, view=None) -> dict:
     with readonly(root):
-        view = View(root)
+        view = view or View(root)
         root = Path(root)
         kin = kinship.load(root)
         vocabs = vocab.load(root)
@@ -262,6 +282,7 @@ def rule_check(root, records=None) -> dict:
         compiled = shape_rules.compile_rules(generic or {}, declared or {}, (), direction)
         findings: list[dict] = []
         ids = view.selected(records)
+        kept = kept_as_written(root)
 
         def F(sev, rec, rule, what, fix):
             return finding("rules", sev, view.entity_of(rec), [rec["id"]], what, fix, rule=rule)
@@ -278,7 +299,7 @@ def rule_check(root, records=None) -> dict:
             if sch not in schema.SCHEMA:
                 findings.append(F("error", rec, "schema", f"'{sch}' is not a type this archive's schema has.", "Use a schema type from `describe_schema`."))
                 continue
-            _ranges(view, rec, findings, F, direction)
+            _ranges(view, rec, findings, F, direction, kept)
             if schema.is_a(sch, "Family"):
                 _family(view, kin, rec, findings, F)
             if schema.is_a(sch, "Employment"):

@@ -25,6 +25,7 @@ from hydra.review import cutoffs
 from hydra.shape import rules
 from hydra.universe import build as ubuild, layer
 from hydra.wiki import conf as wconf, site
+from hydra.wiki.links import Links
 from hydra.wiki.views import deals, graph as wgraph, org as worg, radial as wradial, geomap, panel
 from hydra.wiki.pages import readiness
 from hydra.geo import conf as gconf, query as gquery, registerdata
@@ -76,13 +77,17 @@ def _in_collection(p: dict, collection: str) -> bool:
     return any(c.get("collection") == collection for c in p.get("citations") or ())
 
 
+EXAMPLES = 8                # examples a finding lists unless the caller asks for all
+
+
 def _f(code: str, level: str, items: list[str], what: str, do: str) -> dict | None:
     return {"code": code, "level": level, "count": len(items), "what": what,
-            "examples": items[:8], "do": do} if items else None
+            "examples": items, "do": do} if items else None
 
 
-def check_view(root, view: str, collection: str | None = None) -> dict:
-    """Check how well the archive (or one collection) is modeled for `view`."""
+def check_view(root, view: str, collection: str | None = None, examples: int | None = EXAMPLES) -> dict:
+    """Check how well the archive (or one collection) is modeled for `view`. Each finding lists `examples` of
+    its items (all of them when `examples` is None)."""
     root = Path(root)
     if view not in VIEWS:
         raise ViewError(f"view must be one of {', '.join(VIEWS)}")
@@ -115,7 +120,7 @@ def check_view(root, view: str, collection: str | None = None) -> dict:
             findings.append(_f("view-spec", "warning", bad, f"the {view} handle in hydra.yaml is not usable",
                                "fix `collections.<name>.views` (spec keys: " + ", ".join(collmeta.SPEC_KEYS)
                                + "; a focus is a record id that exists)"))
-    clean = [x for x in findings if x]
+    clean = [{**x, "examples": x["examples"][:examples]} for x in findings if x]
     return {"view": view, "collection": collection, "pages_checked": len(pages),
             "ok": not any(x["level"] in ("error", "warning") for x in clean),
             "findings": clean}
@@ -189,14 +194,14 @@ def _check_links(w: site.Wiki, pages: list[dict], bodies: set[str]) -> list[dict
 
 
 def _check_radial(w: site.Wiki, pages: list[dict], bodies: set[str]) -> list[dict | None]:
-    rad = wradial.model(w, site.Links(static=False))
+    rad = wradial.model(w, Links(static=False))
     unplaced_set = set(rad.get("unplaced") or ())
     unplaced = [f"{w.title(p['body'])} ({p['schema']})" for p in pages if p["body"] in unplaced_set]
     hub_lim = (rad.get("conf") or {}).get("hub", 12)
     hide_links = set((rad.get("conf") or {}).get("hide_links") or ())
     deg: Counter[str] = Counter()
     edge_counts: Counter[str] = Counter()
-    for a, b, edge, _, _ in rad.get("edges") or ():
+    for a, b, edge, *_ in rad.get("edges") or ():
         if a in bodies or b in bodies:
             edge_counts[edge] += 1
         if a in bodies:
@@ -497,7 +502,7 @@ GENERIC_EDGES = ("Family", "Associate")
 
 
 def _check_graph(w: site.Wiki, pages: list[dict], bodies: set[str]) -> list[dict | None]:
-    m = wgraph.model(w, site.Links(static=False))
+    m = wgraph.model(w, Links(static=False))
     scope = bodies & set(m["nodes"])
     inscope = [e for e in m["edges"] if e[0] in scope and e[1] in scope and e[0] != e[1]]
     types: Counter[str] = Counter(e[2] for e in inscope)

@@ -31,6 +31,7 @@ from hydra.cli import style
 from hydra.universe import build as ubuild
 from hydra.universe import layer, review
 from hydra.wiki import manage, site
+from hydra.wiki import export
 from hydra.wiki.pages import readiness
 from hydra.wiki.look import themes
 
@@ -49,11 +50,11 @@ def main(argv: list[str] | None = None, say=print) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("serve"); s.add_argument("--port", type=int, default=8080); s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--theme", default=None,
-                   help="a theme: hydra's (" + ", ".join(site.THEMES) + "), a theme file's or an installed VS Code theme's name (hydra-ctl wiki themes lists them), or a path to a .yaml/.json theme file; default: wiki.yaml theme.base, else " + site.DEFAULT_THEME)
+                   help="a theme: hydra's (" + ", ".join(themes.THEMES) + "), a theme file's or an installed VS Code theme's name (hydra-ctl wiki themes lists them), or a path to a .yaml/.json theme file; default: wiki.yaml theme.base, else " + themes.DEFAULT_THEME)
     s = sub.add_parser("site"); s.add_argument("-o", "--out", required=True)
     s.add_argument("--states", default="c,p,d"); s.add_argument("--publish", action="store_true")
     s.add_argument("--theme", default=None,
-                   help="a theme: hydra's (" + ", ".join(site.THEMES) + "), a theme file's or an installed VS Code theme's name (hydra-ctl wiki themes lists them), or a path to a .yaml/.json theme file; default: wiki.yaml theme.base, else " + site.DEFAULT_THEME)
+                   help="a theme: hydra's (" + ", ".join(themes.THEMES) + "), a theme file's or an installed VS Code theme's name (hydra-ctl wiki themes lists them), or a path to a .yaml/.json theme file; default: wiki.yaml theme.base, else " + themes.DEFAULT_THEME)
     s = sub.add_parser("check"); s.add_argument("--format", choices=("text", "json"), default="text")
     sub.add_parser("themes")
     sub.add_parser("edges")
@@ -114,7 +115,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
     root = resources.archive(where)
     _pages(root, say)
     states = tuple(x.strip() for x in a.states.split(",") if x.strip())
-    out, emitted = site.site(root, a.out, states, a.theme)
+    out, emitted = export.site(root, a.out, states, a.theme)
     say(f"{style.verb('Wrote')} {len(emitted)} pages to {style.path(out)}")
     if a.publish:
         n = review.publish(root, emitted)

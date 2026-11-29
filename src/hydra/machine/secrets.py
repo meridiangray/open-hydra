@@ -2,6 +2,7 @@
 
     get(name)    the value: Windows Credential Manager (`Hydra:<name>`) first, then the environment variable of that name
     has(name)    whether a value exists, without returning it
+    valid(name) / can_store()    a well-formed name; whether set/unset work on this system
     set(name, value) / unset(name)    Credential Manager only (Windows); elsewhere they raise SecretsError
 
 A value is never logged, never put in an exception message, and never sent to the browser: callers outside this
@@ -28,6 +29,16 @@ def _check(name) -> str:
     if not isinstance(name, str) or not _NAME.match(name):
         raise SecretsError("A key name is letters, digits and underscores.")
     return name
+
+
+def valid(name) -> bool:
+    """Whether `name` can name a key (letters, digits and underscores)."""
+    return isinstance(name, str) and bool(_NAME.match(name))
+
+
+def can_store() -> bool:
+    """Whether `set` and `unset` work here (Credential Manager); elsewhere a key is an environment variable."""
+    return _win()
 
 
 def _win() -> bool:

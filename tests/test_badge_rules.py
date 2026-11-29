@@ -6,8 +6,8 @@ import yaml
 
 from hydra.archive import layout
 from hydra.wiki import site
-from hydra.wiki.views import methods as views
-from hydra.wiki.look import badges, symbology
+from hydra.wiki.views import pagectx
+from hydra.wiki.look import badges, symbology, symrules
 from test_wiki import dynasty
 
 OLD = {   # the regexes the built-in rules were written as, before they became `when:`
@@ -122,40 +122,73 @@ def test_layers_and_validation():
 
 def test_dynasty_badges_are_unchanged(tmp_path):
     w = site.Wiki(dynasty(tmp_path))
-    got = {w.title(b): badges.derive(w, p, views.Ctx(w, None, p)) for b, p in w.pages.items() if p["schema"] == "Person"}
+    got = {w.title(b): badges.derive(w, p, pagectx.Ctx(w, None, p)) for b, p in w.pages.items() if p["schema"] == "Person"}
     assert got["Old King"] == ["minister"] and got["Amir One"] == ["minister"]
     assert got["The Queen"] == [] and got["Amira Two"] == []
 
 
 def test_archive_file_and_saving(tmp_path):
     root = dynasty(tmp_path)
-    said = symbology.set_(root, "badge-rule", "judge", '{"label": "Judge", "group": "role", "icon": "crown",'
-                          ' "when": [{"in": "notes", "has": ["Testa"]}]}')
-    assert "Notes mention Testa" in said
+    said = symrules.set_(root, "badges", "judge", {"label": "Judge", "group": "role", "icon": "crown", "when": [{"in": "notes", "has": ["Testa"]}]})
+    assert "judge" in said
     doc = yaml.safe_load((root / layout.BADGES).read_text(encoding="utf-8"))
     assert doc["judge"]["when"] == [{"in": "notes", "has": ["Testa"]}]
     w = site.Wiki(root)
     assert w.reg.badges.source["judge"] == "archive"
     old = next(p for p in w.pages.values() if p["title"] == "Old King")
-    assert "judge" in badges.derive(w, old, views.Ctx(w, None, old))
+    assert "judge" in badges.derive(w, old, pagectx.Ctx(w, None, old))
     assert any(b["key"] == "judge" and b["pages"] == 1 and b["rule"] == "Notes mention Testa" for b in symbology.model(w)["badges"])
-    symbology.set_(root, "badge-icon", "minister", "star")
-    assert yaml.safe_load((root / layout.BADGES).read_text(encoding="utf-8"))["minister"] == {"icon": "star"}
+    symrules.set_(root, "badges", "minister", "icon", "star")                    # a default rule: only the key changed is written
+    assert yaml.safe_load((root / layout.BADGES).read_text(encoding="utf-8"))["minister"]["icon"] == "star"
     assert site.Wiki(root).reg.badges.rules["minister"]["icon"] == "star"
-    symbology.set_(root, "badge-rule", "judge", "")
+    symrules.set_(root, "badges", "judge")                                       # Reset: the archive's rule goes
     assert "judge" not in yaml.safe_load((root / layout.BADGES).read_text(encoding="utf-8"))
 
 
 def test_saving_refuses_bad_rules(tmp_path):
     root = dynasty(tmp_path)
-    for value, msg in [('{"label": "X", "when": [{"in": "title"}]}', "has:"), ('{"label": "X"}', "say when"), ("[1]", "badge rule has"),
-                       ('{"label": "X", "icon": "nonesuch", "when": [{"open_post": true}]}', "no icon"),
-                       ('{"label": "X", "when": [{"archetype": "nonesuch"}]}', "no archetype"), ("{bad", "JSON")]:
+    for edits, msg in [({"label": "X", "when": [{"in": "title"}]}, "has:"), ({"label": "X"}, "say when"),
+                       ({"label": "X", "icon": "nonesuch", "when": [{"open_post": True}]}, "no icon"),
+                       ({"label": "X", "when": [{"archetype": "nonesuch"}]}, "no archetype"), ({"label": "X", "nonesuch": 1}, "no key")]:
         with pytest.raises(ValueError, match=msg):
-            symbology.set_(root, "badge-rule", "x", value)
+            symrules.set_(root, "badges", "x", edits)
     with pytest.raises(ValueError, match="lowercase"):
-        symbology.set_(root, "badge-rule", "Bad Key", '{"label":"X","when":[{"open_post":true}]}')
-    (root / "wiki.yaml").write_text("badge_rules:\n  judge: {label: J, group: role, title: judge}\n", encoding="utf-8")
+        symrules.set_(root, "badges", "Bad Key", {"label": "X", "when": [{"open_post": True}]})
+    (root / "wiki.yaml").write_text("badge_rules:" + chr(10) + "  judge: {label: J, group: role, title: judge}" + chr(10), encoding="utf-8")
     with pytest.raises(ValueError, match="wiki.yaml badge_rules also sets"):
-        symbology.set_(root, "badge-rule", "judge", '{"label":"X","when":[{"open_post":true}]}')
+        symrules.set_(root, "badges", "judge", {"label": "X", "when": [{"open_post": True}]})
     assert not (root / layout.BADGES).exists()
+
+
+def test_hint_badges_draw_with_the_derived_ones_in_the_rail_the_circles_and_the_chips(tmp_path):
+    from hydra.wiki.views import chips
+    w = site.Wiki(dynasty(tmp_path))
+    b, p = next((b, p) for b, p in w.pages.items() if w.title(b) == "Old King")
+    p = {**p, "badges": ["crown-rank", "user", "flag-sa"], "badge": "crown-rank"}
+    c = pagectx.Ctx(w, None, p)
+    shown = badges.shown(w, p, c)
+    assert [x["key"] for x in shown] == ["minister", "crown-rank"] and shown[1]["group"] == "hint" and shown[1]["label"] == "Crown rank"
+    assert "k-crown-rank" in badges.rail(w, p, c) and "k-crown-rank" in badges.circles(w, p, c) and "k-minister" in badges.rail(w, p, c)
+    assert [ch.text for ch in chips.derived(w, None, p, c)] == ["Minister", "Crown rank"]
+    assert [x["key"] for x in badges.shown(w, {**p, "badges": [], "badge": None}, c)] == ["minister"]
+
+
+def test_every_role_icon_the_shipped_geo_rules_name_is_in_the_library():
+    import yaml
+    from hydra.archive import resources
+    doc = yaml.safe_load((resources.TEMPLATE / ".hydra" / "rules" / "geo.yaml").read_text(encoding="utf-8"))
+    icons = resources.TEMPLATE / ".hydra" / "resources" / "icons"
+    missing = [(k, v["icon"]) for k, v in (doc.get("roles") or {}).items() if v.get("icon") and not (icons / f"{v['icon']}.svg").is_file()]
+    assert missing == []
+
+
+def test_symbology_sets_no_link_colour_or_mark():
+    assert sorted(symrules.FILES) == ["archetypes", "atlas-areas", "atlas-lines", "atlas-points", "badges", "hints", "positions", "types"]
+    with pytest.raises(ValueError):
+        symrules.set_("/nowhere", "link-colour", "Ownership", "colour", "#112233")
+
+
+def test_a_bare_icon_name_finds_the_librarys_tabler_file(tmp_path):
+    from hydra.wiki.look import icons
+    root = dynasty(tmp_path)
+    assert icons.svg(root, "plane-departure").startswith("<svg") and icons.svg(root, "no-such-icon-xyz") == ""

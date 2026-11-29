@@ -103,6 +103,17 @@ blocks:
         tool: stubs
         do: 'Call stubs(). For each name: write its record if the source describes it (back to B3), or leave it a red link on purpose.'
         done: Each stub is recorded or listed in the result as left on purpose.
+      - code: B9
+        text: Check what you saved
+        tool: check_values
+        do: >-
+          Turn on the checks set with toolset_enable("checks"). Run check_values, then check_rules, then check_graph
+          on the records this task saved, in that order. Fix a finding the quote supports with amend_records (preview,
+          then confirm). Leave the rest as a question for the person. A graph shape alone is never a finding; it needs
+          a tie the source states that is not recorded. Look at source_page_image only when the text cannot settle a
+          finding; an image is never a quote.
+        done: Each finding is fixed or stated as a question in the result.
+        stop: A fix would need text the source does not have. Leave the record and ask the person.
   C:
     title: Build and check the pages
     steps:

@@ -12,16 +12,16 @@ const D = JSON.parse(document.getElementById('radial-data').textContent);
 const N = D.nodes, C = D.conf, $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
 const stage = $('radial-stage'), MAX = 400, SAVE = 'hydra-radial:' + location.pathname;
 const adj = {}, kidsOf = {};
-for (const [a, b, edge, va, vb] of D.edges) {
-    (adj[a] ??= []).push({o: b, edge, verb: va});
-    (adj[b] ??= []).push({o: a, edge, verb: vb});
+for (const [a, b, edge, va, vb, sp] of D.edges) {
+    (adj[a] ??= []).push({o: b, edge, verb: va, sp});
+    (adj[b] ??= []).push({o: a, edge, verb: vb, sp});
 }
 const byTitle = (a, b) => N[a].k.localeCompare(N[b].k) || N[a].t.localeCompare(N[b].t);
 for (const [b, n] of Object.entries(N)) if (n.pid) (kidsOf[n.pid] ??= []).push(b);
 Object.values(kidsOf).forEach(k => k.sort(byTitle));
-const TYPES = [...new Set(D.edges.map(e => e[2]))].sort();
-const hue = t => Math.round(TYPES.indexOf(t) * 360 / Math.max(1, TYPES.length) + 200) % 360;
-const colour = t => (D.colours || {})[t] || `hsl(${hue(t)} 55% 55%)`;      // wiki.yaml link_colours, else one hue each
+/* a link type's colour: the archive's own (wiki.yaml link_colours), else the next categorical slot in the order Symbology lists the types (D.order),
+   so a type keeps its colour whatever a filter hides; past the eighth, neutral */
+const colour = t => (D.colours || {})[t] || HydraPalette.slot((D.order || []).indexOf(t));
 const group = s => s === 'Person' ? 'p' : s === 'Position' ? 'pos'
     : /Company|Organization|PublicBody|LegalEntity/.test(s) ? 'org' : 'oth';
 
@@ -45,8 +45,8 @@ const shows = b => side.shows(b);
 /* edge families: the side column's link kinds (D.kinds: link type -> family); a chip switches a whole family */
 const KN = D.kindNames || {}, fam = t => D.kinds?.[t] || 'other';
 const famOff = new Set();                          // the families off in this view (set by draw)
-const eon = t => side.linkOn(t) && !famOff.has(fam(t));
-const near = b => [...new Set([...(adj[b] || []).filter(x => eon(x.edge)).map(x => x.o),
+const eon = (t, sp) => side.linkOn(t, sp) && !famOff.has(fam(t));
+const near = b => [...new Set([...(adj[b] || []).filter(x => eon(x.edge, x.sp)).map(x => x.o),
                                ...(N[b].pid ? [N[b].pid] : []), ...(kidsOf[b] || [])])].filter(shows);
 
 function el(tag, attrs = {}, ...kids) {
@@ -250,7 +250,7 @@ function relabel() {
    on its own ends' rays, as deep as the ends are far apart: neighbours meet near the rim, opposite ends
    reach toward the middle, and no two curves are pulled to one point */
 function drawChord(T, only) {      // `only`: a centred entry's own set; the chords stay among them
-    const es = D.edges.filter(([a, b, edge]) => a !== b && eon(edge) && shows(a) && shows(b) && (!only || only.has(a) && only.has(b)));
+    const es = D.edges.filter(([a, b, edge, , , sp]) => a !== b && eon(edge, sp) && shows(a) && shows(b) && (!only || only.has(a) && only.has(b)));
     const groups = [], placed = new Set(), treeLinks = [];
     if (!T.flat) for (const top of T.root.kids) {
         const ids = [];
@@ -296,7 +296,7 @@ function drawChord(T, only) {      // `only`: a centred entry's own set; the cho
         const k = [a, b].sort().join('|') + '|' + edge;
         if (drawn.has(k)) continue;
         drawn.add(k);
-        chords.append(el('svg:path', {'data-a': a, 'data-b': b, 'data-edge': edge, stroke: colour(edge), d: curve(a, b)},
+        chords.append(el('svg:path', {'data-a': a, 'data-b': b, 'data-edge': edge, style: `stroke:${colour(edge)}`, d: curve(a, b)},
                          el('svg:title', {}, `${N[a].t} — ${N[b].t} · ${edge}`)));
     }
     const pairs = new Set(es.map(([a, b]) => [a, b].sort().join('|')));
@@ -339,7 +339,7 @@ let addressed = false;
 function chips(focus) {
     const k = focus ? 'f' : 'w';
     const counts = {};
-    for (const [a, b, edge] of D.edges) if (a !== b && shows(a) && shows(b) && side.linkOn(edge)) counts[fam(edge)] = (counts[fam(edge)] || 0) + 1;
+    for (const [a, b, edge, , , sp] of D.edges) if (a !== b && shows(a) && shows(b) && side.linkOn(edge, sp)) counts[fam(edge)] = (counts[fam(edge)] || 0) + 1;
     if (V.edges && !addressed) {                          // ?edges= names the link types on; a family with none of them is off
         addressed = true;
         const off = Object.keys(KN).filter(f => !Object.entries(D.kinds || {}).some(([t, g]) => g === f && V.edges.includes(t)));
@@ -364,7 +364,7 @@ const arcHue = i => (i * 137.5 + 20) % 360;
 function drawGroups(only) {
     const G = D.grouping, key = b => G.of[b];
     const NAT = /nationality|citizenship/i;                                    /* a person's link to a country: off until the chip asks */
-    const seen = D.edges.filter(([a, b, edge]) => a !== b && eon(edge) && shows(a) && shows(b) && (!only || only.has(a) && only.has(b)));
+    const seen = D.edges.filter(([a, b, edge, , , sp]) => a !== b && eon(edge, sp) && shows(a) && shows(b) && (!only || only.has(a) && only.has(b)));
     const nats = seen.filter(e => NAT.test(e[2])).length;
     const all = F.nat ? seen : seen.filter(e => !NAT.test(e[2]));
     const within = all.filter(([a, b]) => key(a) === key(b)).length;
@@ -455,8 +455,8 @@ function drawTree(T, focus) {
     const up = n => { const c = []; for (let x = n; x; x = x.parent) c.push(x); return c; };
     const line = HAS ? d3.lineRadial().curve(d3.curveBundle.beta(.85)).angle(p => p.a).radius(p => p.r) : null;
     let nchords = 0;
-    for (const [a, b, edge] of D.edges) {
-        if (!at[a] || !at[b] || !eon(edge) || T.links.has(a + '|' + b) || T.links.has(b + '|' + a)) continue;
+    for (const [a, b, edge, , , sp] of D.edges) {
+        if (!at[a] || !at[b] || !eon(edge, sp) || T.links.has(a + '|' + b) || T.links.has(b + '|' + a)) continue;
         const s = at[a], t = at[b];
         let d;
         if (line) {                                    // up from a to the meeting point, down to b
@@ -464,7 +464,7 @@ function drawTree(T, focus) {
             const i = ua.findIndex(x => inb.has(x)), top = ua[i];
             d = line([...ua.slice(0, i + 1), ...ub.slice(0, ub.indexOf(top)).reverse()]);
         } else d = `M${xy(s)}Q${((s.x + t.x) / 2 * .32).toFixed(1)},${((s.y + t.y) / 2 * .32).toFixed(1)} ${xy(t)}`;
-        chords.append(el('svg:path', {'data-a': a, 'data-b': b, 'data-edge': edge, stroke: colour(edge), d},
+        chords.append(el('svg:path', {'data-a': a, 'data-b': b, 'data-edge': edge, style: `stroke:${colour(edge)}`, d},
                          el('svg:title', {}, `${N[a].t} — ${N[b].t} · ${edge}`)));
         nchords++;
     }

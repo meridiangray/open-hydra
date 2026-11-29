@@ -27,13 +27,14 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+from hydra import media as media_mod
 from hydra.build import freshness, gencache
 from hydra.sources import citations
 from hydra.schema import keys, loader as schema
 from hydra.archive import layout, writelock
 from hydra.geo import located
 from hydra.records import scope as scope_mod
-from hydra.universe import identity, layer, pages as pages_mod, table
+from hydra.universe import identity, layer, pages as pages_mod, redirects, table
 
 
 def build(root, *, capture: dict | None = None, pages: bool = True, now: str | None = None, keep_geo: bool = False,
@@ -61,7 +62,9 @@ def _build(root: Path, capture, pages: bool, now, keep_geo: bool, progress, inpu
     rows = table.load(root)
     labels = {str(x) for x in (doc.get("title"), uid, *(doc.get("labels") or [])) if x}
     I = identity.assign(uid, members, rows, labels, keys.load(root))
-    pins = layer.universe_pins(root)
+    pins = {}                                     # a caption pinned on a merged H names the H that holds it now; its own wins
+    for b, t in sorted(layer.universe_pins(root).items(), key=lambda kv: bool((I.hs.get(kv[0]) or {}).get("redirect"))):
+        pins.setdefault(redirects.chain(b, I.hs, rows), t)
     ucolls = layer.collections(root)
     in_scope = None
     if pages:
@@ -196,11 +199,10 @@ def _fill(out: Path, root: Path, canon_out, pgs, report, media) -> None:
                **({"k": [f"{k['ns']}:{k['key']}" for k in p["keys"]]} if p.get("keys") else {}),
                **({"x": 1} if not (p.get("scope") or {}).get("in", True) else {})} for p in pgs]
     (out / "search.json").write_text(json.dumps(search, ensure_ascii=False), encoding="utf-8")
+    store = media_mod.FolderStore(out / Path(layout.UNIVERSE_MEDIA).relative_to(layout.UNIVERSE_PARSED))
     for src, rel in media:
-        dest = out / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if not dest.exists():
-            shutil.copyfile(src, dest)
+        if store.head(rel) is None:
+            store.put(src)
 
 
 def _member_wikis(root: Path) -> list:
@@ -271,7 +273,9 @@ def pages_inputs(root) -> dict:
                       (layout.RULES_DIR, True)):                     # scope.yaml, keys.yaml... shape the pages
         for f in _files_in(root / rel, deep):
             out[f.relative_to(root).as_posix()] = f
-    def named(p) -> str:                                             # relative to the archive, so a copy of it has the same name
+    for name in [n for n in out if n.startswith(layout.WIKIDATA_LAYER + "/")]:
+        del out[name]                                                # the Wikidata layer steers what writes stamp, not the pages
+    def named(p) -> str:                                            # relative to the archive, so a copy of it has the same name
         try:
             return "member:" + Path(os.path.relpath(p, root)).as_posix()
         except ValueError:                                           # another drive: its full path

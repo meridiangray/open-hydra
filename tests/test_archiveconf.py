@@ -8,8 +8,10 @@ import urllib.request
 
 import pytest
 
-from hydra.archive import history, layout
+from hydra.archive import layout
+from hydra.archive.history import store as history
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.pages import archiveconf as ac
 
 from test_wiki import dynasty
@@ -46,7 +48,7 @@ def test_logo_card_and_front_page(root):
     assert ac.read(root)["card"] == {"file": "header-card.svg", "focus": [62.5, 40.0], "title_over": True} or \
         ac.read(root)["card"]["focus"][1] == 40.0
     w = site.Wiki(root)
-    L = site.Links(static=False)
+    L = Links(static=False)
     assert "withlogo" in w.frame(L, "x", "")
     assert "brand/logo.png" in w.frame(L, "x", "")
     home = w.render_home(L)
@@ -59,11 +61,11 @@ def test_logo_card_and_front_page(root):
 
 def test_rail_head_shape_cog_and_icon_buttons(root):
     ac.set_logo(root, PNG, PNG)
-    L = site.Links(static=False)
+    L = Links(static=False)
     html = site.Wiki(root).frame(L, "x", "")
     assert "brand withlogo'" in html and "withlogo round" not in html
     assert "placeholder='Search...'" in html and "Search the archive" not in html
-    assert re.sub(r"<div class=ri>.*?</div>", "", html).count("data-tip=") == 7 and "class=fold" in html and "class=find-ic" in html and "data-tip='Settings'" in html and "class=cog" not in html and "data-tip='Dark mode' aria-label='Dark mode'" in html and "aria-label='Random Page'" in html and ">Random Page<" not in html
+    assert re.sub(r"<div class=ri>.*?</div>", "", html).count("data-tip=") == 6 and "class=fold" in html and "class=find-ic" in html and "data-tip='Settings'" in html and "class=cog" not in html and "aria-label='Random Page'" in html and ">Random Page<" not in html
     ac.save(root, {"rail_shape": "circle"})
     assert ac.read(root)["rail_shape"] == "circle"
     assert "brand withlogo round'" in site.Wiki(root).frame(L, "x", "")
@@ -71,8 +73,8 @@ def test_rail_head_shape_cog_and_icon_buttons(root):
         ac.set_rail_shape(root, "star")
     ac.save(root, {"rail_shape": "square"})
     assert ac.read(root)["rail_shape"] == "square"
-    static = site.Wiki(root).frame(site.Links(static=True), "x", "")
-    assert "class=cog" not in static and "/random" not in static and "data-tip='Dark mode'" in static
+    static = site.Wiki(root).frame(Links(static=True), "x", "")
+    assert "class=cog" not in static and "/random" not in static and "hydraMode" not in static
     assert "style=" not in html.split("class='brand")[1].split(">")[0]                    # no title style: no variables
 
 
@@ -81,16 +83,16 @@ def test_title_style_is_stored_by_difference_and_shown_on_the_rail(root):
     ac.save(root, {"title_style": {"font": "garamond", "size": "1.6", "case": "upper", "tracking": "0.08", "weight": "400", "align": "center"}})
     assert ac.read(root)["title_style"] == {"font": "garamond", "size": 1.6, "tracking": 0.08, "case": "upper"}
     assert "title_style" in (root / layout.UNIVERSE_WIKI).read_text(encoding="utf-8") and "weight" not in (root / layout.UNIVERSE_WIKI).read_text(encoding="utf-8")
-    html = site.Wiki(root).frame(site.Links(static=False), "x", "")
+    html = site.Wiki(root).frame(Links(static=False), "x", "")
     assert "style='--ts-font:Garamond,\"EB Garamond\"" in html and "--ts-size:1.6rem" in html and "--ts-tt:uppercase" in html and "--ts-track:0.08em" in html
     assert "--ts-weight" not in html and "--ts-ai" not in html
-    page = site.Wiki(root).render_archive_settings(site.Links(static=False))
+    page = site.Wiki(root).render_archive_settings(Links(static=False))
     assert "name=ts_font" in page and "name=ts_size" in page and "<option value=garamond data-css" in page and "selected>Garamond" in page
     assert ac.check(root, {"title_style": {"font": "comic"}}) and ac.check(root, {"title_style": {"size": 3}}) and not ac.check(root, {"title_style": {}})
     ac.save(root, {"title_style": {"font": "georgia"}})
-    assert ac.read(root)["title_style"] == {"font": "georgia"} and "--ts-font:Georgia" in site.Wiki(root).frame(site.Links(static=False), "x", "")
+    assert ac.read(root)["title_style"] == {"font": "georgia"} and "--ts-font:Georgia" in site.Wiki(root).frame(Links(static=False), "x", "")
     ac.save(root, {"title_style": {"font": "theme"}})
-    assert ac.read(root)["title_style"] == {} and "--ts-font" not in site.Wiki(root).frame(site.Links(static=False), "x", "")
+    assert ac.read(root)["title_style"] == {} and "--ts-font" not in site.Wiki(root).frame(Links(static=False), "x", "")
     ac.save(root, {"title_style": {}})
     assert ac.read(root)["title_style"] == {} and "title_style" not in (root / layout.UNIVERSE_WIKI).read_text(encoding="utf-8")
 
@@ -157,9 +159,9 @@ def test_front_page_welcome_uses_the_wiki_header(root):
     ac.set_header(root, "Testa Wiki", "")
     ac.rebuild(root)
     w = site.Wiki(root)
-    from hydra.wiki import site as _s
+    from hydra.wiki.links import Links
     from hydra.wiki.pages import landing
-    assert "Welcome to Testa Wiki" in landing.hero(w, _s.Links(static=False))
+    assert "Welcome to Testa Wiki" in landing.hero(w, Links(static=False))
 
 
 def test_server_posts_and_the_slot(root):
@@ -189,7 +191,7 @@ def test_server_posts_and_the_slot(root):
         page = urllib.request.urlopen(f"{url}/settings/archive").read().decode()
         assert "<h1>Archive</h1>" in page and "Add image" in page and "Archive configuration" not in page
         assert "Packages" not in page and "Preview" not in page and "class=ac-head" in page and "ac-col" in page
-        assert "class=ac-rail" in page and "hero front withcard" in page
+        assert "class='ac-rail bm" in page and "hero front withcard" in page
         assert "class=cog href='/settings/archive'" in page and "aria-label='Archive settings'" in page      # the footer cog opens the page
         assert "This archive" not in urllib.request.urlopen(f"{url}/settings").read().decode()   # BN7: removed from Settings
         code, out = post("/archive/save", {"fields": {"about": "A line.", "author": "Ed", "view": "org"}, "card": "clear"})
@@ -234,8 +236,8 @@ def test_save_button_script_finds_its_status_line_outside_the_form(root):
     import re
     from hydra.wiki.look import assets
     w = site.Wiki(root)
-    page = w.render_archive_settings(site.Links(static=False))
-    main = page[page.index("class=ac-main"):page.index("class=ac-col")]
+    page = w.render_archive_settings(Links(static=False))
+    main = page[page.index("class=ac-main"):page.index("class='ac-col")]
     assert "class=say" in page and "class=say" not in main and "id=ac-save" not in main
     js = assets.script("archiveconf.js")
     assert re.search(r"say=\$\('\.say'\)[,;]", js) and "$('.say',form)" not in js
@@ -251,7 +253,7 @@ def test_description_is_stored_in_hydra_yaml_and_shown_on_the_front_page(root):
     assert yaml.safe_load((root / layout.MANIFEST).read_text(encoding="utf-8"))["description"] == text
     assert ac.read(root)["description"] == text
     w = site.Wiki(root)
-    L = site.Links(static=False)
+    L = Links(static=False)
     assert "<p class=desc>First paragraph.\n\nSecond &lt;b&gt;one&lt;/b&gt;.</p>" in landing.hero(w, L)
     assert "<textarea name=description" in w.render_archive_settings(L)
     ac.save(root, {"description": ""})
@@ -263,11 +265,12 @@ def test_archive_page_has_steppers_align_buttons_collections_and_no_theme_or_vie
     ac.save(root, {"title_style": {"align": "right"}})
     assert ac.read(root)["title_style"] == {"align": "right"} and "--ts-ai:flex-end;--ts-ta:right" in ac.title_vars({"align": "right"})
     assert ac.check(root, {"title_style": {"align": "middle"}})
-    page = site.Wiki(root).render_archive_settings(site.Links(static=False))
+    page = site.Wiki(root).render_archive_settings(Links(static=False))
     assert "<select name=theme" not in page and "<select name=view" not in page and "Opens at" not in page
     assert "data-step=0.05" in page and "data-step=0.005" in page and "data-d=1" in page and "data-d=-1" in page
     assert page.count("class=ac-al ") == 3 and "data-v=right" in page and "aria-pressed=true" in page.split("data-v=right")[1][:120]
-    assert "<h2>Title</h2>" in page and "<h2>Collections</h2>" in page and "class=ac-colls" in page
+    assert "<h2>Title</h2>" in page and "<h2>Collections</h2>" not in page and "ac-colls" not in page and page.index("<h2>Title</h2>") < page.index("<h2>Images</h2>")
+    assert "src=''" not in page.split("<h2>Images</h2>")[1]
     from hydra.wiki.look import assets
     js = assets.script("archiveconf.js")
     assert "'theme'" not in js and "wheel" in js

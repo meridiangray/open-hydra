@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-from hydra.archive import history as H
+from hydra.archive.history import store as H, read as history_read, branches, savedialog
 from hydra.archive import layout, writelock
 from hydra.cli import init as hinit
 from hydra.cli import pack as hpack
@@ -57,10 +57,10 @@ def test_restore_refused_while_another_writer_holds_the_lock(arch, monkeypatch):
     t.start()
     held.wait(5)
     try:
-        for call in (lambda: H.restore_to(arch, "HEAD~1", who="desktop"),
-                     lambda: H.discard(arch, files=["collections/case.json"]),
-                     lambda: H.restore(arch, "HEAD~1"),
-                     lambda: H.switch(arch, "main")):
+        for call in (lambda: savedialog.restore_to(arch, "HEAD~1", who="desktop"),
+                     lambda: savedialog.discard(arch, files=["collections/case.json"]),
+                     lambda: branches.restore(arch, "HEAD~1"),
+                     lambda: branches.switch(arch, "main")):
             with pytest.raises(writelock.Busy) as e:
                 call()
             assert e.value.payload["error"] == "busy"
@@ -90,7 +90,7 @@ def test_restore_and_amend_in_turn_each_get_one_step(arch):
     t = threading.Thread(target=writer)
     t.start()
     started.wait(5)
-    rt = threading.Thread(target=lambda: got.update(H.restore_to(arch, "HEAD~1", who="desktop")))
+    rt = threading.Thread(target=lambda: got.update(savedialog.restore_to(arch, "HEAD~1", who="desktop")))
     rt.start()
     time.sleep(0.3)                                           # the restore is waiting for the lock
     assert rt.is_alive()
@@ -102,7 +102,7 @@ def test_restore_and_amend_in_turn_each_get_one_step(arch):
     assert msgs.count("amend p2") == 1 and "before restore" not in msgs
     assert out["step"] and got["snapshot"] and out["step"] != got["snapshot"]
     # the writer's step kept its change; the restore (HEAD~1 as of its turn) put the files back to the amend of p1
-    kept = H.records_at(arch, out["step"], "collections/case.json")
+    kept = history_read.records_at(arch, out["step"], "collections/case.json")
     assert kept["p2"]["properties"]["name"] == ["Bo Two"] and kept["p1"]["properties"]["name"] == ["Ann One"]
     assert read(arch)["p2"]["properties"]["name"] == ["Bo Grant"] and read(arch)["p1"]["properties"]["name"] == ["Ann One"]
     assert not H.dirty(arch)
@@ -111,7 +111,7 @@ def test_restore_and_amend_in_turn_each_get_one_step(arch):
 def test_a_caller_that_holds_the_lock_is_not_blocked(arch):
     with writelock.hold(arch, "caller"):
         write(arch, "case", [P("p1", "Person", name="Changed")])
-        got = H.restore_to(arch, "HEAD")
+        got = savedialog.restore_to(arch, "HEAD")
     assert got["changed"] == ["collections/case.json"]
     assert read(arch)["p1"]["properties"]["name"] == ["Ann Lee"]
 

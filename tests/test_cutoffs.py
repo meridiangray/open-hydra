@@ -4,6 +4,7 @@ import http.client
 import json
 import shutil
 import threading
+import time
 from datetime import date
 from pathlib import Path
 
@@ -18,14 +19,21 @@ from hydra.wiki.views import timelineview as T
 from hydra.wiki.pages import reviewqueue as rq
 
 TODAY = date(2026, 11, 18)
-KEY = "end-pollard-espionage-case:employment-research-analyst"
-KEY2 = "end-pollard-espionage-case:membership-membership-2"
+from tests.conftest import demo_id
+
+P = "pollard-espionage-case"
+ANALYST, ANALYST2, RESEARCH_ANALYST, MEMBERSHIP2 = (demo_id("demo-pollard", k) for k in (
+    "employment-analyst", "employment-analyst-2", "employment-research-analyst", "membership-membership-2"))
+KEY = f"end-{P}:{RESEARCH_ANALYST}"
+ENDED = f"ended:{P}:{ANALYST2}"
+KEY2 = f"end-{P}:{MEMBERSHIP2}"
 
 
 @pytest.fixture(scope="module")
 def pollard(tmp_path_factory, demos):
     dst = tmp_path_factory.mktemp("cut") / "pollard"
     shutil.copytree(demos / "demo-pollard", dst)
+    ubuild.build(dst)                       # the demo's pages can be older than its canon after "Re-mint bespoke ids"
     return dst
 
 
@@ -159,20 +167,20 @@ def test_pollard_has_two_open_links_and_the_other_post_that_ended_is_a_candidate
 
 
 def test_an_answer_is_built_as_inferred_and_never_as_endDate(fresh):
-    rq.answer(fresh, KEY, "1985-11@ended:pollard-espionage-case:employment-analyst-2")
+    rq.answer(fresh, KEY, f"1985-11@{ENDED}")
     rq.answer(fresh, KEY2, "holds")
-    r = rel(fresh, "employment-research-analyst")
-    assert r["inferred"] == {"endDate": "1985-11", "basis": "ended:pollard-espionage-case:employment-analyst-2"}
+    r = rel(fresh, RESEARCH_ANALYST)
+    assert r["inferred"] == {"endDate": "1985-11", "basis": ENDED}
     assert "endDate" not in r                                                       # a judgement, not a stated end
-    assert rel(fresh, "membership-membership-2")["answered"] == "holds" and "endDate" not in rel(fresh, "membership-membership-2")
+    assert rel(fresh, MEMBERSHIP2)["answered"] == "holds" and "endDate" not in rel(fresh, MEMBERSHIP2)
     given, _ = vd.load(fresh)
-    assert given[KEY] == {"end": "1985-11", "basis": "ended:pollard-espionage-case:employment-analyst-2"}
+    assert given[KEY] == {"end": "1985-11", "basis": ENDED}
     assert given[KEY2] == {"state": "holds"}
     assert not any(c["g"] == "end" for c in rq.cards(fresh))                       # answered: no longer open
     said = {d["key"]: d["said"] for d in rq.decided(fresh) if d["g"] == "end"}
     assert said == {KEY: "Until 1985-11", KEY2: "Still holds"}
     rq.answer(fresh, KEY, "clear")                                                  # undo takes the inferred end away
-    assert "inferred" not in rel(fresh, "employment-research-analyst")
+    assert "inferred" not in rel(fresh, RESEARCH_ANALYST)
     assert any(c["key"] == KEY for c in rq.cards(fresh))
 
 
@@ -189,10 +197,10 @@ def test_lint_flags_an_end_decision_whose_record_is_gone_or_malformed(fresh):
     from hydra.build import run as build
     v = fresh / layout.VERDICTS
     v.write_text(v.read_text(encoding="utf-8").rstrip("\n") + "\nend-pollard-espionage-case:gone: {state: holds}\n"
-                 "end-pollard-espionage-case:employment-analyst: {end: soon}\n", encoding="utf-8")
+                 f"end-{P}:{ANALYST}: {{end: soon}}\n", encoding="utf-8")
     codes = {(i["code"], i["where"]) for i in build.build_archive(fresh, write=False)["issues"]}
     assert ("verdicts.dead-pin", "end-pollard-espionage-case:gone") in codes
-    assert ("verdicts.bad-value", "end-pollard-espionage-case:employment-analyst") in codes
+    assert ("verdicts.bad-value", f"end-{P}:{ANALYST}") in codes
 
 
 def test_the_cards_carry_who_post_start_and_candidates(fresh):
@@ -206,7 +214,7 @@ def test_the_cards_carry_who_post_start_and_candidates(fresh):
 # ---- the Timeline reads it -------------------------------------------------------------------------------------
 
 def test_the_timeline_draws_inferred_holds_and_unknown(fresh):
-    rq.answer(fresh, KEY, "1985-11@ended:pollard-espionage-case:employment-analyst-2")
+    rq.answer(fresh, KEY, f"1985-11@{ENDED}")
     rq.answer(fresh, KEY2, "holds")
     w = site.Wiki(fresh)
     pj = next(b for b in w.listed if w.title(b) == "Jonathan Jay Pollard")
@@ -245,7 +253,13 @@ def test_the_review_page_and_its_answer_route(fresh):
         assert call("POST", "/review/answer", {"key": KEY2, "choice": "holds"})[0] == 403                  # no header
         code, raw = call("POST", "/review/answer", {"key": KEY2, "choice": "holds"}, {"X-Hydra-Review": "1"})
         out = json.loads(raw)
-        assert code == 200 and out["ok"] and [c["key"] for c in out["cards"] if c["g"] == "end"] == [KEY]
+        assert code == 200 and out["ok"] and out["building"]                    # written now, rebuilt behind the reader
+        for _ in range(600):                                                    # the page asks until the rebuild is done
+            out = json.loads(call("GET", "/review/state")[1])
+            if not out["building"]:
+                break
+            time.sleep(.1)
+        assert not out["building"] and not out["errors"] and [c["key"] for c in out["cards"] if c["g"] == "end"] == [KEY]
         assert any(d["key"] == KEY2 and d["said"] == "Still holds" for d in out["done"])
         code, raw = call("POST", "/review/answer", {"key": KEY, "choice": "later"}, {"X-Hydra-Review": "1"})
         assert code == 400 and "error" in json.loads(raw)

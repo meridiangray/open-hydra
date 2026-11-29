@@ -8,8 +8,8 @@ This module diffs the two, so the record of which entity types carry which extra
                          "properties": [{type, prop, label, ftm_type, file, wikidata}]}
     table(root=None) -> markdown: the two lists, for docs/notes/ftm-soft-fork.md
 
-`root`: an archive (its own schema files), else the shipped template. A Wikidata code comes from hydra/wdprops (rules/wikidata.yaml
-and EXTRA), the same table every write stamps into `_meta.wd`.
+`root`: an archive (its own schema files), else the shipped template. A Wikidata code comes from hydra/wdprops (the Wikidata layer,
+.hydra/schema/wikidata/, with rules/wikidata.yaml on top), the same table every write stamps into `_meta.wd`.
 """
 from __future__ import annotations
 

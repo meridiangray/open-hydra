@@ -11,21 +11,28 @@
        scrollbar goes). Any other page reads in the page or the document. Only once it overflows: no overflow, the full line. Charts (.vwrap)
        and Review (.rv) have no scroller here. */
     const SCROLLERS = [['.cl-wrap>.cl-list', 1], ['.sp-wrap>.sp-list', 1], ['.dm-wrap>.dm-main', 1], ['.lb>.lb-mid', 0], ['.ac-wrap .panel', 0]];
+    /* a page with two scrollers that read as one (Documents: the list and the workbench text): both lose their bars together, the line follows the one scrolled last */
+    const GROUPS = [['.dc-wrap .dc-rows', '.dc-wrap .dc-scroll']];
     const OUT = '.vwrap,.rv';
+    let last = null;
     const room = el => el ? el.scrollHeight - el.clientHeight : 0;
     const pick = () => {
         if (!tracks) return null;
+        for (const g of GROUPS) {
+            const els = g.map(sel => $(sel)).filter(x => room(x) > 1);
+            if (els.length) return {el: els.includes(last) ? last : els.sort((x, y) => room(y) - room(x))[0], els, kind: 'canvas'};
+        }
         for (const [sel, canvas] of SCROLLERS) {
             const el = [...document.querySelectorAll(sel)].filter(x => room(x) > 1).sort((x, y) => room(y) - room(x))[0];
             if (el) return {el, kind: canvas ? 'canvas' : 'panel'};
         }
         if ($(OUT)) return null;
-        const el = [$('.page'), document.scrollingElement].find(x => x && room(x) > 1 && getComputedStyle(x).overflowY !== 'hidden');
+        const el = [$('.page'), document.body, document.scrollingElement].find(x => x && room(x) > 1 && getComputedStyle(x).overflowY !== 'hidden');
         return el ? {el, kind: 'page'} : null;
     };
     const line = document.createElement('div'), fill = document.createElement('i'), edge = document.createElement('b');
     line.id = 'scrollline'; line.setAttribute('aria-hidden', 'true'); fill.appendChild(edge); line.appendChild(fill);
-    let bar = null, tries = 0, mark = null;
+    let bar = null, tries = 0, marked = [];
     const place = () => {
         if (!bar) return;
         /* the bar's own outer shape, so the line lies on the bar's border and shares its curve at both corners: one curve, not
@@ -38,8 +45,10 @@
     };
     const draw = () => {
         const hit = pick(), el = hit && hit.el, f = el ? Math.min(1, Math.max(0, el.scrollTop / room(el))) : 1;
-        if (mark !== el) { if (mark) mark.removeAttribute('data-sl'); mark = el; }
-        if (el) { if (hit.kind === 'page') el.removeAttribute('data-sl'); else el.setAttribute('data-sl', hit.kind); }      // CSS hides a marked scroller's bar
+        const now = hit ? hit.els || [el] : [];
+        marked.forEach(x => { if (!now.includes(x)) x.removeAttribute('data-sl'); });
+        marked = now;
+        now.forEach(x => { if (hit.kind === 'page') x.removeAttribute('data-sl'); else x.setAttribute('data-sl', hit.kind); });      // CSS hides a marked scroller's bar
         line.classList.toggle('scrolling', !!el);
         fill.style.width = (100 * f).toFixed(2) + '%';
         line.style.setProperty('--f', f.toFixed(4));
@@ -55,10 +64,21 @@
         document.body.appendChild(line);
         draw();
     };
-    document.addEventListener('scroll', soon, {passive: true, capture: true});
+    document.addEventListener('scroll', ev => { last = ev.target; soon(); }, {passive: true, capture: true});
     addEventListener('resize', soon);
     addEventListener('load', soon);
     new MutationObserver(soon).observe($('main') || document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden']});
+    /* B161: while a page navigation is in flight the line runs a short segment along itself, looping, until the new page shows (the
+       new page draws its own line at rest; the old one is gone with the old page). CSS: #scrollline.loading */
+    let loadTimer = 0;
+    const loadOn = () => { line.classList.add('loading'); clearTimeout(loadTimer); loadTimer = setTimeout(() => line.classList.remove('loading'), 10000); };
+    if (window.navigation) {
+        navigation.addEventListener('navigate', ev => {
+            if (ev.hashChange || ev.downloadRequest !== null || new URL(ev.destination.url).origin !== location.origin) return;
+            setTimeout(() => { if (!ev.defaultPrevented) loadOn(); }, 0);
+        });
+    } else addEventListener('beforeunload', loadOn);
+    addEventListener('pageshow', () => line.classList.remove('loading'));
     host();
     }
 })();

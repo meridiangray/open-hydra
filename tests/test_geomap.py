@@ -1,6 +1,7 @@
 """The Map: reading PMTiles, the machine's basemap store (offline, kept tiles, an installed planet), and the
 wiki's /map, its routes and an entry's Map view. No network: the planet is a tiny PMTiles written here."""
 import gzip
+import re
 import json
 import struct
 import threading
@@ -11,6 +12,7 @@ import pytest
 
 from hydra.geo import basemap, pmtiles, register, registerdata
 from hydra.wiki import site
+from hydra.wiki import export
 from hydra.wiki.views import geomap
 from hydra.wiki.look import mapvendor
 
@@ -121,15 +123,31 @@ def test_a_region_install_keeps_every_tile_it_covers(home, monkeypatch, tmp_path
     assert s.prune(0) == out["tiles"] and s.status()["tiles_kept"] == 0
 
 
+def test_satellite_tiles_are_fetched_once_kept_and_never_asked_for_offline(home, monkeypatch):
+    s = basemap.Store()
+    asked = []
+    monkeypatch.setattr(basemap, "_get", lambda url, timeout=30: asked.append(url) or b"JPEGDATA")
+    assert s.imagery(12, 2579, 1757, fetch=False) is None and not asked          # nothing is fetched unless asked for
+    assert s.imagery(12, 2579, 1757) == b"JPEGDATA" and s.imagery(12, 2579, 1757) == b"JPEGDATA"
+    assert asked == [basemap.IMAGERY["url"].format(z=12, x=2579, y=1757)]         # once: the second is the kept one
+    assert (home / "imagery" / "12" / "2579" / "1757.jpg").is_file()
+    s.save_conf(online=False)
+    assert s.imagery(13, 1, 1) is None and len(asked) == 1                         # offline: only what is kept
+    assert s.imagery(basemap.IMAGERY["maxzoom"] + 1, 0, 0) is None and s.imagery(3, 8, 0) is None and len(asked) == 1
+
+
 def test_assets_stay_inside_the_store(home):
     s = basemap.Store()
     s.save_conf(online=False)
     for bad in ("../basemap.json", "fonts/../../x", "tiles/0/0/0.mvt.gz", ""):
         assert s.asset(bad) is None
-    f = home / "assets" / "fonts" / "Noto Sans Regular" / "0-255.pbf"
+    f = home / "assets" / "fonts" / "Noto Sans Italic" / "0-255.pbf"
     f.parent.mkdir(parents=True)
     f.write_bytes(b"glyphs")
-    assert s.asset("fonts/Noto Sans Regular/0-255.pbf") == (b"glyphs", "application/x-protobuf")
+    assert s.asset("fonts/Noto Sans Italic/0-255.pbf") == (b"glyphs", "application/x-protobuf")
+    shipped = s.asset("fonts/Noto Sans Regular/0-255.pbf")                     # the ranges hydra ships come first, kept or not
+    assert shipped[0] == basemap.glyph("Noto Sans Regular", "0-255.pbf") and len(shipped[0]) > 1000
+    assert basemap.glyph("Noto Sans Regular", "../0-255.pbf") == b"" and basemap.glyph("../x", "0-255.pbf") == b""
 
 
 def test_tiles_for_covers_a_box():
@@ -188,14 +206,22 @@ def map_data(base):
 def test_the_map_page_and_its_routes(served):
     root, base, wiki = served
     page, data = map_data(base)
-    assert "id=geomap-stage" in page and "src='/geo/geomap.js'" in page
+    assert "id=geomap-stage" in page and re.search(r"<script type=module src='/a/geomap\.[0-9a-f]{8}\.js'>", page)
     assert "map-report" not in page and "map-basemap" not in page              # no status lines
     gp = data["features"]["features"]
     assert len(gp) == 1 and gp[0]["geometry"]["type"] == "Point" and gp[0]["properties"]["p"] == 1
     assert get(base + "/geo/basemap/14/8128/5421.mvt")[:2] == (200, b"oxford")          # served unzipped
     assert get(base + "/geo/basemap/14/8130/5421.mvt")[0] == 204
     assert get(base + "/geo/basemap/99/0/0.mvt")[0] == 204
-    assert get(base + "/geo/geomap.js")[2] == "text/javascript"
+    js = re.search(r"src='(/a/geomap\.[0-9a-f]{8}\.js)'", page).group(1)
+    assert get(base + js)[2].startswith("text/javascript") and get(base + "/geo/geomap.js")[0] == 404          # one address, content-hashed
+    img = data["imagery"]                                                   # the Layers tab's Satellite: one named source
+    assert img["tiles"] == "/geo/imagery/{z}/{x}/{y}.jpg" and img["maxzoom"] == basemap.IMAGERY["maxzoom"] and "CC BY 4.0" in img["attribution"]
+    kept = basemap.default_home() / "imagery" / "1" / "0" / "0.jpg"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"KEPT")
+    assert get(base + "/geo/imagery/1/0/0.jpg") == (200, b"KEPT", "image/jpeg")
+    assert get(base + "/geo/imagery/99/0/0.jpg")[0] == 204 and get(base + "/geo/imagery/1/0/x.jpg")[0] == 404
     assert get(base + "/geo/vendor/site.py")[0] == 404 and get(base + "/geo/assets/../x")[0] == 404
     assert json.loads(get(base + "/geo/basemap.json")[1])["planet"]
     assert "href='/atlas'" in get(base + "/")[1].decode()
@@ -206,7 +232,7 @@ def test_entries_known_only_by_country_are_drawn_as_its_outline(served):
     _, data = map_data(base)
     sa = data["countries"]["sa"]
     assert sa["t"] == "Saudi Arabia" and len(sa["e"]) == 2 and sa["at"] == [44.6, 24.2]
-    assert data["outlines"] == "/geo/register/adm0.json" and "Natural Earth" in data["attribution"]
+    assert data["outlines"] == "/geo/register/adm0.json" and "Natural Earth" in data["credits"]["countries"]
     code, body, ctype = get(base + data["outlines"])
     shapes = {f["properties"]["cc"]: f["geometry"] for f in json.loads(body)["features"]}
     assert code == 200 and ctype == "application/json" and shapes["sa"] == box(36, 16, 55, 32)
@@ -241,7 +267,7 @@ def test_an_entry_page_links_to_the_map_but_holds_none(served):
 
 def test_the_static_site_has_no_map(served, tmp_path):
     root, base, wiki = served
-    out, _ = site.site(root, tmp_path / "static")
+    out, _ = export.site(root, tmp_path / "static")
     assert not any("geomap" in f.read_text(encoding="utf-8") for f in out.glob("*.html"))
 
 

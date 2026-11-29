@@ -10,6 +10,7 @@ import pytest
 
 from hydra.geo import aspects, bind, conf as gconf, located, query, register, registerdata
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.pages import geopost
 
 from test_geo import P, make
@@ -163,7 +164,7 @@ def test_a_pick_is_previewed_then_written_and_a_replacement_removes_the_old_geol
     ask = {"entity": "Ambassador to Eastland", "role": "posting", "register": "iso3166:EL"}
     assert call("POST", "/geo/site", ask, header=False)[0] == 403
     code, pre = call("POST", "/geo/site", ask)
-    assert code == 200 and pre["lines"][0] == "Posting: Eastland" and "It becomes the main place" in pre["lines"]
+    assert code == 200 and pre["lines"][0] == "Posting: Eastland = main place"
     assert not geolinks(post)                                                   # a preview writes nothing
     code, done = call("POST", "/geo/site", {**ask, "confirm": True})
     assert code == 200 and done["written"] == 2 and done["primary"][0]["role"] == "posting" and len(geolinks(post)) == 1
@@ -216,13 +217,13 @@ def test_starring_a_chip_is_set_primary_and_auto_puts_the_order_back(server, pos
 def test_the_atlas_carries_each_entrys_aspects_and_the_editor_switch(server, post):
     _, w = server
     from hydra.wiki.views import geomap
-    m = geomap.model(w, site.Links(static=False))
+    m = geomap.model(w, Links(static=False))
     assert m["edit"] is True and m["aspects"]["Position"] == ["home", "posting", "seat", "jurisdiction"]
     assert m["roleIcons"]["posting"] == "globe" and m["levels"]["adm1"] == "Region"
     amb = next(x for x in m["entities"].values() if x["t"] == "Ambassador to Eastland")
     assert [a["r"] for a in amb["asp"]] == ["home", "posting", "seat", "jurisdiction"]
     assert amb["asp"][0]["fill"][0]["d"] == 1
-    assert geomap.model(w, site.Links(static=True))["edit"] is False
+    assert geomap.model(w, Links(static=True))["edit"] is False
 
 
 def test_geopost_refuses_before_it_reaches_the_writers(post):

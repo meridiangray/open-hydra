@@ -2,7 +2,7 @@
 says what it carries. The page's stylesheet never styles the rail, and the rail's never styles the page."""
 import re
 
-from hydra.wiki import site
+from hydra.wiki import export
 from hydra.wiki.look import assets
 
 from test_wiki import dynasty
@@ -45,7 +45,7 @@ def test_every_minirail_rule_is_under_the_component():
 
 def test_every_page_links_the_rail_before_what_it_carries(tmp_path):
     root = dynasty(tmp_path)
-    out, _ = site.site(root, tmp_path / "out")
+    out, _ = export.site(root, tmp_path / "out")
     page = (out / "index.html").read_text(encoding="utf-8")
     assert "<link rel=stylesheet href='a/minirail.css'>" in page
     assert page.index("<script src='a/minirail.js'>") < page.index("<script src='a/act.js'>")
@@ -55,11 +55,7 @@ def test_every_page_links_the_rail_before_what_it_carries(tmp_path):
 def test_the_rail_has_two_variants_and_no_bar():
     js = assets.text("minirail.js")
     assert "'embedded'" in js and "'bar'" not in js and "'top'" not in js
-    assert "#hydra-act.embedded" in assets.text("minirail.css")
-    from pathlib import Path
-    import hydra
-    chrome = (Path(hydra.__file__).parent / "desktop" / "chrome.js").read_text(encoding="utf-8")
-    assert "window-rail" not in chrome and "window-archives" in chrome and ".window-profile[data-rail]" in chrome
+    assert "#hydra-act.embedded" in assets.text("minirail.css")       # the window bar's side: hydra-desktop's tests
 
 
 def test_suggestion_lists_stay_hidden_when_hidden():
@@ -67,3 +63,16 @@ def test_suggestion_lists_stay_hidden_when_hidden():
     css = assets.text("minirail.css")
     assert ".sg-win .sg-list[hidden]" in css and ".sg-win .sg-added[hidden]" in css
     assert css.index(".sg-win .sg-list[hidden]") > css.index(".sg-win .sg-list{display:flex")
+
+
+def test_pill_items_are_defined_once_and_kept_as_one_list():
+    """B69: the pill's items live in act.js's ITEMS; the person's order is one machine pref; Settings reads, never repeats, them."""
+    from hydra.wiki.pages import uiprefs
+    act, mini, setjs = assets.text("act.js"), assets.text("minirail.js"), assets.text("minirailset.js")
+    assert uiprefs.scope("hydra-minirail-items") == "machine"
+    assert "TABS3" not in act and "const ITEMS = [" in act and "ITEM_MAX = 5" in act
+    for item in ("transform", "enrich", "find", "rename"):
+        assert f"id: '{item}'" in act
+    assert "id: 'chat'" not in act and "hydra-minirail-items" in mini             # Chat is the anchor, not an item; the self-heal knows the key
+    assert "HydraAct" in setjs and "Transform" not in setjs                       # Settings asks act.js what the items are
+    assert ".mr-panel" in assets.text("minirail.css") and "mr-dots" not in act    # the items past the fifth sit in the › More panel, one list

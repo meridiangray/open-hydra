@@ -5,10 +5,13 @@ decisions already made, so the page can answer the one and undo the other.
 turns each into the card the page draws (assets/review.html), so /review.json is the archive's own
 queue, not a sample.
 
-    cards(root)   -> [{g, type, key, ...}]   g: merge | ref | place | arch | end | stale | contra | broken
+    cards(root)   -> [{g, type, key, ...}]   g: merge | ref | place | arch | end | stale | contra | broken | questions
     decided(root) -> [{key, q, said, ...}]   every decision in .hydra/review/, as the page lists it
     answer(root, key, choice)                 `hydra-ctl answer`, then the archive and its pages rebuilt;
                                               choice "clear" removes the decision wherever it is written
+
+g `questions`: what an agent asked the person (`ask_person`, .hydra/review/questions.yaml). Its answer is the
+`answer_question` operation: choice `<n>` (its option n), `text:<words>`, `dismiss`, or `clear` (open it again).
 """
 from __future__ import annotations
 
@@ -19,12 +22,18 @@ from pathlib import Path
 from hydra.shape import archetypes as A
 from hydra.schema import loader as hschema, dates
 from hydra.archive import layout, resources
+from hydra.records import entities, stubs
 from hydra.text import a as article
 from hydra.review import todo, verdicts as vd
-from hydra.review import cutoffs, missing
+from hydra.review import cutoffs, ids, missing
+from hydra.enrich import enrichlog, suggest
 from hydra.review import decide
-from hydra.review.decide import ARCH, _answer_arch, _answer_date, _open_arch, _pages, answer  # noqa: F401  (moved down; names kept)
-from hydra.wiki.views import methods as views
+from hydra.review.decide import ARCH, _answer_arch, _answer_date, _open_arch, _pages  # noqa: F401  (moved down; names kept)
+from hydra.review import questions as Q
+from hydra.api import questions as qapi, sources as hsources
+from hydra.api.ctx import Ctx
+from hydra.api.errors import ApiError
+from hydra.wiki.views import pagectx
 from hydra.wiki.look import icons
 
 SKIP = {"alias", "weakAlias", "sourceUrl", "publisherUrl", "notes", "description", "sources", "keywords"}     # not what tells two entities apart
@@ -73,11 +82,11 @@ def _show_one(prop: str, raw: str, nodes: dict) -> str:
     """One recorded value as the wiki says it (html): a country as flag and name, a coded value by its label, a date as
     the wiki writes it, a record id as the entity's name."""
     schema, kind = _ptype(prop)
-    code = views.STD.kind_of(schema, prop, kind) if schema else None
+    code = pagectx.STD.kind_of(schema, prop, kind) if schema else None
     if code == "country":
-        return views.country_html(raw)
+        return pagectx.country_html(raw)
     if code:
-        return html.escape(views.coded(code, raw))
+        return html.escape(pagectx.coded(code, raw))
     if kind == "date":
         return html.escape(str(dates.show(raw, None)))
     if kind == "entity" and raw in nodes:
@@ -121,12 +130,110 @@ def cards(root) -> list[dict]:
             out.append({"g": g, "type": "orphan", "key": r["id"], "q": _question(r) or str(r.get("message") or r["rel"]),
                         "why": str(r.get("message") or "") if g == "broken" else "", "was": st,
                         "facts": [["Status", html.escape(st)]]})
+    out += question_cards(root)
     return out
+
+
+# ---- questions an agent asked the person (hydra/review/questions.py) --------------------------------------------------
+
+def _records_seen(root: Path, ids: list[str]) -> dict[str, dict]:
+    """{record id: {name, schema, h}} for the records the questions name: an entity by its page's title (h, its H body),
+    a relationship by its type and the names at its ends (from the last build's claims)."""
+    want = {i.split(":", 1)[-1] for i in ids}
+    if not want:
+        return {}
+    out: dict[str, dict] = {}
+    for row in entities.built(root).rows or resources.read_jsonl_kept(root / layout.CANON):
+        if row.get("redirect"):
+            continue
+        for m in row.get("members") or ():
+            rid = m.split("/", 1)[-1].split(":", 1)[-1]
+            if rid in want and rid not in out:
+                out[rid] = {"name": row.get("title") or rid, "schema": row.get("schema") or "", "h": row.get("body")}
+    rest = want - set(out)
+    if rest:
+        ends: dict = defaultdict(list)
+        schema: dict = {}
+        for r in resources.read_jsonl_kept(root / layout.CLAIMS_JSONL):
+            rid = str(r.get("record") or r.get("entity") or "").split(":", 1)[-1]
+            if rid not in rest:
+                continue
+            schema.setdefault(rid, r.get("schema") or "")
+            if r.get("prop") not in SKIP and _ptype(r["prop"])[1] == "entity" and str(r["value"]) not in ends[rid]:
+                ends[rid].append(str(r["value"]))
+        for rid in rest & set(schema):
+            out[rid] = {"name": " · ".join(ends[rid]) or rid, "schema": schema[rid], "h": None}
+    return out
+
+
+def _source_title(root: Path, sid: str | None) -> str:
+    if not sid:
+        return ""
+    try:
+        hit = hsources.find_entry(hsources.source_entries(root), sid)
+    except (OSError, ValueError):
+        hit = None
+    props = (hit or {}).get("properties") or {}
+    return str((props.get("title") or props.get("name") or [sid])[0])
+
+
+def question_cards(root) -> list[dict]:
+    """The open questions, as cards: the question, what the asker would do, the records (an entity links to its page),
+    the quote with its source and page, and the options."""
+    root = Path(root)
+    rows = Q.open_(root)
+    if not rows:
+        return []
+    seen = _records_seen(root, [r for q in rows for r in q.get("records") or ()])
+    out = []
+    for q in rows:
+        recs = [{"id": r, **(seen.get(r.split(":", 1)[-1]) or {"name": r, "schema": "", "h": None})} for r in q.get("records") or ()]
+        ent = next((x["h"] for x in recs if x["h"]), None)
+        out.append({"g": "questions", "type": "ask", "key": q["id"], "q": q["question"], "why": q.get("suggestion") or "",
+                    "recs": recs, "quote": q.get("quote") or "", "page": q.get("page"),
+                    "src": _source_title(root, q.get("source")), "opts": q.get("options") or [],
+                    **({"ent": {"body": ent}} if ent else {})})
+    return out
+
+
+def answer(root, key: str, choice: str) -> str:
+    """Record one answer from the page: a question an agent asked through `answer_question` (one history step, no
+    rebuild: a question changes no record), anything else as decide.answer does."""
+    if isinstance(key, str) and key.startswith(Q.PREFIX):
+        return answer_question(root, key, choice)
+    return decide.answer(root, key, choice)
+
+
+def answer_question(root, key: str, choice: str) -> str:
+    """`<n>` its option n, `text:<words>`, `dismiss`, or `clear` (open it again)."""
+    choice = str(choice or "")
+    if choice == "clear":
+        args = {"id": key, "action": "reopen"}
+    elif choice == "dismiss":
+        args = {"id": key, "action": "dismiss"}
+    elif choice.startswith("text:"):
+        args = {"id": key, "text": choice[len("text:"):]}
+    elif choice.isdigit():
+        opts = (Q.find(root, key) or {}).get("options") or []
+        if not 1 <= int(choice) <= len(opts):
+            raise ValueError(f"{key} has no option {choice}")
+        args = {"id": key, "choice": opts[int(choice) - 1]}
+    else:
+        raise ValueError("an answer is an option's number, text:<words>, dismiss or clear")
+    try:
+        out = qapi.answer_op(Ctx(Path(root), actor="person", confirm=True), args)
+    except ApiError as e:
+        raise ValueError(e.message) from None
+    r = out.get("result") or {}
+    bad = (r.get("did") or {}).get("error")
+    if bad:                                              # the answer is kept; the option's write did not happen: said, not hidden
+        return f"{r.get('said') or 'Answered'}; not done: {bad}"
+    return r.get("said") or ("Opened again" if args.get("action") == "reopen" else "")
 
 
 def arch_cards(root) -> list[dict]:
     """An entry that fits an archetype and nobody has said yes or no to: is it one? An entry that fits several
-    is one card (key arch-<body>--*) listing each, with Both and Neither."""
+    is one card (key arc-<body>--*) listing each, with Both and Neither."""
     root = Path(root)
     open_ = _open_arch(root)
     if not open_:
@@ -183,17 +290,15 @@ def _question(row: dict) -> str:
 
 def _sug_question(root, key: str, title) -> str:
     body, _, sid = key[len("sug-"):].partition(".")
-    from hydra.enrich import suggest  # lazy: startup
     try:
         labels = {e["id"]: e["label"] for e in suggest.enrichers(root)}
     except (OSError, ValueError, SystemExit):
         labels = {}
-    rule = sid.partition(".")[0]
+    rule = suggest.rule_of(sid)
     return f"Offer “{labels.get(rule) or rule.title()}” for {title(body)}?"
 
 
 def _hide_question(root, key: str, title) -> str:
-    from hydra.enrich import enrichlog  # lazy: startup
     body, _, eid = key[len(enrichlog.HIDE):].partition(".")
     row = next((r for r in enrichlog.read(root, body) if r["id"] == eid), {})
     src = row.get("source") or {}
@@ -209,25 +314,26 @@ def decided(root) -> list[dict]:
     rows = resources.review_rows(root)
     nodes = resources.declared_nodes(root)
     cap = lambda rid: (nodes.get(rid) or {}).get("caption") or rid
-    titles = {p.get("body"): p.get("title") for p in resources.read_jsonl_kept(root / layout.UNIVERSE_PARSED / "pages.jsonl")}         if any(k.startswith(("geo-", "sug-", "hide-")) for k in given) else {}
+    titles = {b: p.get("title") for b, p in entities.catalog(root).pages.items()} \
+        if any(k.startswith(("geo-", "sug-", vd.HIDE)) for k in given) else {}
     title = lambda b: titles.get(b) or b                  # an entity by its H body (geo-H-<body>)
     out = []
     for key, v in sorted(given.items()):
         row = rows.get(key) or {}
         st = vd.status(v) if not key.startswith(vd.PIN_PREFIXES) else None
-        if key.startswith("merge-"):
+        if key.startswith(ids.MERGE):
             g, said = "merge", {"confirmed": "The same entity", "rejected": "Different entities"}.get(st, st)
-        elif key.startswith("place-"):
+        elif key.startswith(ids.PLACE):
             g, said = "place", {"confirmed": "Yes, placed there", "rejected": "No, not there"}.get(st, st)
         elif key.startswith("ref-"):
             g, said = "ref", "Names nothing here" if v == "none" else cap(str(v))
         elif key.startswith("cap-"):
             g, said = "cap", f"Shown as “{v}”"
-        elif key.startswith("stub-"):
+        elif key.startswith(stubs.KEY):
             g, said = "stub", f"Made {article(str(v))}"
         elif key.startswith("sug-"):                       # sug-<H body>.<suggestion id>: a dismissed suggestion
             g, said = "sug", "Not wanted"
-        elif key.startswith("hide-"):                      # hide-<H body>.<ledger id>: what an enrichment added, kept off the page
+        elif key.startswith(vd.HIDE):                      # hdn-<H body>.<ledger id>: what an enrichment added, kept off the page
             g, said = "hide", "Hidden"
         elif key.startswith(("end-", missing.KEY)):        # listed from review/cutoffs.py and review/missing.py below
             continue
@@ -235,7 +341,7 @@ def decided(root) -> list[dict]:
             g, said = "geo", "Drawn by " + ", ".join(title(b) for b in str(v).split(",") if b)
         else:
             g, said = "other", str(st or v)
-        q = _question(row) or {"cap": f"Which name shows for {key[4:]}?", "stub": f"Is “{key[5:]}” an entity?",
+        q = _question(row) or {"cap": f"Which name shows for {key[4:]}?", "stub": f"Is “{key[len(stubs.KEY):]}” an entity?",
                                "geo": f"Where is {title(key[6:])} drawn first?"}.get(g) \
             or (_sug_question(root, key, title) if g == "sug" else _hide_question(root, key, title) if g == "hide" else key)
         out.append({"key": key, "g": g, "q": q, "said": said, "gone": not row and g in ("merge", "place", "ref"),
@@ -244,6 +350,8 @@ def decided(root) -> list[dict]:
     live = {x["key"] for x in ends}
     ends += [{"key": k, "g": "end", "q": k, "said": "Until " + v["end"] if v.get("end") else v["state"].capitalize(), "gone": True, "stale": False}
              for k, v in sorted(given.items()) if k.startswith("end-") and k not in live and vd.valid(k, v)]
-    return out + ends + missing.decided(root) + _arch_decided(root)
+    asked = [{"key": q["id"], "g": "questions", "q": q["question"], "said": Q.said(q), "gone": False, "stale": False}
+             for q in Q.closed(root)]
+    return out + ends + missing.decided(root) + _arch_decided(root) + asked
 
 

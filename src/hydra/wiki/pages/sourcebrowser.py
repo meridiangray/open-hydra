@@ -8,7 +8,7 @@ import re
 from collections import defaultdict
 from urllib.parse import unquote, urlsplit
 
-from hydra.sources import citations, provenance
+from hydra.sources import citations, kinds, provenance
 from hydra.schema import loader as schema
 from hydra.archive import layout, resources
 from hydra.wiki.look import assets, icons
@@ -25,6 +25,24 @@ def safe_url(value):
 def is_record(page) -> bool:
     """True for a source record (a document, article or page kept as a source), not an entity a source backs."""
     return schema.is_a(page["schema"], "Document") or page["schema"] in ("Article", "Page", "Pages")
+
+
+def hints(wiki, body, page) -> dict:
+    """The fields of a kept document that say what kind it is (hydra/sources/kinds.py)."""
+    got = {p: values(wiki, body, p) for p in ("sourceKind", "identifiers", "sourceUrl", "publisher", "author", "publishedAt", "title", "mimeType", "fileName")}
+    return {**got, "title": got["title"] or [page["title"]], "schema": page["schema"]}
+
+
+def is_wikipedia(doc) -> bool:
+    """B98: a catalogue source that is a Wikipedia article: its family is Wikipedia (any language, by URL or publisher)."""
+    return str(doc.get("group") or "").startswith("Wikipedia") or provenance.origin(doc.get("url") or "") == "wikipedia.org"
+
+
+def wikipedia_bodies(wiki) -> set:
+    """B98: the pages of the Wikipedia sources, for the lists that are drawn per request (search)."""
+    if not hasattr(wiki, "_wp_bodies"):
+        wiki._wp_bodies = {d["body"] for d in wiki.source_catalog["documents"] if d.get("wp") and d.get("body")}
+    return wiki._wp_bodies
 
 
 def catalog(wiki):
@@ -46,9 +64,9 @@ def catalog(wiki):
             page = wiki.pages.get(body)
             first = lambda prop: str(wiki.first(body, prop) or "") if page else ""
             url, publisher_url = safe_url(first("sourceUrl")), safe_url(first("publisherUrl"))
-            documents[key] = {**blank(key, page["title"] if page else title or "Unresolved document",
+            documents[key] = {**blank(key, page["title"] if page else title or "Untitled",
                                       "saved" if page else "unresolved",
-                                      provenance.family(first("publisher"), url or publisher_url) or "Kept documents",
+                                      provenance.family(first("publisher"), url or publisher_url) or kinds.label(wiki.root, kinds.of(wiki.root, hints(wiki, body, page) if page else {})),
                                       url),
                               "body": body if page else "", "publisher": first("publisher"),
                               "published": first("publishedAt") or first("publicationDate"), "retrieved": first("retrievedAt"),
@@ -66,7 +84,7 @@ def catalog(wiki):
             parts = urlsplit(url) if url else None
             title = unquote(parts.path.rstrip("/").rsplit("/", 1)[-1]).replace("_", " ").replace("-", " ") if parts else str(raw)
             documents[key] = blank(key, title or provenance.origin(url), "link",
-                                   provenance.family("", url) or "Other references", url)
+                                   provenance.family("", url) or "Unlinked", url)
         return key
 
     for body in sorted(wiki.listed):
@@ -92,8 +110,8 @@ def catalog(wiki):
             for d in citation.get("docs") or []:
                 key = saved(d["h"], d.get("title")) if d.get("h") else None
                 if not key:
-                    key = "unresolved:" + str(d.get("title") or "Unknown document")
-                    documents.setdefault(key, blank(key, d.get("title") or "Unknown document", "unresolved", "Unresolved references"))
+                    key = "unresolved:" + str(d.get("title") or "Untitled")
+                    documents.setdefault(key, blank(key, d.get("title") or "Untitled", "unresolved", "Unresolved"))
                 at[key] = d.get("at") or ""
             for url in citation.get("urls") or []:
                 at.setdefault(linked(url), "")
@@ -110,6 +128,7 @@ def catalog(wiki):
         }
     title = lambda b: entries[b]["title"].casefold()
     for doc in documents.values():
+        doc["wp"] = is_wikipedia(doc)                  # B98: the one fact Settings > Wikipedia hides by
         for c in doc["cites"].values():
             c["es"].sort(key=title)
         doc["cites"] = sorted(doc["cites"].values(), key=lambda c: (title(c["es"][0]), c["at"], c["what"]))
@@ -249,7 +268,7 @@ def _claims(wiki) -> dict:
     """{entity: {prop: [values]}} for the properties a source is described by, read once from the build's claims:
     the infobox leaves out a summary, and FollowTheMoney hides the processing fields."""
     if not hasattr(wiki, "_source_claims"):
-        want = {*READER, *(k for k, _ in MACHINE)}
+        want = {*READER, *(k for k, _ in MACHINE), "importKey"}      # importKey: documentspage.py names the source's archive app from it
         out: dict = {}
         for c in resources.read_jsonl(wiki.root / layout.CLAIMS_JSONL):
             if c.get("prop") in want and c.get("value") not in (None, ""):
@@ -318,15 +337,17 @@ def cite_html(wiki, L, d, at="") -> str:
     return f"<span class=cite>{kind_icon(wiki, d)}<span>{head}“{name}{'' if title.endswith(('.', '?', '!')) else '.'}” {tail}{ext}</span></span>"
 
 
-def source_page(wiki, L, p) -> str:
-    """The page of a kept source: a catalogue card, then what cites it, entity by entity; the machine fields in a
-    folded File block, in Editor view only."""
+def card_html(wiki, d, facts=()) -> str:
+    """A kept source's catalogue card (kind, who and when, link, summary, rows). `facts`: (label, html) rows to add; given
+    them, the author, publisher, date and language are rows too, each named (the Documents page's Local tab)."""
     from html import escape as e
-    body = p["body"]
-    d = fields(wiki, body)
     k = kind_of(d)
     meta = [x for x in (d["author"], d["publisher"], day(d["publishedAt"]), d["language"]) if x]
     rows = []
+    if facts:
+        rows = [(a, e(b)) for a, b in (("Author", d["author"]), ("Publisher", d["publisher"]), ("Published", day(d["publishedAt"])),
+                                       ("Language", d["language"])) if b]
+        meta = []
     if d["accessNumber"]:
         rows.append(("Call number", e(d["accessNumber"])))
     if d["duration"]:
@@ -337,12 +358,22 @@ def source_page(wiki, L, p) -> str:
         rows.append(("Keywords", "".join(f"<span class=srcs-tag>{e(x.strip())}</span>" for x in d["keywords"].split(";") if x.strip())))
     link = (f"<p class=sc-link><a href='{e(d['url'], quote=True)}' rel=noreferrer>{icons.svg(wiki.root, 'link', 14)}"
             f"<span>{e(urlsplit(d['url']).hostname or d['url'])}</span></a></p>") if d["url"] else ""
-    card = ("<section class=src-card>"
+    rows += list(facts)
+    summary = f"<div class=sc-sum><b>Summary</b><p>{e(d['summary'])}</p></div>" if d["summary"] else ""
+    table = f"<dl class=sc-rows>{''.join(f'<dt>{a}</dt><dd>{b}</dd>' for a, b in rows)}</dl>" if rows else ""
+    return ("<section class=src-card>"
             f"<div class=sc-kind>{kind_icon(wiki, d, 16)}<span>{e(k['label'] if k else 'Source')}</span></div>"
             + (f"<p class=sc-by>{' · '.join(e(x) for x in meta)}</p>" if meta else "") + link
-            + (f"<div class=sc-sum><b>Summary</b><p>{e(d['summary'])}</p></div>" if d["summary"] else "")
-            + (f"<dl class=sc-rows>{''.join(f'<dt>{a}</dt><dd>{b}</dd>' for a, b in rows)}</dl>" if rows else "")
-            + "</section>")
+            + (table + summary if facts else summary + table) + "</section>")
+
+
+def source_page(wiki, L, p) -> str:
+    """The page of a kept source: a catalogue card, then what cites it, entity by entity; the machine fields in a
+    folded File block, in Editor view only."""
+    from html import escape as e
+    body = p["body"]
+    d = fields(wiki, body)
+    card = card_html(wiki, d)
     cat = next((x for x in wiki.source_catalog["documents"] if x["body"] == body), None)
     by: dict[str, list] = {}
     for c in (cat or {}).get("cites") or []:

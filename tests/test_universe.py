@@ -18,6 +18,7 @@ from hydra.cli import pack as hpack
 from hydra.review.verdicts import set_verdict
 from hydra.universe import build, hid, layer, members, review, table
 from hydra.wiki import site
+from hydra.wiki import export
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
 
@@ -110,7 +111,7 @@ def test_merge_reject_split_and_flags(uni):
 def test_published_h_survives_a_new_anchor_and_an_upstream_pin(uni):
     case, tmp = uni
     build.build(case)
-    out, emitted = site.site(case, tmp / "site")
+    out, emitted = export.site(case, tmp / "site")
     assert review.publish(case, emitted) == len(emitted)
     cy = by_title(case, "Cy Vale")[0]
     reg2 = archive(tmp / "reg2", "reg", [P("r9", "Person", name="Cy Vale", idNumber="X1", birthDate="1970"),
@@ -132,7 +133,7 @@ def test_redirect_and_orphan(uni):
     api = archive(tmp / "api", "api", [P("z1", "Person", name="Zed Only")])
     members.link(case, api, "api")
     build.build(case)
-    _, emitted = site.site(case, tmp / "site")
+    _, emitted = export.site(case, tmp / "site")
     review.publish(case, emitted)
     build.build(case)
     bo = by_title(case, "Bo Grant")
@@ -190,7 +191,7 @@ def test_pack_carries_both_layers_and_hydra_reads_it(uni):
     build.build(case)
     out, _, _ = hpack.pack(case, tmp / "pollard.hydra", with_parsed=False)
     index = json.loads(zipfile.ZipFile(out).read(hpack.PACK_INDEX))
-    assert index["format"] == 1 and index["layers"] == ["archive", "universe"] and "reg.hydra" in index["members"]
+    assert index["format"] == 2 and index["layers"] == ["archive", "universe"] and "reg.hydra" in index["members"]
     assert not any(n.startswith(layout.UNIVERSE_PARSED) for n in index["files"])
     dest, _ = hpack.unpack(out, tmp / "opened")
     build.build(dest)

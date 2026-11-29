@@ -1,16 +1,18 @@
-"""Format 3: each row of notes/format-3.md's table, and `hydra-ctl upgrade` that moves a format-2 archive onto it."""
+"""Format 3: each row of notes/format-3.md's table, and `hydra-ctl upgrade` that moves a format-2 archive on (to format 4,
+whose own steps are tests/test_format4.py)."""
 import json
 
 import pytest
 import yaml
 
 from _template import copy_template  # noqa: E402
-from hydra import cli  # noqa: E402
+from hydra import cli, media  # noqa: E402
 from hydra.shape import archetypes  # noqa: E402
 from hydra.checks import lint  # noqa: E402
 from hydra.build import run as build  # noqa: E402
 from hydra.schema import loader as schema  # noqa: E402
-from hydra.archive import history, layout, manifest, resources  # noqa: E402
+from hydra.archive import layout, manifest, resources  # noqa: E402
+from hydra.archive.history import store as history  # noqa: E402  # noqa: E402
 import test_fold as t  # noqa: E402
 
 
@@ -48,10 +50,10 @@ def old(new):
     return new, names
 
 
-def test_the_format_is_3_and_a_new_archive_is_stamped_with_it(tmp_path):
-    assert layout.FORMAT_VERSION == 3
+def test_the_format_is_4_and_a_new_archive_is_stamped_with_it(tmp_path):
+    assert layout.FORMAT_VERSION == 4
     assert cli.main(["init", str(tmp_path / "n"), "--name", "n"]) == 0
-    assert resources.archive_format(tmp_path / "n") == 3
+    assert resources.archive_format(tmp_path / "n") == 4
     assert not (tmp_path / "n" / "session").exists()
 
 
@@ -100,7 +102,7 @@ def test_universe_archetype_decisions_are_arch_lines_in_the_verdicts(new):
     aid = next(iter(defs))
     archetypes.decide(new, "7mh311qfyh8v", aid, "yes")
     doc = yaml.safe_load((new / layout.UNIVERSE_VERDICTS).read_text(encoding="utf-8"))
-    assert doc == {"arch-H-7mh311qfyh8v": {aid: "yes"}}
+    assert doc == {"arc-H-7mh311qfyh8v": {aid: "yes"}}
     assert archetypes.decisions(new) == {"7mh311qfyh8v": {aid: "yes"}}
     assert not (new / "universe" / "review" / "archetypes.yaml").exists()
     archetypes.decide(new, "7mh311qfyh8v", aid, "clear")
@@ -111,21 +113,23 @@ def test_a_hint_sets_badges_as_a_list(new):
     from hydra.shape import rules
     assert rules.rule_set({"set": {"badges": ["crown"]}}) == {"badges": ["crown"]}
     assert rules.rule_set({"set": {"badges": "crown"}}) == {"badges": ["crown"]}
-    assert rules.rule_set({"set": {"badge": "crown"}}) == {"badges": ["crown"]}      # format 2's name: read, so an old archive shows
+    assert rules.rule_set({"set": {"badge": "crown"}}) == {}                          # format 2's name: not read (upgrade moves it)
     write(new, layout.HINTS, "hints:\n  - match: {schema: Person}\n    set:   {badge: crown}\n")
     assert any(i["code"] == "hints.shape" for i in lint.check(new))                   # ...but format 3 says so
     write(new, layout.HINTS, "hints:\n  - match: {schema: Person}\n    set:   {badges: [crown]}\n")
     assert not any(i["code"] == "hints.shape" for i in lint.check(new))
 
 
-def test_a_format_2_archive_opens_to_read_and_says_how_to_move_it(old):
+def test_a_format_2_archive_is_refused_and_says_how_to_move_it(old):
     root, _ = old
     with pytest.raises(SystemExit, match=r"format 2.*hydra-ctl upgrade"):
         resources.archive(root)                                        # a command that writes
-    assert resources.archive(root, read_only=True) == root             # one that reads
+    with pytest.raises(SystemExit, match=r"format 2.*hydra-ctl upgrade"):
+        resources.archive(root, read_only=True)                        # and one that reads
+    assert resources.archive(root, older=True) == root                 # the upgrade itself
     assert [i["code"] for i in lint.check(root) if i["code"] == "archive.old-format"] == ["archive.old-format"]
     from hydra.archive import manifest as m
-    assert m.prefix_conf(root)["collections"]                          # prefixes still come from manifest.json
+    assert not m.prefix_conf(root)["collections"]                      # manifest.json is the upgrade's to read
 
 
 def test_upgrade_previews_then_moves_everything_in_one_history_step(old, capsys):
@@ -140,40 +144,71 @@ def test_upgrade_previews_then_moves_everything_in_one_history_step(old, capsys)
     out = capsys.readouterr().out
     assert "notes.txt" in out                                          # what cannot be placed is named, not deleted
     doc = yaml.safe_load((root / layout.MANIFEST).read_text(encoding="utf-8"))
-    assert doc["format"] == 3
+    assert doc["format"] == 4
     assert doc["collections"][names[0]]["prefix"] == "own" and doc["collections"][names[-1]]["prefix"] == "case"
     assert not (root / layout.OLD_COLLECTIONS_MANIFEST).exists()
     assert not (root / layout.INTERNAL / "wiki.yaml").exists()
     assert yaml.safe_load((root / "wiki.yaml").read_text(encoding="utf-8")) == {"about": "From the stray file"}
-    assert (root / layout.RESOURCES_DIR / "media" / "face.png").is_file()
+    assert [m.name for m in media.archive_store(root).list()]                  # the picture is in the media store, by its hash
     assert (root / "session" / "notes.txt").is_file() and not (root / "session" / "incoming").exists()
     assert yaml.safe_load((root / layout.UNIVERSE_VERDICTS).read_text(encoding="utf-8")) == {
-        "arch-H-7mh311qfyh8v": {"diplomatic-mission": "yes"}}
+        "arc-H-7mh311qfyh8v": {"diplomatic-mission": "yes"}}
     assert not (root / "universe/review/archetypes.yaml").exists()
     hints = (root / layout.HINTS).read_text(encoding="utf-8")
     assert "set:   {badges: [crown]}" in hints and "# set: {badge: x}" in hints     # comments are not rewritten
     snaps = history.log(root)
-    assert len(snaps) == steps + 1 and snaps[0]["message"] == "Upgrade to format 3" and snaps[0]["author"] == "unknown"
+    assert len(snaps) == steps + 1 and snaps[0]["message"] == "Upgrade to format 4" and snaps[0]["author"] == "unknown"
     assert cli.main(["upgrade", str(root), "--confirm"]) == 0
-    assert "already format 3" in capsys.readouterr().out
+    assert "already format 4" in capsys.readouterr().out
     got = build.build_archive(root, write=False)
     assert got["issues"] is not None
     assert resources.archive(root) == root                              # writes are open now
     assert [i for i in lint.check(root) if i["code"] in ("archive.old-format", "layout.old-folder")] == []
 
 
-def test_the_ids_survive_the_upgrade(old):
-    """The prefixes the manifest held are the prefixes hydra.yaml holds: every record keeps its id."""
-    import shutil
+def test_upgrade_refuses_while_another_writer_holds_the_lock(old, capsys):
+    """Another process holding `.hydra/write.lock`: the preview says so (1), the confirm is Busy, nothing changes."""
+    import os
+    from hydra.archive import upgrade, writelock
+    root, _ = old
+    lock = writelock.path(root)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(json.dumps({"holder": "wiki", "pid": os.getppid(), "since": "2026-11-26T00:00:00Z",
+                                "host": writelock.HOST, "token": "x"}), encoding="utf-8")
+    assert writelock.status(root)                                         # a live writer, not this process
+    before = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+    assert upgrade.run(root, False) == 1
+    out = capsys.readouterr().out
+    assert "wiki is writing" in out and "Nothing changed" in out
+    with pytest.raises(writelock.Busy):
+        upgrade.run(root, True)
+    assert {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()} == before
+    assert (root / layout.OLD_COLLECTIONS_MANIFEST).is_file()
+
+
+def test_upgrade_refuses_while_history_has_unsaved_changes(old, capsys):
     from hydra.archive import upgrade
     root, _ = old
-    twin = root.parent / "twin"
-    shutil.copytree(root, twin)
-    a = build.build_archive(root, write=False)
-    upgrade.run(twin, True, say=lambda *_: None)
-    b = build.build_archive(twin, write=False)
-    assert a["prefixes"] == b["prefixes"]
-    assert a["records"] == b["records"]
+    history.snapshot(root, "before the upgrade")
+    assert upgrade.refusal(root) is None                                  # saved: free to go
+    write(root, "collections/extra.json", "[]")
+    assert history.dirty(root)
+    assert upgrade.run(root, True) == 1
+    assert "not saved in history" in capsys.readouterr().out
+    assert (root / layout.OLD_COLLECTIONS_MANIFEST).is_file()
+    assert yaml.safe_load((root / layout.MANIFEST).read_text(encoding="utf-8"))["format"] == 2
+
+
+def test_the_ids_survive_the_upgrade(old):
+    """The prefixes format 2's manifest held are the prefixes hydra.yaml holds after the move: every record keeps its id."""
+    from hydra.archive import upgrade
+    root, _ = old
+    held = {n: e["prefix"] for n, e in json.loads((root / layout.OLD_COLLECTIONS_MANIFEST).read_text(encoding="utf-8"))
+            ["collections"].items()}
+    upgrade.run(root, True, say=lambda *_: None)
+    assert {n: e["prefix"] for n, e in manifest.read(root)["collections"].items()} == held
+    ids = _ids(root)
+    assert any(i.startswith("own:") for i in ids) and any(i.startswith("case:") for i in ids)
 
 
 def _ids(root):

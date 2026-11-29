@@ -60,7 +60,7 @@ def _prop(root, page, body, data) -> dict:
     if not source:
         raise Refused("A value needs a source.")
     if not basis and source not in labels._titles(root):
-        raise Refused("That is not a kept source.")
+        raise Refused("That is not a local source.")
     own = _own(root, page.get("members"))
     if not own:
         raise Refused("None of its records is this archive's own to add to.")

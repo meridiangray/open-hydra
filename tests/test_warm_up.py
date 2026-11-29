@@ -7,6 +7,7 @@ import urllib.request
 
 from hydra.machine import packages
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.views import timelineview
 
 
@@ -53,10 +54,10 @@ def test_no_warm_up_when_turned_off(demos, monkeypatch):
 
 def test_live_pages_prerender_on_hover_and_the_static_site_does_not(demos):
     w = site.Wiki(demos / "demo-pollard")
-    live = w.render_home(site.Links(static=False))
+    live = w.render_home(Links(static=False))
     assert "<script type=speculationrules>" in live and '"eagerness": "moderate"' in live
     assert "/(geo|media" in live                                 # never the map's files or media
-    assert "speculationrules" not in w.render_home(site.Links(static=True))
+    assert "speculationrules" not in w.render_home(Links(static=True))
 
 
 def test_a_package_manifest_is_parsed_once_while_unchanged(tmp_path, monkeypatch):

@@ -9,7 +9,7 @@ import pytest
 from _paths import HYDRA as ROOT  # noqa: E402
 
 import test_fold as t  # noqa: E402
-from hydra import cli  # noqa: E402
+from hydra import cli, media  # noqa: E402
 from hydra.build import run as build  # noqa: E402
 from hydra.archive import layout, resources  # noqa: E402
 from hydra.cli import defaults as defaults_cli  # noqa: E402
@@ -110,11 +110,11 @@ def test_init_build_todo_check(tmp_path, capsys):
     capsys.readouterr()
     assert cli.main(["todo", str(arch), "--format", "json"]) == 0
     todo = json.loads(capsys.readouterr().out)
-    assert len(todo["merges"]) == 7 and todo["merges"][0]["id"].startswith("merge-")
+    assert len(todo["merges"]) == 7 and todo["merges"][0]["id"].startswith("mrg-")
     assert cli.main(["todo", str(arch), "--list", "references"]) == 0
     assert "ref-" in capsys.readouterr().out
     assert cli.main(["check", str(arch)]) == 0                      # no errors
-    (arch / layout.HINTS).write_text("hints:\n  - match: {notes: {contains: '(bad'}}\n    set: {badge: x}\n",
+    (arch / layout.HINTS).write_text("hints:\n  - match: {notes: {contains: '(bad'}}\n    set: {badges: [x]}\n",
                                      encoding="utf-8")
     capsys.readouterr()
     assert cli.main(["check", str(arch)]) == 1                      # an error now
@@ -216,7 +216,7 @@ def test_answer_writes_one_line_keeps_the_rest_and_rebuilds(tmp_path, capsys):
     assert cli.main(["answer", str(arch), place, "clear", "--no-build"]) == 0
     assert place not in (yaml.safe_load(vfile.read_text(encoding="utf-8")) or {})
     with pytest.raises(SystemExit, match="no row"):
-        cli.main(["answer", str(arch), "merge-0000000000000000", "confirm"])
+        cli.main(["answer", str(arch), "mrg-0000000000000000", "confirm"])
     with pytest.raises(SystemExit, match="confirm, reject or clear"):
         cli.main(["answer", str(arch), merge["id"], "maybe"])
 
@@ -335,7 +335,7 @@ def test_review_answers_a_group_undoes_and_rebuilds_once(tmp_path, capsys):
     out = _review(arch, [""] * before + ["1", "u", none, "q"], "--only", "merges")
     v = _verdicts(arch)
     assert "Rebuilt " in out and "undone" in out
-    answered = {k: x for k, x in v.items() if k.startswith("merge-")}
+    answered = {k: x for k, x in v.items() if k.startswith("mrg-")}
     assert answered and all(x["status"] == "rejected" and x["basis"] for x in answered.values())
     assert group  # the demo has groups
 
@@ -609,7 +609,7 @@ def test_a_hydra_file_is_read_in_place_opened_by_init_and_refused_by_writers(tmp
     assert sorted(p.name for p in share.iterdir()) == ["bare.hydra", "case.hydra"]
     # writers refuse a pack
     for argv in (["build", str(full)], ["review", str(full)], ["reset", str(full), "--yes"],
-                 ["answer", str(full), "merge-x", "confirm"], ["defaults", "off", str(full)]):
+                 ["answer", str(full), "mrg-x", "confirm"], ["defaults", "off", str(full)]):
         with pytest.raises(SystemExit, match="open it first: init"):
             cli.main(argv)
     # init opens beside the file; a pack without its build is built on opening
@@ -756,24 +756,20 @@ def test_hints_set_copies_the_image_writes_one_quoted_rule_and_refuses_mistakes(
     hp = arch / layout.HINTS
     assert cli.main(["hints", "set", str(arch), "portrait", str(img), "--schema", "Person",
                      "--name", "Glen (no role, position Chef)", "--no-build"]) == 0
-    assert (arch / layout.RESOURCES_DIR / "portraits" / "glen.webp").read_bytes() == img.read_bytes()
+    (stored,) = media.archive_store(arch).list()                           # the picture goes into the store, by its hash
+    assert media.archive_store(arch).get(stored.key) == img.read_bytes()
     rules = yaml.safe_load(hp.read_text())["hints"]
     assert rules[-1] == {"match": {"schema": "Person", "name": "Glen (no role, position Chef)"},
-                         "set": {"portrait": "portraits/glen.webp"}}
+                         "set": {"portrait": f"media/{stored.name}"}}
     kept = hp.read_text()
     assert kept.startswith("# .hydra/rules/hints.yaml")                     # the comments stay
     with pytest.raises(SystemExit, match="no position 'Kook'"):
         cli.main(["hints", "set", str(arch), "thumb", str(img), "--position", "Kook"])
     assert hp.read_text() == kept                                           # put back as it was
-    clash = tmp_path / "x" / "glen.webp"
-    clash.parent.mkdir()
-    clash.write_bytes(b"something else")
-    with pytest.raises(SystemExit, match="already in"):
-        cli.main(["hints", "set", str(arch), "portrait", str(clash), "--name", "Glen"])
     with pytest.raises(SystemExit, match="say which entities"):
         cli.main(["hints", "set", str(arch), "portrait", str(img)])
     capsys.readouterr()
-    assert cli.main(["hints", "set", str(arch), "thumb", "portraits/glen.webp", "--position", "Leader"]) == 0
+    assert cli.main(["hints", "set", str(arch), "thumb", f"media/{stored.name}", "--position", "Leader"]) == 0
     out = capsys.readouterr().out
     assert "reaches" in out
     assert cli.main(["hints", str(arch)]) == 0 and "images on" in capsys.readouterr().out

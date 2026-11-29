@@ -1,6 +1,6 @@
 """query.py — asking where things are, from what the last build wrote (universe/.parsed/geo/).
 
-    load(root)                       -> Model: the located rows, the geometries, the pages
+    load(root)                       -> Model: the located rows, the geometries, the pages (current: entities.catalog)
     Model.resolve(ref)               -> a body: by H, key (osm:way/1, wikidata:Q…), record id or title
     Model.geometries(body)           -> [(body that has the shape, geometry)] the entity is drawn with
     locate(root, ref, as_of)         -> where one entity is: primary, geolinks, reach, members, containing places
@@ -13,17 +13,15 @@ dated 1992–2021; "1990" does not.
 """
 from __future__ import annotations
 
-import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from hydra.machine import packages
-from hydra.build import gencache
-from hydra.records import scope
+from hydra.records import entities, scope
 from hydra.schema import loader as schema
 from hydra.archive import layout, resources
-from hydra.geo import shapes
+from hydra.geo import fit, located, shapes
 
 
 class GeoError(ValueError):
@@ -96,24 +94,14 @@ class Model:
 
 
 def load(root) -> Model:
+    """The pages and the located places of the last build, made current first (`entities.catalog` rebuilds the pages,
+    and `geo/` with them, when they are stale). The pages are the catalog's: read only."""
     root = Path(root)
-    d = root / layout.GEO_PARSED
-    pf = root / layout.UNIVERSE_PARSED / "pages.jsonl"
-    if not pf.is_file():
+    cat = entities.catalog(root)
+    if not cat.report.get("pages_built"):
         raise GeoError(f"{root} has no pages build; build it first (hydra-ctl build, then universe build)")
-    m = Model(root=root)
-    for line in pf.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            p = json.loads(line)
-            m.pages[p["body"]] = p
-    if (d / "located.jsonl").is_file():
-        for line in (d / "located.jsonl").read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                r = json.loads(line)
-                m.rows[r["body"]] = r
-        fc = json.loads((d / "features.geojson").read_text(encoding="utf-8"))
-        m.own = {f["id"]: f["geometry"] for f in fc.get("features") or ()}
-        m.findings = json.loads((d / "findings.json").read_text(encoding="utf-8"))
+    got = located.read(root)
+    m = Model(root=root, rows=got["rows"], own=got["own"], pages=cat.pages, findings=got["findings"])
     # an Address borrowing a Feature's shape by osmId is drawn with that shape
     for b, r in m.rows.items():
         f = (r.get("own") or {}).get("feature")
@@ -122,30 +110,19 @@ def load(root) -> Model:
     return m
 
 
-_KEPT: dict = {}                                      # root -> (stamps of the files load() reads, Model)
+_KEPT: dict = {}                                   # root -> (the catalog it was read with, Model)
 
 
 def load_kept(root) -> Model:
-    """load(), shared while the build's files are unchanged: for readers that only read the model (an entry's Places
-    tab and its Suggestions ask on every visit, each a full parse of pages.jsonl and the geo files otherwise)."""
-    import os
+    """load(), shared while the catalog stands (one build: `geo/` is written with the pages): for readers that only
+    read the model (an entry's Places tab and its Suggestions ask on every visit)."""
     root = Path(root)
-    if gencache.generation(root) is not None:                 # a live wiki: kept for its generation, nothing stat'ed
-        return gencache.kept(root, "geo.model", lambda: load(root))
-    d = root / layout.GEO_PARSED
-    def st(f):
-        try:
-            s = os.stat(f)
-            return s.st_size, s.st_mtime_ns
-        except OSError:
-            return None
-    stamp = tuple(st(f) for f in (root / layout.UNIVERSE_PARSED / "pages.jsonl", d / "located.jsonl", d / "features.geojson",
-                                  d / "findings.json"))
+    cat = entities.catalog(root)
     hit = _KEPT.get(str(root))
-    if hit and hit[0] == stamp:
+    if hit and hit[0] is cat:
         return hit[1]
     m = load(root)
-    _KEPT[str(root)] = (stamp, m)
+    _KEPT[str(root)] = (cat, m)
     return m
 
 
@@ -370,7 +347,7 @@ def place_references(root, body_filter: set[str] | None = None) -> list[dict]:
     Event.location, registrationPort) that have no non-country GeoLink yet."""
     schema.load(root=Path(root))
     m = load(root)
-    sited = {b for b, r in m.rows.items()
+    linked = {b for b, r in m.rows.items()
              if any(s.get("role") != "country" for s in r.get("geolinks") or ())}
     listed = {b: p for b, p in m.pages.items()
               if (p.get("scope") or {}).get("in", True)
@@ -388,7 +365,7 @@ def place_references(root, body_filter: set[str] | None = None) -> list[dict]:
         if prop not in PLACE_TEXT_PROPS:
             continue
         b = by_rec.get(c.get("record"))
-        if not b or b in sited:
+        if not b or b in linked:
             continue
         val = str(c.get("value") or "").strip()
         if not val or (b, prop, val) in seen:
@@ -428,8 +405,48 @@ def report(root, top: int = 25, include_entities: bool = False) -> dict:
            "place_references": len(refs),
            "findings": dict(sorted(codes.items())),
            "first_findings": m.findings[:top]}
+    flags = [f for f in m.findings if f["code"] in (fit.STRONG, fit.SOFT)]
+    if flags:                                          # places set against their sources (geo/fit.py): all of them, not the top
+        out["flags"] = flags
+        asks = questions(root, flags, m)                # the strong ones as Review questions, ready for ask_person
+        if asks:
+            out["questions"] = asks
     if include_entities:
         out["country_only_entities"] = country_only
         out["unplaced_entities"] = nothing
         out["place_reference_items"] = refs
+    return out
+
+
+def record_of(m, body: str) -> str:
+    """The record id a link from this archive names an entity by: its own record, as the build prefixes it."""
+    mem = [x.split("/", 1)[1] for x in (m.pages[body].get("members") or ()) if x.startswith("self/")]
+    if not mem:
+        raise GeoError(f"{m.title(body)} has no record in this archive (only in another member); "
+                       "save a record for it here first")
+    return sorted(mem)[0]
+
+
+def questions(root, flags: list[dict] | None = None, m=None) -> list[dict]:
+    """The Review questions (`kind: place-fit`) for the strong flags of the last build (geo/fit.py), each option with
+    its action (geo/bind.py `run_action`). Nothing is written: the caller asks (`ask_person`, with `confirm`)."""
+    m = m or load(root)
+    flags = [f for f in (flags if flags is not None else m.findings) if f.get("code") == fit.STRONG]
+    out = []
+    for f in flags:
+        body = f["body"]
+        try:
+            rid = record_of(m, body)
+        except Exception:
+            continue
+        opts, acts = [], {}
+        for a in f.get("alternatives") or ():
+            opts.append(a["where"][:200])
+            acts[a["where"][:200]] = {"do": "repoint", "body": body, "key": a["key"]}
+        keep_label = f"Keep {fit._cc_name(f['cc'])}"[:200]
+        opts += [keep_label, "Not stated"]
+        acts[keep_label] = {"do": "keep", "body": body}
+        out.append({"question": f["message"] + " Which place does the source mean?", "records": [rid], "options": opts,
+                    "actions": acts, "kind": "place-fit",
+                    "suggestion": f"Point {f.get('title') or body} at {opts[0]}." if f.get("alternatives") else None})
     return out

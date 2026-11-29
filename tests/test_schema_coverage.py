@@ -200,6 +200,87 @@ def test_a_key_the_spec_does_not_name_is_found():
     assert [p.path for p in rec] == [("image",)]                    # a record does not name its own picture
 
 
+# `_meta.cites` (api/records.py: the source ids a relationship cites by URL) and `_meta.extra` (schema/props.py
+# route_extras: values for properties the type lacks, `{field: {values, wd}}`), in the shapes the code writes
+GOOD_META = [
+    {"cites": ["src-1", "src-2"]},
+    {"extra": {"native label": {"values": ["Testa"], "wd": "P1705"}, "colour": {"values": ["red", "blue"], "wd": None}}},
+    {"extra": {"colour": {"values": []}}, "wd": {"owner": "P127"}, "cites": []},
+    {"reading": {"notes": "In July 1984 the Navy Federal Credit Union reported a loan."}},   # LC5: an OCR reading
+    {"reading": {}, "basis": {"notes": "reported"}},
+]
+BAD_META = [
+    {"cites": "src-1"}, {"cites": [""]}, {"cites": [3]},
+    {"extra": {"colour": ["red"]}}, {"extra": {"colour": {"wd": "P1"}}}, {"extra": {"colour": {"values": "red"}}},
+    {"extra": {"colour": {"values": ["red"], "wd": "Q5"}}}, {"extra": {"colour": {"values": ["red"], "note": "x"}}},
+    {"extra": {"": {"values": ["red"]}}}, {"inferred": {"endDate": "1950"}},
+    {"reading": "the sentence"}, {"reading": {"notes": ["the sentence"]}}, {"reading": {"notes": ""}},
+    {"reading": {"notes": None}}, {"reading": {"no tes": "x"}},
+]
+# the Wikidata layer (.hydra/schema/wikidata/): properties.yaml and classes.yaml
+GOOD_LAYER = [
+    {"properties": {"country": "P17", "GeoLink.seat": "P159", "Person.birthDate": "P569"}, "none": ["GeoLink.entrance"]},
+    {"properties": {}, "none": []}, {"classes": {"Q5": "Person", "Q4830453": "Company"}},
+]
+BAD_LAYER = [
+    {}, {"colour": "red"}, {"properties": {"country": "17"}}, {"properties": {"country": "Q17"}},
+    {"properties": {"Country": "P17"}}, {"properties": {"Person.Name": "P1"}}, {"properties": {"a.b.c": "P1"}},
+    {"none": "entrance"}, {"none": ["GeoLink entrance"]}, {"classes": {"5": "Person"}}, {"classes": {"Q5": "person"}},
+]
+
+
+# .hydra/review/questions.yaml (review/questions.py): what an agent asked the person, and what was said
+GOOD_QUESTIONS = [
+    {"questions": []},
+    {"questions": [{"id": "ask-0123456789ab", "question": "Is 'State of Israel' the client here?", "records": ["p20-t5"],
+                    "quote": "on behalf of Israel", "source": "src-1", "page": 20, "options": ["Yes", "No"],
+                    "suggestion": "Use a LegalEntity.", "kind": "schema range",
+                    "asked_by": {"actor": "agent:claude-code", "task": "tsk-2tm6rpa6hj", "run": "smoke"},
+                    "asked": "2026-11-23T13:29:25Z"}]},
+    {"questions": [{"id": "ask-0123456789ab", "question": "Q?", "answer": {"text": "the Navy", "by": "person", "at": "x"}},
+                   {"id": "ask-0123456789ac", "question": "Q?", "answer": {"choice": "Yes"}},
+                   {"id": "ask-0123456789ad", "question": "Q?", "dismissed": {"by": "person"}}]},
+]
+BAD_QUESTIONS = [
+    {"asked": []}, {"questions": {"ask-0123456789ab": {}}}, {"questions": [{"question": "Q?"}]},
+    {"questions": [{"id": "q-1", "question": "Q?"}]}, {"questions": [{"id": "ask-0123456789ab", "question": ""}]},
+    {"questions": [{"id": "ask-0123456789ab", "question": "Q?", "page": 0}]},
+    {"questions": [{"id": "ask-0123456789ab", "question": "Q?", "records": "p20-t5"}]},
+    {"questions": [{"id": "ask-0123456789ab", "question": "Q?", "answer": {"by": "person"}}]},
+    {"questions": [{"id": "ask-0123456789ab", "question": "Q?", "colour": "red"}]},
+    {"questions": [{"id": "ask-0123456789ab", "question": "Q?", "asked_by": {"task": "t"}}]},
+]
+
+
+def test_the_questions_file_has_its_shape():
+    entry = spec.lookup(".hydra/review/questions.yaml")
+    assert entry and entry["schema"] == "questions.schema.yaml" and entry["kind"] == "authored", entry
+    for d in GOOD_QUESTIONS:
+        assert not spec.validate(d, "questions"), (d, spec.validate(d, "questions"))
+    for d in BAD_QUESTIONS:
+        assert spec.validate(d, "questions"), f"the spec accepts {d} as a questions file"
+    from hydra.review import questions as Q                       # what the code writes is what the spec takes
+    q = Q.make("Is it one entity?", ["a", "b"], "A and B.", "src-1", 3, ["One", "Two"], asked_by={"actor": "agent:x"},
+               asked="2026-11-24T10:00:00Z")
+    rows = Q.change(Q.add([], q), q["id"], choice="One", text="the same man", at="2026-11-24T10:01:00Z")
+    assert not spec.validate({"questions": rows}, "questions")
+
+
+def test_meta_cites_and_extra_and_the_wikidata_layer_have_their_shapes():
+    rec = lambda m: {"id": "a", "schema": "Ownership", "properties": {}, "_meta": m}
+    for m in GOOD_META:
+        assert not spec.validate(rec(m), "record"), (m, spec.validate(rec(m), "record"))
+    for m in BAD_META:
+        assert spec.validate(rec(m), "record"), f"the spec accepts _meta {m}"
+    for d in GOOD_LAYER:
+        assert not spec.validate(d, "wikidata"), (d, spec.validate(d, "wikidata"))
+    for d in BAD_LAYER:
+        assert spec.validate(d, "wikidata"), f"the spec accepts {d} as a layer file"
+    for name in ("properties", "classes"):                     # the shipped layer, by the entry files.yaml gives it
+        entry = spec.lookup(f".hydra/schema/wikidata/{name}.yaml")
+        assert entry and entry["schema"] == "wikidata.schema.yaml" and entry["parse"] == "yaml", entry
+
+
 def test_the_validator_agrees_with_jsonschema(demos):
     """The validator is ours (no dependency); where `jsonschema` is installed it must say the same on every document
     of the walk and on a set of known mistakes."""
@@ -227,14 +308,20 @@ def test_the_validator_agrees_with_jsonschema(demos):
         ("wiki.schema.yaml", {"identifiers": {"x": {"label": "X", "url": "no-id"}}}),
         ("wiki.schema.yaml", {"roles": {"boss": "Boss"}}), ("record.schema.yaml", {"id": "a", "schema": "Person"}),
         ("record.schema.yaml", {"id": "a", "schema": "Person", "properties": {"name": "A"}}),
-        ("verdicts.schema.yaml", {"merge-abc": "confirmed"}), ("verdicts.schema.yaml", {"colour-x": "red"}),
-        ("verdicts.schema.yaml", {"merge-0123456789abcdef": "maybe"}),
+        ("verdicts.schema.yaml", {"mrg-abc": "confirmed"}), ("verdicts.schema.yaml", {"colour-x": "red"}),
+        ("verdicts.schema.yaml", {"mrg-0123456789abcdef": "maybe"}),
+        *[("record.schema.yaml", {"id": "a", "schema": "Ownership", "properties": {}, "_meta": m}) for m in BAD_META],
+        *[("wikidata.schema.yaml", d) for d in BAD_LAYER],
+        *[("questions.schema.yaml", d) for d in BAD_QUESTIONS],
     ]
     fine = [
         ("hydra.schema.yaml", {"name": "x", "history": True, "format": 2, "collections": {"a": {"title": "A", "views": {"org": True, "map": [{"focus": "H-d0-7k2m9q4xbz3t", "depth": 3}]}}}}),
         ("wiki.schema.yaml", {"title": {"text": "T", "sub": "S"}, "flags": "none", "derived_badges": {"max": 6}}),
-        ("verdicts.schema.yaml", {"merge-0123456789abcdef": {"status": "rejected", "basis": "x"}, "cap-a:b": "Name"}),
+        ("verdicts.schema.yaml", {"mrg-0123456789abcdef": {"status": "rejected", "basis": "x"}, "cap-a:b": "Name"}),
         ("record.schema.yaml", {"id": "a", "schema": "Person", "properties": {"name": ["A"]}, "_meta": {"approx": {"birthDate": "circa"}}}),
+        *[("record.schema.yaml", {"id": "a", "schema": "Ownership", "properties": {}, "_meta": m}) for m in GOOD_META],
+        *[("wikidata.schema.yaml", d) for d in GOOD_LAYER],
+        *[("questions.schema.yaml", d) for d in GOOD_QUESTIONS],
     ]
     for name, doc in mistakes:
         assert not theirs(doc, name), f"jsonschema accepts {doc} as {name}: the sample is not a mistake"
@@ -264,3 +351,71 @@ def test_the_spec_folder_is_not_read_as_types():
     _load()
     assert not {"properties", "$defs", "title", "description"} & set(schema.SCHEMA)
     assert all(not p.startswith(".hydra/schema/archive/") for p in schema.config_files(TEMPLATE))
+
+
+# ---- what `check` says about files and rule keys the format does not name (format-upgrade plan, S1) ------------------
+
+def test_check_names_a_file_the_spec_does_not(tmp_path):
+    from _template import copy_template
+    from hydra.checks import lint
+    root = copy_template(tmp_path / "a")
+    (root / "notes.txt").write_text("mine", encoding="utf-8")
+    (root / ".hydra" / "stray.yaml").write_text("a: 1\n", encoding="utf-8")
+    (root / ".hydra" / "history" / "objects").mkdir(parents=True, exist_ok=True)
+    (root / ".hydra" / "history" / "objects" / "ab").write_text("x", encoding="utf-8")     # inside a folder named whole
+    _load()
+    got = sorted(i["file"] for i in lint.check(root) if i["code"] == "archive.unknown-file")
+    assert got == [".hydra/stray.yaml", "notes.txt"]
+    assert all(i["level"] == "warning" for i in lint.check(root) if i["code"] == "archive.unknown-file")
+
+
+def test_rulekeys_names_each_key_a_loader_does_not_read():
+    from hydra.archive import rulekeys
+    reads = {"": ("primary", "namespaces"), "namespaces.*": ("label", "url")}
+    doc = {"primary": [], "primery": [], "namespaces": {"lei": {"label": "LEI", "lable": "x"}, "imo": None}}
+    assert [(w, k) for w, k, _ in rulekeys.unread(doc, reads)] == [("primery", "primery"), ("namespaces.lei.lable", "lable")]
+    assert rulekeys.unread({"launchers": [{"id": "a", "colour": 1}]}, {"launchers.*": ("id",)})[0][:2] == ("launchers[0].colour", "colour")
+    assert rulekeys.unread(["not", "a", "mapping"], reads) == []
+    assert rulekeys.unread(None, reads) == []
+
+
+def test_check_warns_about_a_rule_key_no_loader_reads(tmp_path):
+    from _template import copy_template
+    from hydra.checks import lint
+    root = copy_template(tmp_path / "a")
+    (root / ".hydra/rules/keys.yaml").write_text(
+        "primery: [wikidata]\nnamespaces:\n  wikidata: {label: Wikidata, lable: W}\n", encoding="utf-8")
+    (root / ".hydra/rules/scope.yaml").write_text("seeds: {collection: [a]}\n", encoding="utf-8")
+    _load()
+    got = {(i["file"], i["where"]) for i in lint.check(root) if i["code"] == "rules.unknown-key"}
+    assert {(".hydra/rules/keys.yaml", "primery"), (".hydra/rules/keys.yaml", "namespaces.wikidata.lable"),
+            (".hydra/rules/scope.yaml", "seeds.collection")} <= got
+    assert all(i["level"] == "warning" for i in lint.check(root) if i["code"] == "rules.unknown-key")
+
+
+def test_every_loader_that_names_its_keys_is_checked():
+    """A rule file whose loader declares READS is in lint.RULE_KEYS, and every file there is a rule file (or rarity.yaml, the authored layer)."""
+    from hydra.archive import layout
+    from hydra.checks import lint
+    rels = [rel for rel, _ in lint.RULE_KEYS]
+    assert len(rels) == len(set(rels)) and all(r.startswith(".hydra/rules/") or r == layout.RARITY for r in rels)
+    assert all(spec.lookup(r) for r in rels)
+
+
+DRAFT = ROOT.parent / "apollo" / "archives" / "draft"
+
+
+@pytest.fixture(scope="module")
+def draft_copy(tmp_path_factory):
+    """A copy of Draft (read once, never written), without the folders the spec names whole."""
+    import shutil
+    if not (DRAFT / "hydra.yaml").is_file():
+        pytest.skip("apollo/archives/draft is not beside this repository")
+    dest = tmp_path_factory.mktemp("draft") / "draft"
+    shutil.copytree(DRAFT, dest, ignore=shutil.ignore_patterns("history", "cache", "parsed", ".parsed", "files", "*.lock"))
+    return dest
+
+
+def test_every_file_of_a_copy_of_draft_is_named_by_the_spec(draft_copy):
+    unnamed = [rel for _, rel in _files(draft_copy) if spec.lookup(rel) is None]
+    assert not unnamed, "files the spec does not name, in Draft:\n" + "\n".join(unnamed)

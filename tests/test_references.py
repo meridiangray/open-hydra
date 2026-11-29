@@ -9,6 +9,7 @@ from hydra.archive import layout  # noqa: E402
 from hydra.cli import init as hinit  # noqa: E402
 from hydra.universe import build  # noqa: E402
 from hydra.wiki import site  # noqa: E402
+from hydra.wiki.links import Links
 from hydra.wiki.pages import sourcebrowser  # noqa: E402
 
 SOURCE = {"id": "gaz", "schema": "Document", "properties": {
@@ -39,7 +40,7 @@ def wiki(tmp_path_factory):
 
 def render(w, title):
     body = next(b for b, p in w.pages.items() if p["title"] == title)
-    return w.render_page(site.Links(static=False), body), body
+    return w.render_page(Links(static=False), body), body
 
 
 def test_a_reference_reads_like_a_cite_template(wiki):
@@ -86,6 +87,6 @@ def test_the_day_reads_as_a_date():
 
 
 def test_a_source_that_nobody_kept_shows_no_id(wiki):
-    from hydra.wiki.views import methods as views
+    from hydra.wiki.views import methods as views, pagectx
     ci = {"docs": [{"title": "doc-abc123xyz", "h": None}], "urls": []}
-    assert views._sources_of(ci, views.Ctx(wiki, site.Links(static=False), next(iter(wiki.pages.values())))) == []
+    assert views._sources_of(ci, pagectx.Ctx(wiki, Links(static=False), next(iter(wiki.pages.values())))) == []

@@ -43,14 +43,23 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from hydra.machine import packages
 from hydra.shape import archetypes
-from hydra.archive import layout, yamlcache
+from hydra.archive import layout, rulekeys as rk, yamlcache
 from hydra.wiki.look import icons
+from hydra.wiki.views import pagectx
 
 GROUPS = ("role", "service", "industry")
 ROLE_TONE = {"now": "ok", "king": "c", "ruler": "c", "crown": "c"}
 GROUP_TONE = {"role": "c", "service": "d", "industry": ""}
-KEYS = {"label", "short", "group", "icon", "tip", "title", "ongoing", "when", "except"}
+# the keys of a rule, described once (archive/rulekeys.py): the Symbology page draws its pane from this; READS and KEYS come from it
+DESC = {"*": [rk.key("label", "name"), rk.key("icon", "icon"),
+             rk.key("group", "enum", "Group", "Badge", opts=[(g, g.capitalize()) for g in GROUPS], always=True),
+             rk.key("tip", "text", "Tip", "Badge"), rk.key("short", "text", "Short", "Badge"),
+             rk.key("when", "terms", "When", "Match", always=True), rk.key("except", "terms", "Except", "Match"),
+             rk.key("title", "hidden"), rk.key("ongoing", "hidden")]}      # title and ongoing: the older spellings, still read
+READS = rk.reads(DESC)
+KEYS = set(READS["*"])
 METHOD_KEYS = ("title", "ongoing", "when")
 KEY_RE = re.compile(r"[a-z0-9][a-z0-9_-]*")
 IN = ("title", "occupation", "notes")
@@ -462,16 +471,33 @@ def tone(key: str, reg=None) -> str:
     return ROLE_TONE.get(key) or GROUP_TONE.get(rules[key]["group"], "")
 
 
+def hints(wiki, p) -> list[dict]:
+    """The hint badges a page holds (hints.yaml, a package's rules/badges.yaml: the parsed read's `badge` / `badges`) in the same
+    shape as a derived rule: key, label, tip, group, icon. The domain badges, flags and tokens the archive hides are left out."""
+    labels = {**packages.badge_labels(wiki.root), **pagectx.BADGES, **(wiki.conf_for(p).get("badges") or {})}      # a package's own name for its badge first
+    out, seen = [], set()
+    for token in [p.get("badge"), *(p.get("badges") or [])]:
+        if not token or token in seen or token in icons.SCHEMA_TOKENS or token.startswith("flag-") or labels.get(token, True) is None:
+            continue
+        seen.add(token)
+        out.append({"key": token, "label": str(labels.get(token) or token.replace("-", " ").capitalize()), "tip": "", "group": "hint", "icon": token})
+    return out
+
+
+def shown(wiki, p, c) -> list[dict]:
+    """Every badge a page draws, once: the derived ones in rule order, then its hint badges (the one list rail and circles draw)."""
+    conf = wiki.conf_for(p).get("derived_badges")
+    limit = conf.get("max", 8) if isinstance(conf, dict) else 8
+    got = [{"key": k, **{f: c.reg.badges.rules[k].get(f) or "" for f in ("label", "tip", "icon")}, "group": c.reg.badges.rules[k]["group"]}
+           for k in c.reg.badges.derive(wiki, p, c)[:limit]]
+    return got + [h for h in hints(wiki, p) if h["key"] not in {g["key"] for g in got}]
+
+
 def rail(wiki, p, c) -> str:
     """The badges as a row of pills under the title: an icon, a short label, the rule's tooltip."""
     import html
-    conf = wiki.conf_for(p).get("derived_badges")
-    limit = conf.get("max", 8) if isinstance(conf, dict) else 8
-    pills = []
-    for key in c.reg.badges.derive(wiki, p, c)[:limit]:
-        r = c.reg.badges.rules[key]
-        pills.append(f"<span class='bd g-{r['group']} k-{html.escape(key)}' title='{html.escape(r.get('tip') or '')}'>"
-                     f"{icons.svg(wiki.root, r.get('icon') or '', 16)}{html.escape(r.get('label') or key)}</span>")
+    pills = [f"<span class='bd g-{b['group']} k-{html.escape(b['key'])}' title='{html.escape(b['tip'])}'>"
+             f"{icons.svg(wiki.root, b['icon'], 16)}{html.escape(b['label'] or b['key'])}</span>" for b in shown(wiki, p, c)]
     return f"<div class=brail>{''.join(pills)}</div>" if pills else ""
 
 
@@ -479,13 +505,10 @@ def circles(wiki, p, c) -> str:
     """The badges as icon-only circles in their colour, in their own labelled section of the infobox under the portrait;
     the label is the tooltip."""
     import html
-    conf = wiki.conf_for(p).get("derived_badges")
-    limit = conf.get("max", 8) if isinstance(conf, dict) else 8
     dots = []
-    for key in c.reg.badges.derive(wiki, p, c)[:limit]:
-        r = c.reg.badges.rules[key]
-        tip = f"{r.get('label') or key}: {r['tip']}" if r.get("tip") else (r.get("label") or key)
-        dots.append(f"<span class='bdc g-{r['group']} k-{html.escape(key)}' title='{html.escape(tip)}'>{icons.svg(wiki.root, r.get('icon') or '', 18)}</span>")
+    for b in shown(wiki, p, c):
+        tip = f"{b['label'] or b['key']}: {b['tip']}" if b["tip"] else (b["label"] or b["key"])
+        dots.append(f"<span class='bdc g-{b['group']} k-{html.escape(b['key'])}' title='{html.escape(tip)}'>{icons.svg(wiki.root, b['icon'], 18)}</span>")
     if not dots:
         return ""
     return (f"<tr><td colspan=2 class=bdcs><div class=bdhead>Badges</div>"

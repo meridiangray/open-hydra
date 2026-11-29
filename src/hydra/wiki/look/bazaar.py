@@ -30,7 +30,11 @@ POSTS = ("/bazaar/preview", "/bazaar/install", "/bazaar/remove", "/bazaar/regist
 COVER_POST = 1024 * 1024                  # the largest body POST /bazaar/cover takes (a cropped image as a data URL)
 CATEGORY_LABEL = {"theme": "Themes", "icons": "Icon sets", "symbology": "Symbology",
                   "archetypes": "Archetypes", "reference-layers": "Reference layers", "geographic-context": "Geographic contexts"}
-ART_VERSION = 6
+# the Bazaar's rows, top to bottom (the labels are packages.SHELF_LABEL, defined once): a package sits on each row its manifest's `shelves` names
+# (see `lanes`); the second set groups by subject (packages.SUBJECT_LABEL, see `subjects`)
+LANE_LABEL = P.SHELF_LABEL
+ART_VERSION = 7
+FULL_ART_BUDGET = 1_500_000      # characters of full-colour icon files one package's preview carries
 MAP_KEYS = ("background", "earth", "water", "boundaries")
 MAX_IMAGE = 600 * 1024
 SVG_TAGS = {"svg", "path", "circle", "rect", "line", "polyline", "polygon", "ellipse", "g"}
@@ -60,9 +64,30 @@ def category(doc: dict) -> str:
     return "symbology"
 
 
+def lanes(cat: str, tags: list, shelves=None) -> list[str]:
+    """The rows a package is shelved on: the shelves its manifest names; for a package that names none, its category,
+    moved by its tags (insignia; icons on a symbology package)."""
+    got = [s for s in (shelves or []) if s in LANE_LABEL]
+    if got:
+        return got
+    if "insignia" in tags:
+        return ["insignia"]
+    if cat == "symbology" and "icons" in tags:
+        return ["icons"]
+    return [cat]
+
+
+def subjects(tags: list) -> list[str]:
+    """The subject rows a package lands on, by its tags."""
+    low = {str(t).lower() for t in tags}
+    return [k for k, ts in P.SUBJECT_TAGS.items() if low & set(ts)]
+
+
 # ---- art: what a card and the drawer draw ------------------------------------------------------------------
 def clean_svg(text: str) -> str:
     """An icon's drawing reduced to shapes and plain attributes (no script, style, links or foreign content)."""
+    if icons.is_full(text):                 # a full-colour icon (an insignia) is an image of the file, as the pages draw it
+        return icons.full_img(text, 24)
     try:
         root = ET.fromstring(text)
     except ET.ParseError:
@@ -273,9 +298,13 @@ def build_art(doc: dict, files: dict[str, bytes]) -> dict:
     sy = pr.get("symbology") or {}
     if sy.get("icons"):
         pre = sy["icons"].rstrip("/") + "/"
-        out["icons"] = [{"name": n[len(pre):-4], "svg": clean_svg(b.decode("utf-8", "replace")),
-                         "sha": hashlib.sha256(b).hexdigest()}
-                        for n, b in sorted(files.items()) if n.startswith(pre) and n.endswith(".svg") and "/" not in n[len(pre):]]
+        out["icons"], left = [], FULL_ART_BUDGET
+        for n, b in sorted(files.items()):
+            if n.startswith(pre) and n.endswith(".svg") and "/" not in n[len(pre):]:
+                art = clean_svg(b.decode("utf-8", "replace"))
+                if art.startswith("<img"):                  # a full-colour icon is its whole file: the preview draws as many as fit
+                    art, left = (art, left - len(art)) if len(art) <= left else ("", left)
+                out["icons"].append({"name": n[len(pre):-4], "svg": art, "sha": hashlib.sha256(b).hexdigest()})
     rules = []
     for k in ("badges", "hints"):
         if sy.get(k) in files:
@@ -283,7 +312,9 @@ def build_art(doc: dict, files: dict[str, bytes]) -> dict:
             for r in (d.get("hints") if isinstance(d, dict) else d) or []:
                 m, s = (r.get("match") or {}), (r.get("set") or {})
                 what = m.get("schema") or ", ".join(f"{a} {b}" for a, b in m.items()) or "any entry"
-                rules.append({"on": str(what), "badge": str(s.get("badge") or ", ".join(map(str, s.values())))})
+                b = s.get("badges") or s.get("badge")      # the hint engine reads `badges` (a list); an old `badge` still previews
+                b = b[0] if isinstance(b, list) and len(b) == 1 else ", ".join(map(str, b)) if isinstance(b, list) else b
+                rules.append({"on": str(what), "badge": str(b or ", ".join(map(str, s.values())))})
     if rules:
         out["rules"] = rules
     if pr.get("archetypes") in files:
@@ -396,9 +427,9 @@ def _card(rows: list[dict]) -> dict:
     rows = sorted(rows, key=lambda r: str(r["version"]))
     r = rows[-1]
     a = art(r)
-    return {"name": r["name"], "version": str(r["version"]), "summary": r.get("summary") or r.get("description") or "",
+    return {"name": r["name"], "title": r.get("title") or "", "version": str(r["version"]), "summary": r.get("summary") or r.get("description") or "",
             "description": r.get("description") or "", "publisher": r.get("publisher") or r["name"].split("/")[0],
-            "tags": r.get("tags") or [], "category": category(r), "licence": r.get("licence") or [],
+            "tags": r.get("tags") or [], "category": category(r), "lanes": lanes(category(r), r.get("tags") or [], r.get("shelves")), "subjects": subjects(r.get("tags") or []), "licence": r.get("licence") or [],
             "attribution": r.get("attribution") or "", "depends": r.get("depends") or [], "size": r.get("size") or 0,
             "provides": list(r.get("provides") or []), "installed": r["installed"], "update": r["update"], "stored": r.get("stored", False),
             "current": r["current"], "featured": bool(r.get("featured")), "registry": r.get("registry", ""),
@@ -443,12 +474,16 @@ def model(wiki) -> dict:
     cards = [_card(v) for v in by.values()]
     for c in cards:
         c["included"] = _included(root, c)
+    # an icon set Hydra already holds whole (Lucide) is a background resource: it stays usable, the Bazaar does not list it
+    cards = [c for c in cards if not (c["category"] == "icons" and c["included"] and not c["installed"])]
     names = {a["icon"] for c in cards for a in c["art"].get("archetypes", []) if a["icon"]}
     names |= {r["badge"] for c in cards for r in c["art"].get("rules", [])}
     return {"archive": bool(root), "registries": [{"path": r, "name": P.BUILTIN_NAME if r == P.BUILTIN else r, "builtin": r == P.BUILTIN} for r in regs], "packages": cards, "errors": errors,
             "labels": chips.BADGES,
-            "ico": {n: icons.svg(root, n, 16) for n in names},
-            "categories": [{"id": k, "label": v} for k, v in CATEGORY_LABEL.items()],
+            "ico": {n: icons.svg(root, n, 16) for n in sorted(names)},
+            "categories": [{"id": k, "label": v} for k, v in LANE_LABEL.items()],
+            "sets": [{"id": "kind", "label": "Kind", "key": "lanes", "lanes": [{"id": k, "label": v} for k, v in LANE_LABEL.items()]},
+                     {"id": "subject", "label": "Subject", "key": "subjects", "lanes": [{"id": k, "label": v} for k, v in P.SUBJECT_LABEL.items()]}],
             "icons": {**{k: icons.svg(root, v, 14) for k, v in PROVIDES_ICON.items()},
                       "x": icons.svg(root, "x", 14), "image": icons.svg(root, "image", 14),
                       "search": _svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),

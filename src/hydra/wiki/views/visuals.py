@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import html
 
-from hydra.wiki.views import methods as views
-from hydra.wiki.views.methods import year
+from hydra.wiki.views import methods as views, pagectx
+from hydra.wiki.views.pagectx import year
 
 e = html.escape
 
@@ -31,11 +31,11 @@ def _scale(lo: int, hi: int) -> list[int]:
     return list(range(-(-lo // step) * step, hi + 1, step))
 
 
-def lifebar(p, c: views.Ctx) -> str:
+def lifebar(p, c: pagectx.Ctx) -> str:
     if p["schema"] != c.reg.roles.PERSON:
         return ""
     terms = []
-    for r in views._offices(p, c):
+    for r in pagectx._offices(p, c):
         s, t = year(r.get("startDate") or r.get("date")), year(r.get("endDate"))
         if s or t:
             terms.append((s, t, r))
@@ -74,7 +74,7 @@ def lifebar(p, c: views.Ctx) -> str:
                f"height='5' rx='2'><title>{e(c.life(p['body']) or f'recorded {lo}–{hi}')}</title></rect>")
     for lane, s, t, r, a, b in placed:
         y0 = TOP + lane * (LANE + GAP)
-        when = views.span(r.get("startDate") or r.get("date"), r.get("endDate"))
+        when = pagectx.span(r.get("startDate") or r.get("date"), r.get("endDate"))
         tip = f"{c.wiki.title(r, qualified=False)}, {when}" + ("" if s else " (start not recorded)") + \
               ("" if t or not s else " (no end recorded)")
         label = c.wiki.title(r, qualified=False)
@@ -93,12 +93,12 @@ def lifebar(p, c: views.Ctx) -> str:
     note = f" No {missing} is recorded, so the scale ends at the nearest dated record." if missing else ""
     return (f"<figure class=lifebarbox>{''.join(svg)}"
             f"<figcaption class=meta>Offices by year{e(' (' + c.life(p['body']) + ')') if c.life(p['body']) else ''}.{e(note)}"
-            f"{views.info('Hatched: no end date. Tick: no start date.')}</figcaption></figure>")
+            f"{pagectx.info('Hatched: no end date. Tick: no start date.')}</figcaption></figure>")
 
 
 # ---------------------------------------------------------------------------- ancestors
 
-def _ancestors(p, c: views.Ctx, depth: int) -> list[list]:
+def _ancestors(p, c: pagectx.Ctx, depth: int) -> list[list]:
     """levels[k] = 2**k slots, father before mother: a {body|name, rel} or None. A cycle stops at
     the person it comes back to."""
     levels = [[(p["body"], p, {p["body"]})]]
@@ -117,7 +117,7 @@ def _ancestors(p, c: views.Ctx, depth: int) -> list[list]:
     return levels
 
 
-def ancestors(p, c: views.Ctx) -> str:
+def ancestors(p, c: pagectx.Ctx) -> str:
     if p["schema"] != c.reg.roles.PERSON:
         return ""
     levels = _ancestors(p, c, 3)
@@ -138,7 +138,7 @@ def ancestors(p, c: views.Ctx) -> str:
                          f"grid-row:{i * span + 1}/span {span}'>"
                          f"{'<b>' + label + '</b>' if k == 0 else label}"
                          f"{'<div class=meta>' + e(life) + '</div>' if life else ''}</div>")
-    return (f"<h2 id=ancestors>Ancestors{views.info('Three generations, from recorded parents.')}</h2>"
+    return (f"<h2 id=ancestors>Ancestors{pagectx.info('Three generations, from recorded parents.')}</h2>"
             f"<div class=ancwrap><div class=ancestors style='grid-template-columns:repeat({G + 1},minmax(9rem,1fr));"
             f"grid-template-rows:repeat({rows},auto)'>{''.join(cells)}</div></div>")
 
@@ -148,7 +148,7 @@ def ancestors(p, c: views.Ctx) -> str:
 BOX_CAP, OPEN_MAX, MAX_POSTS = 200, 12, 4
 
 
-def _box(title_html: str, members: list[str], me: str, c: views.Ctx, note: str = "") -> str:
+def _box(title_html: str, members: list[str], me: str, c: pagectx.Ctx, note: str = "") -> str:
     shown = members[:BOX_CAP]
     items = " · ".join(f"<b>{e(c.wiki.title(b))}</b>" if b == me else c.a(b) for b in shown)
     more = f" <span class=meta>and {len(members) - len(shown)} more</span>" if len(members) > len(shown) else ""
@@ -157,11 +157,11 @@ def _box(title_html: str, members: list[str], me: str, c: views.Ctx, note: str =
             f"<div class=navlist>{items}{more}{note}</div></details>")
 
 
-def navboxes(p, c: views.Ctx) -> str:
+def navboxes(p, c: pagectx.Ctx) -> str:
     """The foot boxes, as Wikipedia's navboxes: each lists the others in a group, the page bolded."""
     out, me = [], p["body"]
     if p["schema"] == c.reg.roles.PERSON:
-        posts = list(dict.fromkeys(r["other"] for r in views._offices(p, c) if r.get("other") in c.wiki.pages))
+        posts = list(dict.fromkeys(r["other"] for r in pagectx._offices(p, c) if r.get("other") in c.wiki.pages))
         for post in posts[:MAX_POSTS]:
             holders = list(dict.fromkeys(r["other"] for r in c.holders(post) if r.get("other") in c.wiki.pages))
             if len(holders) >= 3:

@@ -7,7 +7,7 @@
      HydraAct.dock(el), undock(el)   a window beside the rail, sliding up; sliding away (one window at a time)
      HydraAct.pill(el), unpill(el)   a small control kept beside the button
      HydraAct.choose(title, find, pick)  a window to find an entry: find(q) -> Promise<[{b, t, k}]>, pick(b)
-     HydraAct.rename(c), refresh(b), docked(), close(), chat(direct), chatOn(), chatOff(), chatEls()
+     HydraAct.rename(c), refresh(b), docked(), close(), chat(), chatOn(), chatOff(), chatEls()
      HydraChat.mount(box), unmount(box)  the full chat in another container (the right rail's Chat tab) */
 window.HydraAct = (() => {
     const R = window.HydraMini;
@@ -29,6 +29,7 @@ window.HydraAct = (() => {
     const undock = w => R.hide(w);
     function pill(x) {
         R.pill(x);
+        pillItems(x);
         if (!x.classList.contains('act-chatpill')) chatPill();          // an entity's pill holds the chat icon: the chat-only pill goes
         chatSync();
     }
@@ -61,7 +62,7 @@ window.HydraAct = (() => {
     }
     function sgMount(h, b) {
         if (!h || SGB !== b || SG) return;
-        const box = mk('div');
+        const box = mk('div', {class: 'sg-host'});
         box.innerHTML = h;
         const root = box.firstElementChild, old = root?.querySelector('script');
         if (!root) return;
@@ -105,6 +106,7 @@ window.HydraAct = (() => {
                 tools: T.map(t => ({ic: t.ic, label: t.label, off: !!t.entry && !c?.b, onclick: () => t.onclick(c?.b || null)}))});
         chatPill();
         if (chatOn()) chatDraw();
+        window.dispatchEvent(new CustomEvent('hydra-act-draw', {detail: {b: c?.b || ''}}));      // B113: the taskbar's Actions button follows what is carried
     }
     /* a window to find an entry: type, pick one */
     const fetchFind = q => fetch('/act/find?q=' + encodeURIComponent(q)).then(r => r.ok ? r.json() : []).catch(() => []);
@@ -170,10 +172,114 @@ window.HydraAct = (() => {
     const CHATP = '<path d="M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1"/>';
     const SENDP = '<path d="M10 14l11 -11"/><path d="M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5"/>';
     let CH = null;
-    const TABS3 = [   // the Suggestions pill's own three (wiki/suggestview.py TAB_LABEL, PATHS: lucide, ISC)
-        ['Transform', '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>'],
-        ['Enrich', '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>'],
-        ['Link', '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>']];
+    /* B128: the chat window's Dock button: Tabler arrow-up-right, snap back to the rail (docked, the same button detaches: arrow-down-left) */
+    const PIN_SNAP = '<path d="M17 7l-10 10"/><path d="M8 7l9 0l0 9"/>', PIN_OUT = '<path d="M17 7l-10 10"/><path d="M16 17l-9 0l0 -9"/>';
+    /* B69, B90: the rail's actions, defined once. Each is one action the person may switch on and order (Settings > Minirail, the pref
+       `hydra-minirail-items`: a JSON list of ids, in order; none stored: ITEM_DEFAULT). The pill shows ITEM_MAX of them; the rest
+       sit in › More (the hinge's panel), where `more` items (Find, Panel) also stand whenever the pill does not hold them.
+       Chat is not an item (its own circle at the pill's end, the docking anchor). `tab` is the entity pill's own button for it
+       (wiki/suggestview.py TAB_LABEL, PATHS: lucide, ISC); `key` is the Suggestions tab a picked entity opens on; `when` says
+       whether the page can do it. */
+    const ITEMS = [
+        {id: 'transform', label: 'Transform', tab: 'graduate', key: 'graduate', d: '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>'},
+        {id: 'enrich', label: 'Enrich', tab: 'enrich', key: 'enrich', d: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>'},
+        {id: 'find', label: 'Find', more: true, d: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>'},
+        {id: 'rename', label: 'Rename', more: true, d: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>'},
+        {id: 'panel', label: 'Panel', more: true, when: () => !!window.HydraRail?.show, run: () => { window.HydraRail.show('selected') || window.HydraRail.show('filter'); },
+         d: '<path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"/><path d="M15 4l0 16"/>'}];
+    const ITEM_KEY = 'hydra-minirail-items', ITEM_MAX = 5, ITEM_DEFAULT = ['transform', 'enrich'];
+    const WORK = '<path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2"/><path d="M9 12l.01 0"/><path d="M13 12l2 0"/><path d="M9 16l.01 0"/><path d="M13 16l2 0"/>';   // Tabler clipboard-list
+    const BELL = '<path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/>';   // Tabler bell, chevron-left, chevron-right
+    const LEFT = '<path d="M15 6l-6 6l6 6"/>', RIGHT = '<path d="M9 6l6 6l-6 6"/>';
+    const can = it => !it.when || it.when();
+    /* the person's list: known ids only, each once, in order (a stored id no item has any more is dropped) */
+    function itemList() {
+        let v = null;
+        try { v = JSON.parse(hydraPrefs.get(ITEM_KEY) || 'null'); } catch {}
+        if (!Array.isArray(v)) return ITEM_DEFAULT.map(id => ITEMS.find(x => x.id === id));
+        return v.filter((id, i) => v.indexOf(id) === i).map(id => ITEMS.find(x => x.id === id)).filter(Boolean);
+    }
+    const pickThen = then => choose('Find an entity', fetchFind, then);
+    function itemRun(it) {
+        if (it.run) it.run();
+        else if (it.key) pickThen(b2 => { try { sessionStorage.setItem('sg-tab:' + b2, it.key); } catch {} pickEntry(b2); });   // the entity picked opens on this tab
+        else if (it.id === 'find') choose('Find an entity', fetchFind, b2 => pickEntry(b2));
+        else pickThen(async b2 => { const got = await fetch(`/act/entry/${encodeURIComponent(b2)}.json`).then(r => r.ok ? r.json() : null).catch(() => null); if (got) rename({b: got.b, t: got.t}); });
+    }
+    const itemBtn = it => {
+        const x = mk('button', {type: 'button', class: 'si', 'data-item': it.id, 'data-l': it.label, title: it.key ? `${it.label}: pick an entity` : it.label, 'aria-label': it.label});
+        x.innerHTML = SV(it.d, 16);
+        x.onclick = () => itemRun(it);
+        return x;
+    };
+    /* what › More holds: the items past the pill's fifth, then the `more` ones the pill does not hold */
+    function moreItems() {
+        const list = itemList().filter(can);
+        return [...list.slice(ITEM_MAX), ...ITEMS.filter(x => x.more && can(x) && !list.includes(x))];
+    }
+    function morePanel(btn, kb) {
+        if (R.menuOf() === 'r') { R.menuClose(); return; }
+        const rows = moreItems();
+        if (!rows.length) return;
+        const w = mk('div', {class: 'nt-menu', role: 'menu', 'aria-label': 'More'}, ...rows.map(it => {
+            const b = mk('button', {type: 'button', class: 'mi', role: 'menuitem', title: it.label, 'aria-label': it.label});
+            b.innerHTML = SV(it.d, 16) + `<span class="nm">${it.label}</span>`;
+            b.onclick = () => { R.menuClose(); itemRun(it); };
+            return b;
+        }));
+        R.menu(w, {side: 'r', btn, kb});
+    }
+    /* B128: ‹ folds the pill's actions away into the hinge (bell, hinge and chat stay), pressing it again (now ›) extends them; kept per reader */
+    const FOLD_KEY = 'hydra-pill-folded';
+    const folded = () => { try { return hydraPrefs.get(FOLD_KEY) === '1'; } catch { return false; } };
+    function setFolded(on) { try { if (on) hydraPrefs.set(FOLD_KEY, '1'); else hydraPrefs.remove(FOLD_KEY); } catch {} }
+    function drawHinge(h) {
+        const on = folded(), root = R.root();
+        root.classList.toggle('hf', on);
+        for (const x of (h ? [h] : root.querySelectorAll('.mr-hinge'))) {
+            const l = x.querySelector('.mr-l'), r = x.querySelector('.mr-r');
+            l.innerHTML = SV(on ? RIGHT : LEFT, 16);
+            const t = on ? 'Extend' : 'Fold';
+            l.title = t; l.setAttribute('aria-label', t); l.setAttribute('aria-pressed', String(on));
+            r.hidden = !moreItems().length;                      // nothing to put in More: no dead button
+        }
+    }
+    /* the pill's tail: the work clipboard and the bell (notify.js badges both; each its own panel), then the hinge. One set per pill, kept across redraws */
+    function pillTail(strip) {
+        const note = (sel, cls, label, panel, d) => {                  // B133: the work clipboard and the bell, one panel component (notify.js), each its own types
+            const b = strip.querySelector(sel) || mk('button', {type: 'button', class: cls, title: label, 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-panel': panel});
+            if (!b.firstChild) b.innerHTML = SV(d, 17);
+            b.onclick = ev => window.HydraNotify?.panel(b, ev.detail === 0);
+            return b;
+        };
+        const work = note('.mr-work', 'si mr-bell mr-work', 'Work', 'k', WORK), bell = note('.mr-bell:not(.mr-work)', 'si mr-bell', 'Messages', 'l', BELL);
+        const hinge = strip.querySelector('.mr-hinge') || mk('span', {class: 'mr-hinge'});
+        if (!hinge.firstChild) {
+            const side = (cls, label, d, k) => { const b = mk('button', {type: 'button', class: cls, title: label, 'aria-label': label}); b.innerHTML = SV(d, 16); if (k) { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false'); b.dataset.panel = k; } return b; };
+            const l = side('mr-l', 'Fold', LEFT), r = side('mr-r', 'More', RIGHT, 'r');
+            l.onclick = () => { setFolded(!folded()); drawHinge(); };
+            r.onclick = ev => morePanel(r, ev.detail === 0);
+            hinge.append(l, r);
+        }
+        strip.append(work, bell, hinge);
+        drawHinge(hinge);
+        window.HydraNotify?.badge();
+    }
+    /* set one pill to the list: the first ITEM_MAX in order, then the tail. An entity pill keeps its own Suggestions buttons for the
+       items that have one (hidden when the item is not in the pill); the chat-only pill builds every item. */
+    function pillItems(p) {
+        const strip = p.querySelector('.strip'), host = p.querySelector('.mr-fold') || strip;
+        if (!strip) return;
+        for (const x of host.querySelectorAll(':scope>[data-item]:not([data-tab])')) x.remove();
+        const shown = itemList().filter(can).slice(0, ITEM_MAX);
+        const own = it => it.tab ? strip.querySelector(`[data-tab="${it.tab}"]`) : null;
+        for (const it of ITEMS) { const t = own(it); if (t) { t.dataset.item = it.id; t.dataset.l = it.label; t.hidden = !shown.includes(it); } }
+        for (const it of shown) host.append(own(it) || itemBtn(it));
+        pillTail(strip);
+    }
+    function itemsChanged() { for (const p of R.root().querySelectorAll(':scope>.act-pill')) pillItems(p); }
+    addEventListener('hydra-minirail-items', itemsChanged);
+    function addItem(it) { if (it && it.id && it.label && it.d && typeof it.run === 'function' && !ITEMS.some(x => x.id === it.id)) { ITEMS.push({id: it.id, label: it.label, d: it.d, run: it.run}); itemsChanged(); } }   // a page's own action joins the list (off until the person turns it on)
     let chatSel = null;                                  // a conversation picked from the list (null: the page's own)
     const chatB = () => chatSel !== null ? chatSel : ((C || PAGE)?.b || '');
     const chatKey = () => 'sg-chat:' + (chatB() || 'archive');
@@ -290,21 +396,20 @@ window.HydraAct = (() => {
         const tab = mk('button', {type: 'button', role: 'tab', 'data-tab': 'chat', 'aria-selected': 'true'});
         tab.innerHTML = SV(CHATP, 14) + 'Chat';
         const pin = mk('button', {type: 'button', class: 'ch-pin', title: 'Dock', 'aria-label': 'Dock'});
-        pin.innerHTML = SV('<path d="M9 15l6 -6"/><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464"/><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463"/>', 14);
+        pin.innerHTML = SV(PIN_SNAP, 14);
         pin.addEventListener('click', () => { if (CH.docked) chatDetach(); else chatDockIn(); });
         const open = mk('button', {type: 'button', class: 'ch-pin ch-open', title: 'Panel', 'aria-label': 'Panel', hidden: ''});
         open.innerHTML = SV('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M15 4v16"/>', 14);
         open.addEventListener('click', () => { if (window.HydraRail?.show) { chatOff(); window.HydraRail.show('chat'); } });
-        const icon = mk('button', {type: 'button', class: 'si sg-chat-btn', title: 'Chat', 'aria-label': 'Chat', 'aria-expanded': 'false'});
-        icon.innerHTML = SV(CHATP, 17);
-        const sep = mk('span', {class: 'sg-sep', 'aria-hidden': 'true'});
+        const icon = mk('button', {type: 'button', class: 'sg-chat-btn mr-chat', title: 'Chat', 'aria-label': 'Chat', 'aria-expanded': 'false'});
+        icon.innerHTML = SV(CHATP, 24);
         const grab = mk('div', {class: 'ch-grab', 'aria-hidden': 'true'}, mk('i'));
         const win = mk('div', {class: 'sg sg-win sg-chat ch-win'}, grab,
                        mk('div', {class: 'drawer'}, mk('div', {class: 'vs-tabs', role: 'tablist'}, tab, mk('span', {class: 'ch-tools'}, v.clr, open, pin)),
                           v.convs, v.log, v.choices, v.compose));
         const btn = mk('button', {type: 'button', class: 'ch-btn', title: 'Chat', 'aria-label': 'Chat', 'aria-expanded': 'false'});
         btn.innerHTML = SV(CHATP, 24);
-        Object.assign(CH, {win, ta: v.ta, pin, open, icon, sep, btn, docked: false, mini: null, earlier: [], attached: false, at: null, cur: null});
+        Object.assign(CH, {win, ta: v.ta, pin, open, icon, btn, docked: false, mini: null, earlier: [], attached: false, at: null, cur: null});
         CH.views.push(v);
         try { const a = JSON.parse(hydraPrefs.get(CPOS) || 'null'); if (Array.isArray(a) && a.length === 2) CH.at = a; } catch {}
         R.layer().append(btn);                                                               // the window joins the layer when it opens
@@ -327,10 +432,10 @@ window.HydraAct = (() => {
     const POS = 'hydra-chat-pos', CPOS = 'hydra-chat-btn', CS = 56, GAPW = 12, EDGE = 8;
     const narrow = () => matchMedia('(max-width: 640px)').matches;
     const clampN = (v, lo, hi) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
-    const chatDefault = () => [R.side() === 'right' ? 16 : innerWidth - CS - 16, innerHeight - CS - 30];
+    const chatDefault = () => [R.side() === 'right' ? 16 : innerWidth - CS - 16, R.low?.() ? R.bottom() - CS : innerHeight - CS - 30];
     function chatClamp(x, y) {
         const px = narrow() ? innerWidth - CS - 12 : x;
-        return [Math.round(clampN(px, EDGE, innerWidth - CS - EDGE)), Math.round(clampN(y, EDGE, innerHeight - CS - EDGE))];
+        return [Math.round(clampN(px, EDGE, innerWidth - CS - EDGE)), Math.round(clampN(y, Math.max(EDGE, R.top?.() || 0), (R.low?.() ? R.bottom() : innerHeight - EDGE) - CS))];   // B64: never under the window bar; B113: nor over a bar at the foot
     }
     /* the circle: its stored spot (else the default corner), clamped */
     function chatBtnPut(x, y) {
@@ -396,6 +501,13 @@ window.HydraAct = (() => {
         };
         btn.addEventListener('pointerup', up);
         btn.addEventListener('pointercancel', up);
+        addEventListener('keydown', ev => {                                                  // B64: Esc puts the circle back where it was
+            if (ev.key !== 'Escape' || !d?.on) return;
+            ev.stopImmediatePropagation();
+            try { btn.releasePointerCapture(1); } catch {}
+            d = null; btn.classList.remove('dragging'); chatOver(-1, -1);
+            chatBtnPut(); chatPair();
+        }, true);
         btn.addEventListener('click', ev => { if (moved) { moved = false; ev.preventDefault(); return; } chat(); });
     }
     /* attached to the rail (the pill) or detached to its own circle: kept per browser; narrow screens always use the circle */
@@ -406,16 +518,19 @@ window.HydraAct = (() => {
     const chatPillEl = () => chatStrip()?.closest('.act-pill') || null;
     function chatSync() {
         if (!CH) return;
-        const strip = chatStrip(), att = ATT && live && !narrow() && !!strip;
+        const strip = chatStrip(), pillEl = strip?.closest('.act-pill'), att = ATT && live && !narrow() && !!strip;
         CH.docked = att;
         CH.btn.hidden = att;
-        if (att) { if (CH.icon.parentNode !== strip) strip.append(CH.sep, CH.icon); }
-        else { CH.sep.remove(); CH.icon.remove(); }
+        if (att) { if (CH.icon.parentNode !== pillEl) pillEl.append(CH.icon); }
+        else CH.icon.remove();
         CH.pin.title = att ? 'Detach' : 'Dock';
         CH.pin.setAttribute('aria-label', CH.pin.title);
+        CH.pin.innerHTML = SV(att ? PIN_OUT : PIN_SNAP, 14);
         if (!att) chatBtnPut();
         chatPair();
     }
+    addEventListener('load', () => chatSync());                                          // B64: the window bar has mounted: keep the circle under it
+    addEventListener('hydra-minirail-mode', () => { for (const x of document.querySelectorAll('.ch-drop')) x.classList.remove('ch-drop'); chatSync(); });   // B64: the rail moved into or out of the top bar
     const chatSet = on => { ATT = on; try { hydraPrefs.set(ATTK, on ? '1' : '0'); } catch {} };
     function chatDockIn() { chatSet(true); chatSync(); }
     function chatDetach(x, y) {
@@ -432,7 +547,12 @@ window.HydraAct = (() => {
     function chatOver(x, y) {
         const p = narrow() ? null : chatPillEl();
         let over = false;
-        if (p) { const r = p.getBoundingClientRect(); over = x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8; }
+        if (p) {                                                                  // the whole rail (the + and its pill), with room to spare
+            const rs = [...R.root().querySelectorAll(':scope>button, :scope>.act-pill')].map(e => e.getBoundingClientRect()).filter(r => r.width);
+            const l = Math.min(...rs.map(r => r.left)), t = Math.min(...rs.map(r => r.top)), rt = Math.max(...rs.map(r => r.right)), b = Math.max(...rs.map(r => r.bottom));
+            over = x >= l - 24 && x <= rt + 24 && y >= t - 24 && y <= b + 24;
+            if (x >= 0 && R.embedded() && R.topZone(y)) over = true;                            // B64: the rail stands in the top bar: let go anywhere in the bar
+        }
         p?.classList.toggle('ch-drop', over);
         return over;
     }
@@ -579,9 +699,7 @@ window.HydraAct = (() => {
         const v = chatPane();
         v.box = box;
         v.root = mk('div', {class: 'sg-chat ch-panel'}, v.convs, v.log, v.choices, v.compose);
-        const side = box.closest('.vside')?.querySelector('.vs-tabs .vs-side');      // Clear joins the rail's own tools while Chat is open
-        if (side) { v.clr.classList.add('sg-chat', 'vs-chclear'); side.before(v.clr); }
-        else v.root.prepend(mk('div', {class: 'vs-head'}, mk('span', {class: 'grow'}), v.clr));
+        v.att.after(v.clr);                      // B161: Clear sits in the composer's foot row beside Attach, so the tab row is the same on every tab
         box.append(v.root);
         CH.views.push(v);
         chatDraw();
@@ -602,10 +720,9 @@ window.HydraAct = (() => {
     /* narrow: the open sheet covers the foot of the screen, so the rail's + and pill step aside until it closes */
     const chatUnder = () => document.getElementById('hydra-act')?.classList.toggle('ch-under', !!(CH && chatOn() && narrow()));
     function chatOff() { if (chatOn()) R.hide(CH.win); }
-    function chat(direct) {
+    function chat() {
         chatBuild();
         if (chatOn()) { chatOff(); return; }
-        if (!direct && window.HydraNotify?.menu()) return;              // something waits: its menu first (notify.js), the chat is its last row
         chatSheet();
         R.show(CH.win, {keep: true, anchor: () => CH.docked ? null : CH.btn, free: () => narrow() || CH.win.classList.contains('ch-free'),
                         onclose: () => { chatMark(false); if (!CH.docked) chatBtnPut(); }});
@@ -619,7 +736,7 @@ window.HydraAct = (() => {
         CH.open.hidden = !window.HydraRail?.show;
         CH.ta.focus({preventScroll: true});
     }
-    /* the pill on a page that is not an entity's: the same three icons, each opening Find, folded away until the rail's main circle
+    /* the pill on a page that is not an entity's: the same two icons, each opening Find, folded away until the rail's main circle
        is hovered or pressed (CE3, minirail.js `fold`); the chat's icon after them stays */
     function chatPill() {
         if (!live) return;
@@ -627,13 +744,7 @@ window.HydraAct = (() => {
         const theirs = [...R.root().querySelectorAll(':scope>.act-pill')].some(x => !x.classList.contains('act-chatpill'));
         if (theirs) { if (CH.mini) { const m = CH.mini; CH.mini = null; unpill(m); } return; }
         if (CH.mini?.isConnected) return;
-        const three = TABS3.map(([label, d]) => {
-            const x = mk('button', {type: 'button', class: 'si', title: `${label}: pick an entity`, 'aria-label': label});
-            x.innerHTML = SV(d, 16);
-            x.onclick = () => choose('Find an entity', fetchFind, b2 => pickEntry(b2));
-            return x;
-        });
-        CH.mini = mk('div', {class: 'sg act-pill act-chatpill'}, mk('div', {class: 'strip'}, mk('div', {class: 'mr-fold'}, ...three)));
+        CH.mini = mk('div', {class: 'sg act-pill act-chatpill'}, mk('div', {class: 'strip'}, mk('div', {class: 'mr-fold'})));
         pill(CH.mini);
     }
     document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && chatOn()) chatOff(); });
@@ -649,11 +760,28 @@ window.HydraAct = (() => {
         carry(c) { C = c && c.t ? c : null; if (document.readyState !== 'loading') { draw(); sgSync(); } },
         tools(list) { T = list || []; if (document.readyState !== 'loading') draw(); },
         dock, undock, pill, unpill, refresh,
+        item: addItem, items: () => ITEMS.map(({id, label, d}) => ({id, label, svg: SV(d, 17)})), itemList: () => itemList().map(x => x.id), itemMax: ITEM_MAX,   // Settings > Minirail
         choose: (title, find, pick) => choose(title, find || fetchFind, pick),
         rename: c => rename(c),
         docked: () => R.shown().filter(w => !w.classList.contains('ch-win')),
         close: () => R.close(),
-        chat: direct => chat(direct), chatOn: () => chatOn(), chatOff: () => chatOff(),
+        chat: () => chat(), chatOn: () => chatOn(), chatOff: () => chatOff(),
+        /* B113: the taskbar's tray (Bar: Desktop) lists what the rail holds: the entity carried, its action items (the pill's own button when it has one),
+           and the page's tools with Find; each {label, svg, run} */
+        entity: () => { const c = C || PAGE; return c && c.b ? {b: c.b, t: c.t} : null; },
+        actions: () => {
+            if (!(C || PAGE)) return [];
+            const all = [...itemList().filter(can), ...moreItems()].filter((it, i, a) => a.findIndex(x => x.id === it.id) === i);
+            return all.map(it => ({label: it.label, svg: SV(it.d, 16), run: () => {
+                const own = it.tab && R.root().querySelector(`:scope>.act-pill [data-tab="${it.tab}"]`);
+                if (own) own.click(); else itemRun(it);
+            }}));
+        },
+        plus: () => {
+            const c = C || PAGE, ic = x => x instanceof Element ? x.outerHTML : (x || '');
+            return [...T.map(t => ({label: t.label, svg: ic(t.ic), off: !!t.entry && !c?.b, run: () => t.onclick(c?.b || null)})),
+                    ...finder(c).map(f => ({label: f.label, svg: ic(f.ic), run: f.onclick}))];
+        },
         chatEls: () => CH ? {btn: CH.btn, icon: CH.icon, docked: CH.docked} : null,      // the bubble, attached and detached (notify.js badges both)
     };
 })();

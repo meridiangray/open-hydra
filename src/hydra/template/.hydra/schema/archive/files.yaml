@@ -22,15 +22,24 @@ files:
 
   - {path: ".hydra/LICENSE-template.txt", kind: authored, parse: none, schema: null}
   - {path: ".hydra/rules/*.yaml", kind: authored, parse: yaml, schema: null, status: unspecified,
-     note: "positions, hints, badges, archetypes, launchers, vocabularies, capacity, keys, standards, groups, kinship, wikidata, scope, geo: each file's header describes it"}
+     note: "positions, hints, badges, archetypes, launchers, domains, casts, enrichers, vocabularies, sourcekinds, capacity, keys, standards, groups, kinship, wikidata, scope, geo: each file's loader is its definition and its header describes it; `check` warns about a key the loader does not read"}
   - {path: ".hydra/rules/defaults/*.yaml", kind: authored, parse: yaml, schema: null, status: unspecified,
-     note: "the shipped defaults: positions, archetypes, domains, launchers"}
+     note: "the shipped defaults: positions, archetypes, domains, launchers, casts, enrichers, sourcekinds"}
+  - {path: ".hydra/schema/wikidata/properties.yaml", kind: schema, parse: yaml, schema: wikidata.schema.yaml,
+     note: "the Wikidata layer: which Wikidata property each field is (`_meta.wd`), and the fields with none; applied after ftm/ and extensions/ load, never read as types"}
+  - {path: ".hydra/schema/wikidata/classes.yaml", kind: schema, parse: yaml, schema: wikidata.schema.yaml,
+     note: "the Wikidata layer: which Wikidata class (P31) each type is"}
   - {path: ".hydra/schema/**", kind: schema, parse: none, schema: null,
-     note: "ftm/, extensions/ (artifact, collate, capacity, geo), params/<Type>.param.yaml, direction.yaml, and this spec in archive/"}
+     note: "ftm/, extensions/ (artifact, collate, capacity, geo), params/<Type>.param.yaml, direction.yaml, wikidata/ (the Wikidata layer), and this spec in archive/"}
   - {path: ".hydra/sources/entries/*.json", kind: authored, parse: records, schema: record.schema.yaml}
   - {path: ".hydra/sources/files/**", kind: media, parse: none, schema: null, note: captured source text and files read by read_source}
   - {path: ".hydra/sources/citations.jsonl", kind: authored, parse: jsonl, schema: citation.schema.yaml}
   - {path: ".hydra/review/**/verdicts.yaml", kind: authored, parse: yaml, schema: verdicts.schema.yaml}
+  - {path: ".hydra/review/links.json", kind: authored, parse: json, schema: null, note: "what each Links sweep did, by task: its collections, the suggestions it applied and the questions it asked, so `left` can count what is unhandled (enrich/links.py)"}
+  - {path: ".hydra/review-evidence.yaml", kind: authored, parse: yaml, schema: null, note: "the quote and source an answered Review question rests on, by verdict key: `{quote, source}` (api/answers.py); the verdicts file keeps only the verdict"}
+  - {path: ".hydra/rarity.yaml", kind: authored, parse: yaml, schema: null, note: "how out of the ordinary an entity or claim is, apart from medals: `{H id or record id: {level 1-6, by agent|person, run, reason, pages}}`; a person's value outranks an agent's (rarity/layer.py)"}
+  - {path: ".hydra/reminted.json", kind: authored, parse: json, schema: null, note: "the record ids the upgrade's re-mint step moved: `{prefix, ids: {old id: minted id}}`, so an old id (a page-flow run's working id) still finds its record (archive/upgrade.py)"}
+  - {path: ".hydra/upgraded.json", kind: authored, parse: json, schema: null, note: "what each `hydra-ctl upgrade` to a format moved: `{<format>: {at, media, keys, files, logged}}` (archive/upgrade.py)"}
   - {path: ".hydra/review/suggest-dismissed.yaml", kind: authored, parse: yaml, schema: null, note: "which Review decisions the Suggestions box's Dismiss made, so its Reset undoes only those (hydra/suggest.py)"}
   - {path: ".hydra/ui/favorites.json", kind: authored, parse: json, schema: null, note: "the reader's favourite entities, in order (wiki/favorites.py); a preference, not a fact"}
   - {path: ".hydra/ui/settings.json", kind: authored, parse: json, schema: null, note: "the reader's interface choices for this archive: views, folds, filters, map base and layers, notification marks (wiki/uiprefs.py); a preference, not a fact"}
@@ -43,6 +52,7 @@ files:
   - {path: ".hydra/workflows/*.yaml", kind: authored, parse: yaml, schema: workflow.schema.yaml}
   - {path: ".hydra/contexts/*.yaml", kind: authored, parse: yaml, schema: null, note: "an archive's own contexts: the brief a task runs under (hydra/contexts.py)"}
   - {path: ".hydra/articles/*.md", kind: authored, parse: front-matter, schema: article.schema.yaml}
+  - {path: ".hydra/notes/*.md", kind: authored, parse: none, schema: null, note: "what an agent wrote about a source for the next one: who is who, the story so far, open threads, pages covered; one file per source id (records/sourcenote.py)"}
   - {path: ".hydra/packages/lock.yaml", kind: authored, parse: yaml, schema: packages-lock.schema.yaml}
   - {path: ".hydra/enrich/*.jsonl", kind: authored, parse: jsonl, schema: null, note: "the enrichment ledger: what Enrich wrote into each entry (enrichlog.py)"}
   - {path: ".hydra/mcp.yaml", kind: authored, parse: yaml, schema: null, note: "which tools a hydra-mcp client sees in this archive, layered over the machine-wide mcp.yaml: toolsets, tools {on, off}, locked (hydra_mcp/config.py)"}
@@ -54,6 +64,7 @@ files:
 
   - {path: "universe/universe.yaml", kind: authored, parse: yaml, schema: universe.schema.yaml}
   - {path: "universe/canon.jsonl", kind: authored, parse: jsonl, schema: canon.schema.yaml}
+  - {path: "universe/changes.jsonl", kind: authored, parse: jsonl, schema: null, note: "the H change log: one row per H-table row each save changes, append-only (universe/table.py)"}
   - {path: "universe/wiki.yaml", kind: authored, parse: yaml, schema: wiki.schema.yaml}
   - {path: "universe/review/verdicts.yaml", kind: authored, parse: yaml, schema: verdicts.schema.yaml}
   - {path: "universe/collections/*.yaml", kind: authored, parse: yaml, schema: universe-collection.schema.yaml}
@@ -61,3 +72,4 @@ files:
   - {path: "universe/backdrop/**", kind: authored, parse: none, schema: null, status: unspecified,
      note: "backdrop.yaml, themes/, archetypes.yaml, icons/, geo/: universe/backdrop.py's docstring"}
   - {path: "universe/.parsed/**", kind: derived, parse: none, schema: null}
+  - {path: ".hydra/review/questions.yaml", kind: authored, parse: yaml, schema: questions.schema.yaml, note: "questions an agent asked the person, each a Review card until answered or dismissed (hydra/review/questions.py)"}

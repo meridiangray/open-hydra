@@ -22,9 +22,16 @@ stored on a record:
 Output (deterministic: the same inputs give the same bytes):
     located.jsonl     one row per entity with any geography (see `row` below)
     features.geojson  every geometry an entity has of its own, once
-    findings.json     what is wrong or missing (geo.invalid, geo.role-shape, geo.unknown-role, ...)
+    findings.json     what is wrong or missing (geo.invalid, geo.role-shape, geo.unknown-role, ...; geo.outlier and
+                      geo.lone: a place set against its source's other places, geo/fit.py)
+    profiles.json     where each source document's places are, by country and region (geo/fit.py), read by
+                      `geo_resolve` and `site` without a build
 
     write(root, I, pages) -> {"located": n, "findings": n}
+    read(root)            -> {"rows": {body: row}, "own": {id: geometry}, "findings": [...]}: what the last build wrote
+    profiles(root)        -> profiles.json, {} when there is none
+
+A reader asks `records.entities.catalog(root)` first: it rebuilds these with the pages when they are stale.
 """
 from __future__ import annotations
 
@@ -38,9 +45,9 @@ from pathlib import Path
 
 from hydra.schema import keys as hkeys
 from hydra.archive import layout
-from hydra.geo import conf as gconf, shapes, register
+from hydra.geo import conf as gconf, fit, shapes, register
 from hydra.review import verdicts as vd
-from hydra.universe import hid
+from hydra.universe import hid, redirects
 
 GEO_KEY = "geo-H-"                  # a person's choice of an entity's primary geometry: geo-H-<body>
 DEPTH = 4                           # how far a location is followed to find its geometry
@@ -67,8 +74,8 @@ def chosen(root) -> dict[str, list[str]]:
                     got.append(hid.body(x) if x.startswith("H-") else x)
                 except ValueError:
                     continue
-            out[k[len(GEO_KEY):]] = [x for x in got if x]
-    return out
+            out[k[len(GEO_KEY):]] = list(dict.fromkeys(redirects.live(root, x) for x in got if x))
+    return redirects.folded(root, out, redirects.first)     # a merged entry's choice, and a merged place, read where they live now
 
 
 def _pin(o: dict | None, g: dict) -> list[float]:
@@ -103,6 +110,8 @@ def write(root, I, pages: list[dict]) -> dict:
         {"type": "FeatureCollection", "features": model["features"]}, ensure_ascii=False, sort_keys=True), encoding="utf-8")
     (out / "findings.json").write_text(json.dumps(model["findings"], ensure_ascii=False, indent=1, sort_keys=True),
                                        encoding="utf-8")
+    if model.get("profiles"):                           # where each source's places are (geo/fit.py): read without a build
+        (out / "profiles.json").write_text(json.dumps(model["profiles"], ensure_ascii=False, sort_keys=True), encoding="utf-8")
     return {"located": len(model["rows"]), "findings": len(model["findings"])}
 
 
@@ -428,8 +437,142 @@ def compute(root, I, pages: list[dict]) -> dict:
         if body in page and not (by_body.get(body) or {}).get("how") == "chosen":
             find("geo.dead-primary", "warning", body,
                  f"the primary chosen for it ({', '.join(picked)}) is no located place any more; the default applies")
+    prof, flagged = _context_check(root, page, own, geolinks, countries, schema_of, title, keys_of, props)
+    findings += flagged
     findings.sort(key=lambda f: (f["code"], f.get("body") or "", f["message"]))
-    return {"rows": rows, "features": features, "findings": findings}
+    return {"rows": rows, "features": features, "findings": findings, "profiles": prof}
+
+
+def _strings(x) -> list[str]:
+    if isinstance(x, str):
+        return [x]
+    if isinstance(x, dict):
+        return [s for v in x.values() for s in _strings(v)]
+    if isinstance(x, (list, tuple)):
+        return [s for v in x for s in _strings(v)]
+    return []
+
+
+def _text_of(pg: dict | None) -> str:
+    """What a page says of itself and what its records quote: names, notes and the citations' quotes."""
+    pg = pg or {}
+    return " ".join(_strings([pg.get("title"), pg.get("aliases"), pg.get("lead"), pg.get("notes"),
+                              [c.get("quote") for c in pg.get("citations") or ()]]))
+
+
+class _Context:
+    """What `fit.outliers` asks of the build: the register's namesakes, the words the sources say, a person's "Keep"."""
+
+    def __init__(self, root, page, text_of, reg):
+        self.reg, self._kept, self._text, self._memo = reg, fit.kept(root), text_of, {}
+        self.page = page
+
+    def kept(self, body):
+        return body in self._kept
+
+    def country_name(self, cc):
+        return fit._cc_name(cc)
+
+    def stated(self, body, cc, region):
+        t = fit._fold(self._text(body))
+        return fit._in(t, self.country_name(cc)) or bool(region and fit._in(t, region))
+
+    def region_text(self, body, region):
+        return fit._in(fit._fold(self._text(body)), region)
+
+    def namesakes(self, name, cc):
+        k = (register.norm_name(name), cc)
+        if k not in self._memo:
+            out = []
+            try:
+                hits = self.reg.match(name, f"iso3166:{cc.upper()}")
+            except register.RegisterError:
+                hits = []
+            for c in hits:
+                if register.norm_name(c["name"]) != k[0]:
+                    continue
+                info = fit.chain_parts(self.reg, c)
+                out.append({"key": c["key"], "where": " · ".join(info["parts"]), "region": info["region"]})
+            self._memo[k] = out
+        return self._memo[k]
+
+
+def _context_check(root, page, own, geolinks, countries, schema_of, title, keys_of, props):
+    """The documents' profiles (where each source's places are) and the places set against theirs (geo/fit.py)."""
+    docs_of = {b: {d["h"] for c in p.get("citations") or () for d in c.get("docs") or () if d.get("h")}
+               for b, p in page.items()}
+    cand = [b for b in sorted(own) if schema_of(b) == "Place" and "country" not in (props.get(b, {}).get("placeType") or [])]
+    if not cand:
+        return {}, []
+    reg = register.store()
+    placed = []
+    for b in cand:
+        o = own[b]
+        try:
+            if o["via"] == "register":
+                hit = reg.entry(o["key"])
+                if not hit or hit["level"] == "adm0":
+                    continue
+                info = fit.chain_parts(reg, hit)
+            else:
+                chain = reg.contains(_pin(o, o["geometry"]))
+                by = {c["level"]: c for c in chain}
+                a0 = by.get("adm0")
+                info = {"cc": a0["key"].split(":", 1)[1][:2].lower() if a0 and a0["key"].startswith("iso3166:") else None,
+                        "region": (by.get("adm1") or {}).get("name")}
+        except Exception:                                   # no layer for it: the place is not judged
+            continue
+        if not info.get("cc"):
+            continue
+        placed.append({"body": b, "name": title(b), "cc": info["cc"], "region": info.get("region"), "docs": set(docs_of.get(b, ()))})
+    at = {x["body"]: x for x in placed}
+    about: dict[str, set] = defaultdict(set)                # place -> the bodies whose words describe it
+    for eb, ss in geolinks.items():
+        for s in ss:
+            if s["via"] == "geolink" and s["role"] != CONTEXT and s["location"] in at and eb != s["location"]:
+                at[s["location"]]["docs"] |= docs_of.get(eb, set())
+                about[s["location"]].add(eb)
+    cc_docs: dict[str, set] = defaultdict(set)
+    for b, ccs in countries.items():
+        for d in () if b in at else docs_of.get(b, ()):
+            cc_docs[d] |= set(ccs)
+    for x in placed:
+        x["docs"] = sorted(x["docs"])
+    prof = fit.profiles(placed, {d: sorted(c) for d, c in cc_docs.items()})
+    text = lambda b: " ".join([_text_of(page.get(b)), *(_text_of(page.get(e)) for e in sorted(about.get(b, ())))])
+    ctx = _Context(root, page, text, reg)
+    out = []
+    for f in fit.outliers(placed, prof, ctx):
+        out.append({**f, "title": title(f["body"])})
+    return prof, out
+
+
+def read(root) -> dict:
+    """What the last build wrote: {"rows": {body: located row}, "own": {id: its own geometry}, "findings": [...]}, each
+    empty when it wrote none. Read anew on every call: the caller keeps it (geo/query.load_kept)."""
+    d = Path(root) / layout.GEO_PARSED
+    out: dict = {"rows": {}, "own": {}, "findings": []}
+    f = d / "located.jsonl"
+    if not f.is_file():
+        return out
+    for line in f.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            r = json.loads(line)
+            out["rows"][r["body"]] = r
+    fc = json.loads((d / "features.geojson").read_text(encoding="utf-8"))
+    out["own"] = {x["id"]: x["geometry"] for x in fc.get("features") or ()}
+    out["findings"] = json.loads((d / "findings.json").read_text(encoding="utf-8"))
+    return out
+
+
+def profiles(root) -> dict:
+    """profiles.json (where each source's places are, by country and region; written by the build), {} when none. Read
+    without a build (`geo_resolve`, the site)."""
+    try:
+        doc = json.loads((Path(root) / layout.GEO_PARSED / "profiles.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
 
 
 def retitle(root, titles: dict) -> None:

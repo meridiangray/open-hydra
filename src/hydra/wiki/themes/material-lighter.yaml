@@ -1,0 +1,28 @@
+# Material Lighter, as a hydra theme file: the Material Theme's palette (Material Theme by Mattia Astorino, MIT licence; Google's Material
+# blue-grey and teal), its ground #FAFAFA and sidebar white, text taken from the blue-grey ramp so it reads on them.
+label: Material Lighter
+base: tide
+mode: light
+radius: 6px
+light:
+  bg: "#fafafa"
+  ink: "#263238"
+  muted: "#546e7a"
+  line: "#e0e5e8"
+  soft: "#f1f4f5"
+  panel: "#ffffff"
+  head: "#ffffff"
+  headink: "#263238"
+  link: "#3a5ea8"
+  visited: "#7c4dab"
+  accent: "#00796b"
+  accent2: "#e65100"
+  red: "#c62828"
+  warn: "#fff3e0"
+  warnline: "#a85a00"
+  chip: "#eceff1"
+  chip_c: "#ffe0b2"
+  chip_d: "#cfe9e5"
+  input: "#ffffff"
+  tint: "#dfe8ec"
+  th: "#f1f4f5"

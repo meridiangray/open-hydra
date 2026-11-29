@@ -3,13 +3,14 @@
 import pytest
 
 from hydra.wiki import site
-from hydra.wiki.views import graph
+from hydra.wiki.links import Links
+from hydra.wiki.views import graph, orgchart, radial
 
 
 @pytest.fixture(scope="module")
 def pollard(demos):
     wiki = site.Wiki(demos / "demo-pollard")
-    return wiki, graph.model(wiki, site.Links(static=False))
+    return wiki, graph.model(wiki, Links(static=False))
 
 
 def ends(m, e):
@@ -84,5 +85,26 @@ def test_collection_scope(pollard):
 
 def test_page_renders_with_the_vendored_script(pollard):
     wiki, _ = pollard
-    html = graph.render(wiki, site.Links(static=False), {"focus": [by_title(pollard[1], "Aviem Sella")], "depth": ["1"]})
+    html = graph.render(wiki, Links(static=False), {"focus": [by_title(pollard[1], "Aviem Sella")], "depth": ["1"]})
     assert "graph-data" in html and "/geo/vendor/d3.min.js" in html and "hydra-asset:viewside.js" in html
+
+
+def test_the_org_chart_page_carries_the_cards(pollard):
+    """The Org Chart: the Graph's entries as Links cards, moved by GSAP; no Radial | Directed switch of its own."""
+    wiki, _ = pollard
+    html = orgchart.render(wiki, Links(static=False), {"focus": [by_title(pollard[1], "Aviem Sella")], "depth": ["1"]})
+    assert "oc-data" in html and "/geo/vendor/gsap.min.js" in html and "hydra-asset:linkcards.js" in html
+    assert "hydra-asset:orgchart.js" in html and "id=graph-mode" not in html and "d3.min.js" not in html
+
+
+def test_cards_carry_the_links_view_reading(pollard):
+    """Each drawn entry its role and facts; each link where it runs (which end is above), its kind and its label."""
+    wiki, m = pollard
+    got = graph.subgraph(m)
+    extra = orgchart.cards(wiki, Links(static=False), radial.model(wiki, Links(static=False)), got)
+    assert set(extra["nodes"]) == set(got["nodes"]) and all("sub" in n for n in extra["nodes"].values())
+    assert len(extra["ways"]) == len(got["edges"])
+    assert all(top in (0, 1) and kind in ("parent", "other", "side") and isinstance(label, str) for top, kind, label in extra["ways"])
+    for e, (top, kind, _) in zip(got["edges"], extra["ways"]):
+        if e[2] == "Employment" and kind != "side":                 # the employer is the upper end, the employee under it
+            assert top == 1

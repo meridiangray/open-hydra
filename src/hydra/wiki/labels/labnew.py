@@ -19,12 +19,14 @@ from pathlib import Path
 
 from hydra.enrich import labels
 from hydra.build import run as build
-from hydra.records import scope as sc, stubs
+from hydra.records import entities, scope as sc, stubs
 from hydra.schema import propgroups, loader as schema, wdprops
-from hydra.archive import layout, resources, history, manifest
+from hydra.archive import layout, manifest
+from hydra.archive.history import store as history
 from hydra.api import records as rec_api
+from hydra.api.recordcheck import storable
 from hydra.enrich.labels import LabelError, STATES
-from hydra.universe import build as ubuild, review
+from hydra.universe import build as ubuild
 from hydra.wiki.look import icons
 
 WHO = "labelling"
@@ -41,7 +43,7 @@ def types(wiki) -> dict:
     return {"types": ts, "ranges": ranges, "common": [n for n in propgroups.COMMON_TYPES if any(t["name"] == n for t in ts)],
             "groups": propgroups.TYPE_GROUPS, "prop_groups": propgroups.GROUPS,
             "sources": [{k: v for k, v in s.items() if k != "cited_by"} | {"n": len(s["cited_by"])} for s in labels.sources_of(root, pages)],
-            "icons": {n: icons.svg(root, n, 16) for n in {t["icon"] for t in ts}}}
+            "icons": {n: icons.svg(root, n, 16) for n in sorted({t["icon"] for t in ts})}}
 
 
 def _unique_id(taken, base: str) -> str:
@@ -123,12 +125,11 @@ def _link_record(root, d: dict, link: dict, rid: str, pages: dict, recs: dict) -
 
 
 def _page_of(root, rid: str):
-    """The page that holds record `rid` as its own, in scope or not (a new entity is out of scope until `include` names it)."""
-    want = rid.split(":", 1)[-1]
-    for p in resources.read_jsonl_kept(Path(root) / layout.UNIVERSE_PARSED / "pages.jsonl"):
-        if any(m.startswith("self/") and m.split("/", 1)[1].split(":", 1)[-1] == want for m in p.get("members") or ()):
-            return p
-    return None
+    """The page that holds record `rid` as its own, in scope or not (a new entity is out of scope until `include` names
+    it); None when no page, or more than one, does."""
+    cat = entities.catalog(root)
+    b = cat.body_of_record(rid)
+    return cat.pages[b] if b else None
 
 
 def _scope(root, h: str, shown: str) -> bool:
@@ -200,7 +201,7 @@ def create(root, data: dict) -> dict:
                 name = f"{stem}-{n}"
             cfile = root / layout.COLLECTIONS_DIR / f"{name}.json"
             cfile.parent.mkdir(parents=True, exist_ok=True)
-            rec_api.storable(report["records"])
+            storable(report["records"])
             cfile.write_text(json.dumps(report["records"], indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
             manifest.pin_prefix(root, name)
         else:
@@ -228,7 +229,7 @@ def create(root, data: dict) -> dict:
         page = _page_of(root, rid)
         if not page:
             raise LabelError("It was saved, but its page is not built yet: reload the wiki")
-        review.publish_one(root, page["body"], by=WHO)
+        entities.keep(root, page["body"], by=WHO)           # scope.yaml may name it next (include or exclude)
         page = _page_of(root, rid) or page
         if _scope(root, page.get("h") or page["body"], d["shown"]):
             build.build_archive(root)

@@ -8,7 +8,7 @@ from pathlib import Path
 from hydra.wiki.pages import reviewqueue
 from hydra.shape import archetypes as A
 from hydra.build import run as build
-from hydra.archive import history
+from hydra.archive.history import store as history
 from hydra.review import answer as cli, verdicts as vd
 from hydra.universe import build as ubuild, layer
 

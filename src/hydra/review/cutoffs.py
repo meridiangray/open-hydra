@@ -26,10 +26,10 @@ from datetime import date as _date
 from pathlib import Path
 
 from hydra.schema import dates
-from hydra.archive import layout, resources
+from hydra.records import entities
 from hydra.review import verdicts as vd
 
-KINDS = ("Occupancy", "Employment", "Membership")
+KINDS = vd.END_KINDS
 DIED = ("deathDate", "dissolutionDate")
 ORDER = ("death", "dissolved", "successor", "event", "mention", "ended")
 EVENT_CAP = 3
@@ -75,8 +75,7 @@ def _mentions(texts) -> list[str]:
 
 
 def _pages(root: Path) -> dict[str, dict]:
-    return {p["body"]: p for p in resources.read_jsonl_kept(root / layout.UNIVERSE_PARSED / "pages.jsonl")
-            if (p.get("scope") or {}).get("in", True)}
+    return entities.catalog(root).listed
 
 
 def _events(pages: dict) -> dict[str, list[tuple[str, str, str, frozenset]]]:

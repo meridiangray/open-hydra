@@ -12,6 +12,10 @@ the wheel build packs adm0 into hydra/geo/adm0.json.gz, so an installed hydra ha
     transport    Natural Earth 1:10m airports and ports              public domain   critical
     boundaries   geoBoundaries CGAZ ADM0-ADM2 (+ NE 1:10m Admin 1)   CC BY 4.0       about 1.35 GB to download
     settlements  GeoNames cities1000                                 CC BY 4.0       about 11 MB to download
+    roads        Natural Earth 1:10m roads (a shapefile)             public domain   about 9 MB to download; the Atlas's roads
+    lakes        Natural Earth 1:10m lakes + North America + Europe  public domain   about 3 MB to download; the Atlas's lakes
+    rivers       Natural Earth 1:10m rivers + North America + Europe  public domain  about 6 MB to download; the Atlas's rivers
+    relief       Natural Earth II with Shaded Relief, 1:50m (a raster)  public domain  about 42 MB to download; cut into tiles (relief.py), under the Atlas's water
 
 `critical` is what the Atlas needs to draw and to place a name at all; the others install on demand. A layer with a
 `file` is one packed file (read whole); `boundaries` and `settlements` are a folder of per-country shards, packed
@@ -53,6 +57,7 @@ NE = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geoj
 NE_VERSION = "Natural Earth 5.1.2"
 NE_LICENCE = "public domain"
 NE_ATTRIBUTION = "Made with Natural Earth"
+NE_PHYSICAL = "https://naciscdn.org/naturalearth/10m/physical/"
 CGAZ = "https://github.com/wmgeolab/geoBoundaries/raw/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/CGAZ/"
 
 # A part is (file name, url, sha256). Every download is checked against its pin; a file already there that matches is kept.
@@ -86,13 +91,15 @@ LAYERS = {
     },
     "cities": {
         "label": "Towns of 15,000 people or more (GeoNames cities15000)",
-        "version": "GeoNames cities15000 (the dump of 2026-11-18, pinned)",
+        "version": "GeoNames cities15000 (the dump of 2026-11-26, pinned)",
         "licence": "CC BY 4.0",
         "attribution": "GeoNames (CC BY 4.0)",
         "file": "cities.json.gz",
         "critical": True,
-        "raw": {"cities": ("cities15000.zip", GEONAMES + "cities15000.zip",
-                           "8a91bb932bb4561796cdd0b5b97506e821493acae970c7db9d888a4e518d18b1")},
+        # GeoNames rebuilds the file daily, so the kept copy is named for its dump: a later install reuses it
+        # (a file there that matches its pin is kept) and only a new pin means a new download.
+        "raw": {"cities": ("cities15000-2026-11-26.zip", GEONAMES + "cities15000.zip",
+                           "ef92c9b4d801f1da959372f53d2f586517b704239ea0b8756045a3d804438779")},
     },
     "places": {
         "label": "Populated places with Wikidata ids (Natural Earth 1:10m)",
@@ -115,6 +122,51 @@ LAYERS = {
                              "28892a892f670f1cf654c62253c6169fdc2504b92c956addb4ac8224f50cebe0"),
                 "ports": ("ne_10m_ports.geojson", NE + "ne_10m_ports.geojson",
                           "c5a5028f5187a5e1b9fe7f0fab99804a8be7482099a2365d404fb7e9dd6b5457")},
+    },
+    "roads": {
+        "label": "Major roads (Natural Earth 1:10m roads)",
+        "version": NE_VERSION + ", 1:10m roads",
+        "licence": NE_LICENCE,
+        "attribution": NE_ATTRIBUTION,
+        "file": "roads.json.gz",
+        "raw": {"roads": ("ne_10m_roads.zip", "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_roads.zip",
+                          "880b235383a1e1ccf33f4ea6f82b6755a2ffbce07e3974e412b43e88fe954ae9")},
+    },
+    "lakes": {
+        "label": "Lakes (Natural Earth 1:10m lakes, with its North America and Europe supplements)",
+        "version": NE_VERSION + ", 1:10m lakes",
+        "licence": NE_LICENCE,
+        "attribution": NE_ATTRIBUTION,
+        "file": "lakes.json.gz",
+        "raw": {"lakes": ("ne_10m_lakes.zip", NE_PHYSICAL + "ne_10m_lakes.zip",
+                          "0803a06f9c3cb4671d89b68c48b142aad9366ba40f665245e12a913fbc61722a"),
+                "north_america": ("ne_10m_lakes_north_america.zip", NE_PHYSICAL + "ne_10m_lakes_north_america.zip",
+                                  "96c824a2f2646ea8b16fe6711f7906ba690788a547f51e391654c8e94271ffba"),
+                "europe": ("ne_10m_lakes_europe.zip", NE_PHYSICAL + "ne_10m_lakes_europe.zip",
+                           "c0b1f0da4dce6af3b27c49b3ed11a664d801ff3d140ca5b9814e7e85a35c1de1")},
+    },
+    "rivers": {
+        "label": "Rivers (Natural Earth 1:10m rivers, with its North America and Europe supplements)",
+        "version": NE_VERSION + ", 1:10m rivers",
+        "licence": NE_LICENCE,
+        "attribution": NE_ATTRIBUTION,
+        "file": "rivers.json.gz",
+        "raw": {"rivers": ("ne_10m_rivers_lake_centerlines.zip", NE_PHYSICAL + "ne_10m_rivers_lake_centerlines.zip",
+                          "ded71b01870855ccfe19b51f2ec14c9bb48fae23c0e9f3c11974d426433b5c38"),
+                "north_america": ("ne_10m_rivers_north_america.zip", NE_PHYSICAL + "ne_10m_rivers_north_america.zip",
+                                  "7fbe85a2acbf1f3ef4361a16bb39677ad1ea86f888be1689f7a4caeafc7529e8"),
+                "europe": ("ne_10m_rivers_europe.zip", NE_PHYSICAL + "ne_10m_rivers_europe.zip",
+                           "c730ccb4cbe21c1f03d006de4032a0dc69ade342de941d10aa1facab59019dbf")},
+    },
+    "relief": {
+        "label": "Shaded relief (Natural Earth II with Shaded Relief, 1:50m)",
+        "version": NE_VERSION + ", 1:50m Natural Earth II with Shaded Relief",
+        "licence": NE_LICENCE,
+        "attribution": NE_ATTRIBUTION,
+        "dir": "relief",
+        "index": "relief.json",                  # what marks the layer installed: written last, by hydra/geo/relief.py
+        "raw": {"relief": ("NE2_50M_SR.zip", "https://naciscdn.org/naturalearth/50m/raster/NE2_50M_SR.zip",
+                           "0e9838cb3acb10ce4674b74a8f79bd5aae02e4b715185d54f018afaf4d9451f4")},
     },
     "boundaries": {
         "label": "Admin boundaries, countries to districts (geoBoundaries CGAZ)",
@@ -453,6 +505,13 @@ def pack_layer(layer: str, raw: Path) -> bytes:
         return pack_places(read("places"))
     if layer == "transport":
         return pack_transport(read("airports"), read("ports"))
+    if layer in ("roads", "lakes", "rivers"):
+        from hydra.geo import registerpack  # lazy: cycle (registerpack imports this module; it is the shapefile reader)
+        if layer == "roads":
+            return registerpack.pack_roads(read("roads"))
+        if layer == "rivers":
+            return registerpack.pack_rivers(read("rivers"), read("north_america"), read("europe"))
+        return registerpack.pack_lakes(read("lakes"), read("north_america"), read("europe"))
     raise KeyError(layer)
 
 

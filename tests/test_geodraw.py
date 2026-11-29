@@ -7,6 +7,7 @@ import urllib.request
 
 import pytest
 
+from hydra.api import mint
 from hydra.shape import archetypes as A
 from hydra.geo import draw, query, register
 from hydra.geo.query import GeoError
@@ -148,6 +149,17 @@ def test_a_new_entry_of_the_archetypes_schema_is_drawn_as_a_point_by_default(roo
     assert done["written"] == 2 and done["feature_record"].startswith("fea-")
 
 
+def test_a_new_entry_takes_a_minted_id_of_its_own_schema_and_confirming_it_again_writes_it_once(root):
+    data = {"new": {"name": "Test-only Envoy", "schema": "Person"}, "kind": "point", "geometry": POINT, "confirm": True}
+    draw.write(root, data)
+    people = [i for i, r in records(root).items() if r["schema"] == "Person"]
+    assert len(people) == 1 and people[0].startswith("per-") and mint.is_minted(people[0])     # a Person's code, not `ent-`
+    draw.write(root, data)                                                                      # the same drawing again
+    assert [i for i, r in records(root).items() if r["schema"] == "Person"] == people
+    draw.write(root, {**data, "geometry": {"type": "Point", "coordinates": [-1.2, 51.7]}})        # elsewhere: another entry
+    assert len([i for i, r in records(root).items() if r["schema"] == "Person"]) == 2
+
+
 def test_a_plain_draw_takes_the_kind_and_allows_several(root):
     done = draw.write(root, {"new": {"name": "Test-only Track"}, "kind": "line", "geometry": MULTI_LINE, "confirm": True})
     rec = records(root)[done["feature_record"]]
@@ -182,7 +194,7 @@ def test_a_role_that_does_not_take_the_shape_is_a_warning(root):
 
 
 def test_redrawing_replaces_the_geometry_and_keeps_the_old_in_history(root):
-    from hydra.archive import history
+    from hydra.archive.history import store as history
     m = query.load(root)
     fb = next(b for b, r in m.rows.items() if r["schema"] == "Feature")
     moved = json.loads(json.dumps(SQUARE))
@@ -262,7 +274,7 @@ def test_the_redraw_route_and_the_entries_search(server, root):
     hits = json.loads(out)
     assert code == 200 and [h["t"] for h in hits] == ["Glympton Park"] and hits[0]["s"] == "RealEstate"    # never the Feature
     assert json.loads(call("GET", "/geo/entries?q=")[1]) == []
-    assert call("GET", "/geo/geodraw.js")[0] == 200
+    assert call("GET", "/geo/geodraw.js")[0] == 404          # served only at its content-hashed address (/a/geodraw.<hash>.js)
 
 
 def test_the_atlas_marks_the_shapes_that_can_be_redrawn(server, root):

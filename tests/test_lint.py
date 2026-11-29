@@ -49,12 +49,12 @@ def test_positions(arch):
 
 def test_hints(arch):
     write(arch, layout.HINTS, yaml.safe_dump({"hints": [
-        {"match": {"notes": {"contains": "(bad"}}, "set": {"badge": "x"}},
-        {"match": {"schema": "Persn"}, "set": {"badge": "x"}},
-        {"match": {"position": "Nobody"}, "set": {"badge": "x"}},
-        {"match": {"colour": "red"}, "set": {"badge": "x"}},
+        {"match": {"notes": {"contains": "(bad"}}, "set": {"badges": ["x"]}},
+        {"match": {"schema": "Persn"}, "set": {"badges": ["x"]}},
+        {"match": {"position": "Nobody"}, "set": {"badges": ["x"]}},
+        {"match": {"colour": "red"}, "set": {"badges": ["x"]}},
         {"match": {"schema": "Person"}},
-        {"match": {"schema": "Person"}, "set": {"badge": "x", "colour": "red"}},
+        {"match": {"schema": "Person"}, "set": {"badges": ["x"], "colour": "red"}},
     ], "p-wal": {"badge": "old"}}))
     codes = {(i["code"], i["where"]) for i in issues(arch)}
     assert ("hints.bad-regex", "hints[0]") in codes
@@ -94,17 +94,17 @@ def test_params(arch):
 def test_verdicts(arch):
     build.build_archive(arch, now=NOW)
     write(arch, layout.VERDICTS, yaml.safe_dump({
-        "merge-0000000000000000": "confirmed",
-        "place-1111111111111111": "maybe",
+        "mrg-0000000000000000": "confirmed",
+        "plu-1111111111111111": "maybe",
         "cap-hawthorne:p-wal": "Not His Name",
         "cap-nobody:x": "X"}))
-    write(arch, ".hydra/review/a/b/verdicts.yaml", yaml.safe_dump({"merge-0000000000000000": "rejected"}))
+    write(arch, ".hydra/review/a/b/verdicts.yaml", yaml.safe_dump({"mrg-0000000000000000": "rejected"}))
     codes = {(i["code"], i["where"]) for i in issues(arch)}
-    assert ("verdicts.orphan", "merge-0000000000000000") in codes
-    assert ("verdicts.bad-value", "place-1111111111111111") in codes
+    assert ("verdicts.orphan", "mrg-0000000000000000") in codes
+    assert ("verdicts.bad-value", "plu-1111111111111111") in codes
     assert ("verdicts.dead-pin", "cap-hawthorne:p-wal") in codes
     assert ("verdicts.dead-pin", "cap-nobody:x") in codes
-    assert ("verdicts.disagree", "merge-0000000000000000") in codes   # the nested file is read
+    assert ("verdicts.disagree", "mrg-0000000000000000") in codes   # the nested file is read
 
 
 def test_collections_and_manifest(arch):

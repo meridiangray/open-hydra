@@ -4,10 +4,12 @@ import re
 
 import pytest
 
+from tests.conftest import demo_id
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.views import graph, org, radial, viewurl
 
-JJP = "person-jonathan-jay-pollard"
+JJP = demo_id("demo-pollard", "person-jonathan-jay-pollard")
 
 
 @pytest.fixture(scope="module")
@@ -17,7 +19,7 @@ def wiki(demos):
 
 @pytest.fixture(scope="module")
 def L():
-    return site.Links(static=False)
+    return Links(static=False)
 
 
 def test_focus_takes_a_record_id_or_an_h_id(wiki):

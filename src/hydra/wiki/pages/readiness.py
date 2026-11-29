@@ -13,6 +13,7 @@ from pathlib import Path
 
 import yaml
 
+from hydra.records import entities
 from hydra.sources import provenance
 from hydra.schema import standards, vocab
 from hydra.archive import layout
@@ -20,7 +21,7 @@ from hydra.schema import loader as hschema
 from hydra.shape import rules
 from hydra.wiki import roles, conf as wconf, reg as wreg
 from hydra.wiki.look import badges as dbadges, icons as wicons, icons
-from hydra.universe import layer
+
 
 def tenure(reg) -> tuple:
     """Edges that are terms: a membership (a house, a party) often has none."""
@@ -109,7 +110,8 @@ def check(root) -> list[dict]:
     all_regs = list({id(r): r for r in (base_reg, *regs.values())}.values())
     wicons.configure((conf or {}).get("icons"))
     dbadges.configure((conf or {}).get("badge_rules"), (conf or {}).get("derived_badges", True), (conf or {}).get("_archive_badge_rules"))
-    every = layer.read_parsed(root, "pages.jsonl")
+    cat = entities.catalog(root)
+    every = list(cat.pages.values())
     pages = [p for p in every if (p.get("scope") or {}).get("in", True)]     # context (scope.yaml) is not counted
     context = [p for p in every if not (p.get("scope") or {}).get("in", True)]
     build = yaml.safe_load((root / layout.BUILD_YAML).read_text(encoding="utf-8")) if (root / layout.BUILD_YAML).is_file() else {}
@@ -138,7 +140,7 @@ def check(root) -> list[dict]:
                   "names that could mean several entries",
                   "write the link as the record's id (check_records lists the candidates with their facts), "
                   "or answer the reference question (`open_questions`, kind references)"))
-    pairs = (layer.read_parsed(root, "report.json").get("proposed") or [])
+    pairs = cat.report.get("proposed") or []
     out.append(_f("names.same", "info", (f"{by[a]['title']}: {by[a]['qualifier'] or '?'} / {by[b]['qualifier'] or '?'}"
                                           for a, b in pairs if a in by and b in by),
                   "pairs of entries with the same name",
@@ -204,12 +206,11 @@ def check(root) -> list[dict]:
                   "entries with two keys where only one is allowed",
                   "check which key is right and correct the record (`amend_records`), or, if they are two "
                   "entities, `universe reject` them"))
-    report = layer.read_parsed(root, "report.json")
-    apart = [w for w in report.get("warnings") or [] if w.startswith("key ")]
+    apart = [w for w in cat.report.get("warnings") or [] if w.startswith("key ")]
     out.append(_f("keys.kept-apart", "warning", apart,
                   "keys shared by records of different kinds",
                   "a namespace should key one kind of thing: correct the key on the wrong record"))
-    prov = provenance.report(root, top=200)
+    prov = provenance.report(cat.pages, top=200)
     only = [s for s in prov["suggestions"] if s["w"] == 1.0]
     out.append(_f("sources.wikipedia", "info", (f"{s['title']} ({s['schema']}): {s['citations']} citations" for s in only),
                   "entries sourced only from Wikipedia",

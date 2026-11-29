@@ -102,3 +102,12 @@ def test_source_collection_takes_its_entry_title(tmp_path):
     assert collmeta.collection_title(tmp_path, "two") == "two"            # not a single entry: the key
     (tmp_path / "hydra.yaml").write_text("collections:\n  src-en-wikipedia-org: {title: Mine}\n", encoding="utf-8")
     assert collmeta.collection_title(tmp_path, "src-en-wikipedia-org") == "Mine"      # a set title wins
+
+
+def test_group_description_is_in_the_schema(tmp_path):
+    ok = _archive(tmp_path / "ok", {"collection_groups": {"g": {"title": "G", "description": "Two sources.", "collections": ["main"]}}})
+    assert [i for i in lint.check(ok) if i["code"].startswith("archive.")] == []
+    bad = _archive(tmp_path / "bad", {"collection_groups": {"g": {"description": 3, "collections": ["main"]}}})
+    assert "collection_groups.g" in " ".join(i["where"] for i in lint.check(bad) if i["code"].startswith("archive."))
+    from hydra.archive import collmeta
+    assert collmeta.groups(ok)["g"]["description"] == "Two sources." and collmeta.groups(bad)["g"]["description"] == "3"

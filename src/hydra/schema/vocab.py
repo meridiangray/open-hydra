@@ -17,6 +17,11 @@ from pathlib import Path
 
 from hydra.archive import layout, resources, yamlcache
 from hydra.schema import loader as hschema
+from hydra.sources import kinds
+
+# the keys read (archive/rulekeys.py): a vocabulary, then a word's meaning (meaning() hands it to wiki/views/deals.py;
+# hydra_mcp.guidelines reads `beneficiary` from load())
+READS = {"*": ("applies_to", "values"), "*.values.*": ("label", "why", "tone", "caveat", "ended", "beneficiary")}
 
 
 def path(root) -> Path:
@@ -26,6 +31,11 @@ def path(root) -> Path:
 
 
 def load(root) -> dict:
+    """The vocabularies file's, then `sourceKind` (the keys of sourcekinds.yaml, strict: a word outside it is an error)."""
+    return {**_file(root), **kinds.vocabulary(root)}
+
+
+def _file(root) -> dict:
     f = path(root)
     if not yamlcache.is_file(f):
         return {}

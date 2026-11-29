@@ -18,10 +18,11 @@ import re
 from pathlib import Path
 
 from hydra.machine import iconlib
-from hydra.records import collectionops as ops, scope as sc
+from hydra.records import collectionops as ops, entities, scope as sc
 from hydra.schema import loader as schema
-from hydra.archive import collmeta, history, manifest, collections_io, layout
-from hydra.universe import layer
+from hydra.archive import collmeta, manifest, collections_io, layout
+from hydra.archive.history import store as history
+
 
 VIEWS = ("org", "graph", "radial", "map", "timeline")
 
@@ -144,7 +145,7 @@ def _scope(root: Path, name: str, on: bool, confirm: bool) -> dict:
     new = {**conf, "seeds": {**conf["seeds"], "collections": seeds}}
     schema.ensure()
     ends = {t: (d["edge"]["source"], d["edge"]["target"]) for t, d in schema.SCHEMA.items() if d.get("edge")}
-    pages = layer.read_parsed(root, "pages.jsonl", missing=[])
+    pages = list(entities.catalog(root).pages.values())
     allb = {p["body"] for p in pages}
     before, after = sc.compute(pages, conf, ends), sc.compute(pages, new, ends)
     was = allb if before is None else set(before)

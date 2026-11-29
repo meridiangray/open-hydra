@@ -18,7 +18,7 @@ import json
 from collections import Counter
 
 from hydra.sources import provenance
-from hydra.wiki.views import methods as views, viewside
+from hydra.wiki.views import pagectx, viewside
 from hydra.wiki.pages import sourcebrowser as S
 from hydra.wiki.look import assets, icons
 
@@ -59,7 +59,7 @@ def model(wiki, L) -> dict:
     def face(name, kinds):
         """the picture of the page of that name, when the archive keeps one of these kinds"""
         b = by_title.get(name)
-        im = next((m for m in views.images(wiki.pages[b]) if m["kind"] in kinds), None) if b else None
+        im = next((m for m in pagectx.images(wiki.pages[b]) if m["kind"] in kinds), None) if b else None
         return L.asset(im["path"]) if im else None
 
     kind = lambda b: wiki.type_label(wiki.pages[b]["schema"], plural=True)
@@ -79,7 +79,7 @@ def model(wiki, L) -> dict:
         if outlet not in faces:
             faces[outlet] = face(outlet, ("logo",))
         types = Counter(kind(b) for b in ents)
-        docs.append({"cls": cls, "outlet": outlet, "group": "Encyclopedias" if group == "Wikipedia" else "Databases" if cls == "database" else
+        docs.append({"cls": cls, "iswp": bool(d.get("wp")), "outlet": outlet, "group": "Encyclopedias" if group == "Wikipedia" else "Databases" if cls == "database" else
                      "Unresolved" if group.startswith("Unresolved") else "News and web",
                      "author": author, "t": d.get("title") or url or d["id"],
                      "href": L.page(d["body"]) if d.get("body") else "", "url": url,
@@ -103,7 +103,8 @@ def render(wiki, L) -> str:
     rail = viewside.nodes(wiki, [r[2] for d in m["docs"] for _, rows in d["ents"] for r in rows] + [r[2] for rows in m["gaps"].values() for r in rows])
     m.update(rail)
     data = json.dumps(m, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    return ("<h1>Sources</h1><nav class=sp-rail id=sp-rail aria-label='Show'></nav>"
-            "<div class='sp sp-wrap vwrap'><div class='panel sp-list' id=sp-list data-act-stage></div>" + viewside.html(page=True) + "</div>"
+    return ("<h1>Sources</h1>"
+            "<div class='sp sp-wrap vwrap'><nav class=sp-rail id=sp-rail aria-label='Show'></nav>"          # B105: the filter row sits over the list, so the column starts at the page's top like Collections'
+            "<div class='panel sp-list' id=sp-list data-act-stage></div>" + viewside.html(page=True) + "</div>"
             + viewside.script(wiki, L, list(rail["nodes"]), "sources")
             + f"<script type=application/json id=sp-data>{data}</script>{assets.tag('sourcespage.js')}")

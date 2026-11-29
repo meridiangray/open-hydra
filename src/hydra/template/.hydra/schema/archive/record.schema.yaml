@@ -50,6 +50,48 @@ properties:
           pattern: '^[A-Za-z][A-Za-z0-9]*$'
         additionalProperties:
           enum: [sourceless, assumed, inferred, reported, recalled, estimated, disputed]
+      cites:
+        description: >-
+          The ids of the kept sources a relationship record cites. FtM gives a relationship (Ownership, Family...) no
+          `sources`, so a save moves their URLs into `sourceUrl` and keeps the ids here while the batch is checked;
+          the record is written without it (`storable`), so a file holds it only if something wrote it otherwise.
+        type: array
+        items: {type: string, minLength: 1}
+      extra:
+        description: >-
+          Values for properties the record's type does not have, `{field: {values, wd}}`: kept, never dropped, until
+          they are assigned to a field, to a property of the archive's own, or dropped. `field` is the name the
+          values came under, or the label of their Wikidata code when they came under a code (`P1449`).
+        type: object
+        propertyNames:
+          minLength: 1
+        additionalProperties:
+          description: One field the type lacks, with its values and their code.
+          type: object
+          additionalProperties: false
+          required: [values]
+          properties:
+            values:
+              description: The values, as text.
+              type: array
+              items: {type: string}
+            wd:
+              description: The Wikidata property the values came under or were marked with; null when none is known.
+              type: [string, 'null']
+              pattern: '^P[0-9]+$'
+      reading:
+        description: >-
+          A quote's text with its OCR damage fixed, `{field: text}`, kept for `notes`: the property keeps the text as
+          the source's text layer reads it, so it is still checked word for word, and pages show the reading with
+          the OCR form on hover. A save refuses a reading that differs from the text anywhere but at OCR-confusable
+          characters (rn/m, vv/w, l/1/I, O/0, S/5, B/8, q/g), a `~` or `}` for a lost letter, a word broken at a
+          line, spacing, ligatures and quote marks, so a reading never rewords the quote.
+        type: object
+        propertyNames:
+          pattern: '^[A-Za-z][A-Za-z0-9]*$'
+        additionalProperties:
+          type: string
+          minLength: 1
       wd:
         description: >-
           The Wikidata property behind a field, `{field: P-code}`; written by the Wikidata import and by labelling.
@@ -69,8 +111,7 @@ x-schema-renames:
   description: >-
     Schema names an older archive may still carry in `schema`. Every record load reads them as the new name
     (SCHEMA_RENAMES in ingest.py) and `hydra-ctl upgrade` rewrites the files; an export writes the new name.
-  properties:
-    Siting: GeoLink
+  properties: {}
 x-import-only:
   description: >-
     Keys an import accepts and does not keep as record fields: `entities` wraps a list; `referents` is a list of

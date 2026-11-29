@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter, defaultdict
+from functools import lru_cache
 from statistics import median
 
 from hydra.schema import dates, loader as schema, standards
@@ -42,6 +43,7 @@ MIN_NAME = 5              # shortest name compared for near spellings and contai
 OUTLIER = 100             # an amount this many times off the archive's median, with at least 5 amounts
 
 
+@lru_cache(maxsize=1 << 16)
 def _flat(s: str) -> str:
     s = unicodedata.normalize("NFKD", s)
     s = "".join(c for c in s if not unicodedata.combining(c)).casefold()
@@ -70,9 +72,6 @@ def date_in_quote(q: str, iso: str, loose: bool) -> str | None:
         if not re.search(pat, re.sub(rf"\b{y}\b", " ", ql)):
             return f"the day {n} is not in the quote"
     return None
-
-
-_date_in_quote = date_in_quote       # the old private name, kept for callers not yet moved
 
 
 def _dates_in_quote(view, rec, F, out):
@@ -344,9 +343,10 @@ def _quote_header(view, rec, F, out):
                      "Quote only the one sentence; cut the other."))
 
 
-def value_check(root, records=None) -> dict:
+def value_check(root, records=None, view=None) -> dict:
+    """`view`: a `common.View` of this archive the caller already built (callers that run several checks share one)."""
     with readonly(root):
-        view = View(root)
+        view = view or View(root)
         ids = view.selected(records)
         findings: list[dict] = []
 

@@ -3,6 +3,7 @@ import pytest
 
 from hydra.shape import domains
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.views import viewside
 
 from test_wiki import dynasty
@@ -50,7 +51,7 @@ def test_a_preset_keeps_by_schema_and_archetype():
 
 
 def test_the_column_lists_only_presets_that_keep_an_entry(root):
-    w, L = site.Wiki(root), site.Links(static=False)
+    w, L = site.Wiki(root), Links(static=False)
     ids = {d["id"]: d for d in viewside.data(w, L, sorted(w.listed), "radial")["domains"]}
     assert "government" in ids and ids["government"]["n"] >= 3 and "Person" in ids["government"]["t"]
     assert ids["government"]["links"] and ids["government"]["i"] == "landmark"

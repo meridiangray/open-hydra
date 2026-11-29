@@ -3,7 +3,8 @@
     hydra-ctl check <dir> [--format text|json]
 
 Runs every check that needs only the files and the schema (lint.check): rule
-files, hints, direction, param files, verdict values, collections. A build adds
+files, hints, direction, param files, verdict values, collections, and the
+Wikidata layer against the model (wdlayer.problems). A build adds
 the checks only it can make (orphan verdicts, literal and duplicate ids, rules
 matching nothing) to `.hydra/parsed/build.yaml`; when the last build still stands
 (nothing it reads has changed), those are listed too, under "from the last
@@ -19,7 +20,7 @@ import yaml
 
 from hydra.checks import lint
 from hydra.build import freshness
-from hydra.schema import loader as schema
+from hydra.schema import loader as schema, wdlayer
 from hydra.archive import layout
 from hydra.build.run import open_archive
 from hydra.cli import style
@@ -30,7 +31,23 @@ def run(root) -> list[dict]:
     root = Path(root)
     schema.load(root=root)
     fam = root / layout.DIRECTION
-    return lint.sort(lint.check(root, fold.load_direction(fam if fam.is_file() else None)))
+    return lint.sort(lint.check(root, fold.load_direction(fam if fam.is_file() else None)) + wikidata_layer(root))
+
+
+def wikidata_layer(root: Path) -> list[dict]:
+    """The Wikidata layer against the loaded model (wdlayer.problems): a key that names no type or field, a code that is
+    not one. Each is `wikidata.layer`, an error: the key is never stamped as meant. Codes still kept in
+    extensions/archive.yaml (written before the layer, not read) are `wikidata.old-place`, info: `hydra-ctl upgrade` moves them."""
+    out = [lint.issue("error", "wikidata.layer", f, where, message) for f, where, message in wdlayer.problems(root)]
+    try:
+        old = wdlayer.legacy(root)
+    except yaml.YAMLError:                         # the extension file itself is the schema loader's to report
+        old = {}
+    if old:
+        out.append(lint.issue("info", "wikidata.old-place", wdlayer.LEGACY, "",
+                              f"{len(old)} Wikidata code(s) kept here, written before the Wikidata layer; not read. "
+                              f"`hydra-ctl upgrade` moves them to {layout.WIKIDATA_LAYER}/properties.yaml"))
+    return out
 
 
 def last_build(root, own: list[dict]) -> tuple[list[dict], dict | None, bool]:

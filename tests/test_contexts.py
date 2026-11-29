@@ -2,6 +2,8 @@
 import json
 
 import pytest
+
+from hand_workflows import install
 import yaml
 
 from hydra.agents import contexts, tasks
@@ -15,6 +17,7 @@ P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v
 def arch(tmp_path):
     root = tmp_path / "case"
     hinit.create(root, name="case", prefix="c")
+    install(root)
     (root / layout.COLLECTIONS_DIR / "main.json").write_text(json.dumps([
         P("e1", "Event", name="Arrest"), P("e2", "Event", name="Handover"), P("p1", "Payment", amount="500"),
     ]), encoding="utf-8")

@@ -1,15 +1,10 @@
 /* references.js — the three toggles of an entry's References (Notes, Direct, Indirect). Several can be on; the
-   choice is kept per reader. A footnote mark whose target is in a hidden group turns that group on. */
+   choice is kept per reader. A footnote mark whose target is in a hidden group turns that group on.
+   hydraRefs() binds the list now on the page: it runs once on load, and the Documents page runs it again when it draws
+   an entity's Local view into the page. */
 (() => {
-const list = document.querySelector('ol.refs[data-have]');
-if (!list) return;
-const KEY = 'hydra-refs', have = list.dataset.have.split(' ');
-const seg = list.previousElementSibling && list.previousElementSibling.classList.contains('refs-seg') ? list.previousElementSibling : null;
-let on = list.dataset.on.split(' ');
-try {
-    const saved = (hydraPrefs.get(KEY) || '').split(',').filter(g => have.includes(g));
-    if (saved.length) on = saved;
-} catch (e) {}
+const KEY = 'hydra-refs';
+let list = null, seg = null, have = [], on = [];
 function apply() {
     list.dataset.on = on.join(' ');
     for (const li of list.children) li.hidden = !li.dataset.g.split(' ').some(g => on.includes(g));
@@ -22,15 +17,28 @@ function toggle(g, to) {
 }
 function reveal(id) {
     const li = id && document.getElementById(id);
-    if (!li || !list.contains(li) || !li.hidden) return false;
+    if (!li || !list || !list.contains(li) || !li.hidden) return false;
     toggle(li.dataset.g.split(' ')[0], true);
     return true;
 }
-if (seg) seg.addEventListener('click', e => { const b = e.target.closest('button[data-g]'); if (b) toggle(b.dataset.g); });
 document.addEventListener('click', e => {
     const a = e.target.closest && e.target.closest('a[href^="#cite-"]');
     if (a) reveal(a.getAttribute('href').slice(1));
 }, true);
-apply();
-reveal(decodeURIComponent(location.hash.slice(1)));
+function init() {
+    list = document.querySelector('ol.refs[data-have]');
+    if (!list) return;
+    have = list.dataset.have.split(' ');
+    seg = list.previousElementSibling && list.previousElementSibling.classList.contains('refs-seg') ? list.previousElementSibling : null;
+    on = list.dataset.on.split(' ');
+    try {
+        const saved = (hydraPrefs.get(KEY) || '').split(',').filter(g => have.includes(g));
+        if (saved.length) on = saved;
+    } catch (e) {}
+    if (seg) seg.addEventListener('click', e => { const b = e.target.closest('button[data-g]'); if (b) toggle(b.dataset.g); });
+    apply();
+    reveal(decodeURIComponent(location.hash.slice(1)));
+}
+window.hydraRefs = init;
+init();
 })();

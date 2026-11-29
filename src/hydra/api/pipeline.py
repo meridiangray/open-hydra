@@ -21,7 +21,8 @@ apply) keep the plan and the apply on the same reading of the archive, with no s
 4. `apply()` runs. `history.auto` calls inside it take no step of their own.
 5. The result is checked against the operation's result model.
 6. If files changed: one history step (`history.snapshot`, author `ctx.actor`, message
-   `<message> (run <run>, task <task>)`; errors are not swallowed, unlike `history.auto`).
+   `<message> (run <run>, task <task>)`; errors are not swallowed, unlike `history.auto`). Inside a caller's
+   `history.hold` none: the caller's one step covers every write it made (the engine flows' apply).
 7. If 4–6 fail: the authored files are put back as they were in 3 (files the apply added are removed), and the error
    is raised as ApiError (health-check L1). Nothing is stepped.
 8. The lock is released, then `ctx.rebuild()` is called once if files changed (a failing rebuild leaves the step).
@@ -47,7 +48,8 @@ from typing import Any, Callable
 import pydantic
 import pydantic_core
 
-from hydra.archive import history, io, layout, writelock
+from hydra.archive import io, layout, writelock
+from hydra.archive.history import store as history
 from hydra.api.ctx import Ctx
 from hydra.api.errors import ApiError, from_exception
 
@@ -235,8 +237,8 @@ def _rollback(root: Path, before: dict) -> list[str]:
 
 
 def _step(ctx: Ctx, message: str) -> str | None:
-    if not history.enabled(ctx.root):
-        return None
+    if not history.enabled(ctx.root) or history.held():
+        return None                                  # a caller's `history.hold` takes the one step for all its writes
     where = ", ".join(f"{k} {v}" for k, v in (("run", ctx.run), ("task", ctx.task)) if v)
     text = f"{message} ({where})" if where else message
     when = ctx.clock().astimezone(timezone.utc).isoformat(timespec="seconds")           # as history writes it

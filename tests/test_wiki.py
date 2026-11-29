@@ -10,7 +10,10 @@ import pytest
 from hydra.cli import init as hinit
 from hydra.universe import build
 from hydra.wiki import site
-from hydra.wiki.views import methods as views
+from hydra.wiki.look import themes
+from hydra.wiki.links import Links
+from hydra.wiki import export
+from hydra.wiki.views import methods as views, pagectx
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
 
@@ -50,11 +53,11 @@ def text(h):
 
 
 def test_heading_fonts_follow_sidebar_font_by_default():
-    for theme in site.THEMES:
-        sheet = site.css(theme)
+    for theme in themes.THEMES:
+        sheet = themes.sheet(theme)
         assert "--serif:var(--sans);" in sheet
-        assert f"--sans:{site._SANS};" in sheet
-    custom = site.theme_vars(custom={"fonts": {"heading": "Example Heading", "body": "Example Body"}})
+        assert f"--sans:{themes._SANS};" in sheet
+    custom = themes.theme_vars(custom={"fonts": {"heading": "Example Heading", "body": "Example Body"}})
     assert "--serif:Example Heading;" in custom
     assert "--sans:Example Body;" in custom
 
@@ -63,7 +66,7 @@ def test_browse_categories_show_labels_before_counts(tmp_path):
     from hydra.wiki.pages import landing
 
     w = site.Wiki(dynasty(tmp_path))
-    L = site.Links(static=False)
+    L = Links(static=False)
     html = landing.domains(w, L)
     assert "<nav class='wide domains'" in html
     assert "aria-label='Entry categories'" in html
@@ -83,7 +86,7 @@ def test_landing_section_labels(tmp_path, monkeypatch):
         P("o3", "Occupancy", holder="The Queen", post="Minister of Tests", startDate="1960")
     ]), encoding="utf-8")
     build.build(root)
-    w, L = site.Wiki(root), site.Links(static=False)
+    w, L = site.Wiki(root), Links(static=False)
     monkeypatch.setattr(landing, "date", SimpleNamespace(today=lambda: date(1965, 1, 1)))
     assert "<h2>Featured entity</h2>" in landing.featured(w, L)
     assert "<h2>Officeholders " in landing.in_office(w, L)
@@ -98,7 +101,7 @@ def test_landing_section_labels(tmp_path, monkeypatch):
 def test_utility_pages_have_clear_tables_and_empty_states(tmp_path, monkeypatch):
     from hydra.wiki.pages import landing
 
-    w, L = site.Wiki(dynasty(tmp_path)), site.Links(static=False)
+    w, L = site.Wiki(dynasty(tmp_path)), Links(static=False)
     assert "cl-group" in w.render_collections(L) and "cl-item" in w.render_collections(L)
     monkeypatch.setattr(landing, "changes", lambda *args: [])
     assert "No archive changes recorded yet." not in w.render_changes(L)
@@ -148,7 +151,7 @@ def test_source_browser_escapes_evidence_and_supports_static_links(tmp_path):
     page["citations"][0]["quote"] = payload
     page["citations"][0]["urls"] = ["https://example.test/source", "javascript:alert(1)"]
     for static in (False, True):
-        links = site.Links(static=static)
+        links = Links(static=static)
         rendered = sourcebrowser.render(w, links)
         assert payload not in rendered
         encoded = re.search(r"id=source-data>(.*?)</script>", rendered, re.S).group(1)
@@ -165,19 +168,19 @@ def test_source_browser_empty_archive(tmp_path):
     build.build(root)
     w = site.Wiki(root)
     assert w.source_catalog == {"documents": [], "entries": []}
-    rendered = w.render_sources(site.Links(static=False))
+    rendered = w.render_sources(Links(static=False))
     assert "id=sp-data" in rendered
 
 
 def test_display_methods(tmp_path):
     root = dynasty(tmp_path)
     w = site.Wiki(root)
-    L = site.Links(static=False)
+    L = Links(static=False)
     body = {p["title"]: b for b, p in w.pages.items()}
     king = text(w.render_page(L, body["Old King"]))
     assert "served as Minister of Tests (1940–1950)" in king
     assert "Died 1960 [1] (aged 59–60)" in king
-    assert "House Testa" in king and "Old King – Wikipedia" in king
+    assert "House Testa" not in king and "Old King – Wikipedia" in king   # B186: the house is only in "As recorded", hidden by default
     assert "Succeeded by" in king and "Amir One" in king.split("Succeeded by")[1]
     assert "Issue (2)" in king and "Amira Two" in king
     assert "Amir One – Wikipedia" not in king            # a child's link belongs on the child's page
@@ -188,14 +191,14 @@ def test_display_methods(tmp_path):
     assert "2 people have held it since 1940" in post and "10 years" in post and "1 year " in post
     cats = w.page_cats[body["Old King"]]
     assert ("births", "1900") in cats and ("office", "Minister of Tests") in cats
-    assert views.country("SA") == "Saudi Arabia"
+    assert pagectx.country("SA") == "Saudi Arabia"
 
 
 def test_a_name_with_no_record_is_a_red_link(tmp_path):
     root = dynasty(tmp_path)
     w = site.Wiki(root)
     body = {p["title"]: b for b, p in w.pages.items()}
-    html = w.render_page(site.Links(static=False), body["Amira Two"])
+    html = w.render_page(Links(static=False), body["Amira Two"])
     assert "class=new" in html and "Nobody Recorded" in html
     assert not any(p["title"] == "Nobody Recorded" for p in w.pages.values())   # a stub gets no page
 
@@ -203,7 +206,7 @@ def test_a_name_with_no_record_is_a_red_link(tmp_path):
 def test_category_list_is_a_panel_of_rows(tmp_path):
     root = dynasty(tmp_path)
     w = site.Wiki(root)
-    html = w.render_cat(site.Links(static=False), "births", "1900")
+    html = w.render_cat(Links(static=False), "births", "1900")
     assert "<section class=cl-panel>" in html and "class=cl-row" in html and "Old King" in html
     assert "entities</p>" not in html and "class=conns" not in html
 
@@ -231,6 +234,11 @@ def test_server_addresses(tmp_path):
         h = w.pages[b]["h"]
         assert get(f"/e/{b}") == (200, None)
         assert get(f"/e/{h}")[0] == 301 and get(f"/e/{h}")[1] == f"/e/{b}"
+        from hydra.universe import hid
+        shown = hid.display(h)
+        assert shown != h and get(f"/e/{shown}") == (301, f"/e/{b}")      # the upper-case display form resolves too
+        page = urllib.request.urlopen(f"http://127.0.0.1:{port}/e/{b}").read().decode("utf-8")
+        assert f"permanent id'>{shown}</code>" in page and f">{h}</code>" not in page
         assert get("/search?q=old+king") == (302, f"/e/{b}")
         assert get("/e/zzzzzzzzzzzz")[0] == 404 and get("/")[0] == 200
         assert get("/c/births/1900")[0] == 200
@@ -279,7 +287,7 @@ def test_schema_is_prepared_before_serving(tmp_path, monkeypatch):
         assert schema.LOADED["source"] == str(root)
         assert schema.SCHEMA
         monkeypatch.setattr(schema, "load", lambda *args: (_ for _ in ()).throw(AssertionError("late schema load")))
-        w.render_page(site.Links(static=False), next(iter(w.pages)))
+        w.render_page(Links(static=False), next(iter(w.pages)))
     finally:
         server.server_close()
 
@@ -335,15 +343,15 @@ def test_collection_wiki_overrides_resolve_per_page(tmp_path):
     assert carol["collection"] == ["cits"] and ann["collection"] == ["people"]
     assert [m.__name__ for m in views.methods_for("Citizen", w.conf_for(carol))] == ["family", "offices"]
     assert w.reg_for(carol).roles.PERSON == "Citizen" and w.reg_for(carol).icons.token("Citizen") == "crown"
-    assert "mayor" in views.Ctx(w, None, carol).reg.badges.rules
-    assert w.reg_for(ann).roles.PERSON == "Person" and "mayor" not in views.Ctx(w, None, ann).reg.badges.rules
+    assert "mayor" in pagectx.Ctx(w, None, carol).reg.badges.rules
+    assert w.reg_for(ann).roles.PERSON == "Person" and "mayor" not in pagectx.Ctx(w, None, ann).reg.badges.rules
 
 
 def test_radial_view_draws_the_tree_and_every_other_link(tmp_path):
     from hydra.wiki.views import radial
     root = dynasty(tmp_path)
     w = site.Wiki(root)
-    m = radial.model(w, site.Links(static=False))
+    m = radial.model(w, Links(static=False))
     by = {n["t"]: b for b, n in m["nodes"].items()}
     assert set(m["nodes"]) == w.listed and m["page"] == "/e/{}"
     for b, n in m["nodes"].items():                       # the tree is each page's own breadcrumb parent
@@ -356,17 +364,17 @@ def test_radial_view_draws_the_tree_and_every_other_link(tmp_path):
     assert m["conf"] == radial.CONF and m["sets"]["collection"] == ["dyn"]          # the palette's starting state
     assert all(n["c"] == [0] for n in m["nodes"].values())
     w.conf["radial"] = {"hide": ["Position"], "hub": 3}
-    assert radial.model(w, site.Links(static=False))["conf"] == {**radial.CONF, "hide": ["Position"], "hub": 3}
+    assert radial.model(w, Links(static=False))["conf"] == {**radial.CONF, "hide": ["Position"], "hub": 3}
     for bad in ({"depth": 5}, {"hide": "Position"}, {"colour": 1}):
         w.conf["radial"] = bad
         with pytest.raises(ValueError):
-            radial.model(w, site.Links(static=False))
+            radial.model(w, Links(static=False))
     w.conf.pop("radial")
-    html = radial.render(w, site.Links(static=False))
+    html = radial.render(w, Links(static=False))
     assert "id=radial-data" in html and "</" not in html.split("id=radial-data>")[1].split("</script>")[0]
     assert "href='/graph?open=1'" in html and ">Radial</a>" not in html.split("<main")[0]    # the menu's Charts group: one Graph item
-    assert f"href='/graph?open=1&focus={by['Old King']}'>Graph</a>" in w.render_page(site.Links(static=False), by["Old King"])
-    out, _ = site.site(root, tmp_path / "out")
+    assert f"href='/graph?open=1&focus={by['Old King']}'>Graph</a>" in w.render_page(Links(static=False), by["Old King"])
+    out, _ = export.site(root, tmp_path / "out")
     page = (out / "radial.html").read_text(encoding="utf-8")
     assert '"page":"e-{}.html"' in page and "href='radial.html'" in page
 
@@ -375,7 +383,7 @@ def test_org_chart_cards_bodies_with_their_posts_and_holders(tmp_path):
     from hydra.wiki.views import org
     root = dynasty(tmp_path)
     w = site.Wiki(root)
-    L = site.Links(static=False)
+    L = Links(static=False)
     m = org.model(w, L)
     by = {e["t"]: b for b, e in m["ents"].items()}
     ministry = m["units"][by["Ministry of Tests"]]
@@ -389,7 +397,7 @@ def test_org_chart_cards_bodies_with_their_posts_and_holders(tmp_path):
     html = org.render(w, L)
     assert "id=org-data" in html and "href='/org'" in html
     assert f"href='/org#{by['Ministry of Tests']}'>Org Chart</a>" in w.render_page(L, by["Ministry of Tests"])
-    out, _ = site.site(root, tmp_path / "out")
+    out, _ = export.site(root, tmp_path / "out")
     assert '"page":"e-{}.html"' in (out / "org.html").read_text(encoding="utf-8")
 
 
@@ -401,7 +409,7 @@ def test_age_is_one_number_when_both_days_are_stated(tmp_path):
         P("c", "Person", name="Years Only", birthDate="1915", deathDate="2012")]), encoding="utf-8")
     build.build(root)
     w = site.Wiki(root)
-    L = site.Links(static=False)
+    L = Links(static=False)
     body = {p["title"]: b for b, p in w.pages.items()}
     shown = lambda t: text(w.render_page(L, body[t]))
     assert "(aged 96)" in shown("Day Before") and "(aged 97)" in shown("On Birthday")
@@ -429,7 +437,7 @@ def test_only_a_wikidata_import_description_is_kept_off_the_lead(tmp_path):
     (root / "collections" / "mine.json").write_text(json.dumps([
         P("h", "Person", name="Written One", summary="A line the owner wrote")]), encoding="utf-8")
     build.build(root)
-    w, L = site.Wiki(root), site.Links(static=False)
+    w, L = site.Wiki(root), Links(static=False)
     body = lambda title: next(b for b, p in w.pages.items() if p["title"] == title)
     imported, written = w.render_page(L, body("Imported One")), w.render_page(L, body("Written One"))
     assert "Prime Minister of Nowhere" not in imported
@@ -437,11 +445,25 @@ def test_only_a_wikidata_import_description_is_kept_off_the_lead(tmp_path):
     assert "A line the owner wrote" in written
 
 
+def test_a_lead_that_is_only_a_stretch_of_the_records_own_note_is_not_a_paragraph(tmp_path):
+    root = dynasty(tmp_path)
+    sentence = "He was a brooding, cautious, secretive man, and he never explained himself."
+    (root / "collections" / "mine.json").write_text(json.dumps([
+        P("a", "Person", name="Quoted One", notes=sentence, description="a brooding, cautious, secretive man"),
+        P("b", "Person", name="Real One", notes=sentence, description="A banker who never explained himself")]), encoding="utf-8")
+    build.build(root)
+    w, L = site.Wiki(root), Links(static=False)
+    body = lambda title: next(b for b, p in w.pages.items() if p["title"] == title)
+    assert "<p>a brooding" not in w.render_page(L, body("Quoted One"))
+    assert w.pages[body("Quoted One")]["lead"] == ["a brooding, cautious, secretive man"]      # kept in the record
+    assert "<p>A banker who never explained himself</p>" in w.render_page(L, body("Real One"))
+
+
 def test_sources_page_groups_by_outlet_and_never_leaks_markup(tmp_path):
     """The Sources page (sourcespage.py): every source has an outlet and a kind; a quote cannot close the data block."""
     from hydra.wiki.pages import sourcespage
     w = site.Wiki(dynasty(tmp_path))
-    L = site.Links(static=False)
+    L = Links(static=False)
     page = next(p for p in w.pages.values() if p["citations"])
     page["citations"][0]["quote"] = "</script><img src=x onerror=alert(1)>"
     m = sourcespage.model(w, L)

@@ -12,7 +12,7 @@ import yaml
 
 from hydra.machine import packages
 from hydra.archive import layout, resources, secretfiles
-from hydra.archive.packfile import PACK_FORMAT, PACK_INDEX, SUFFIX, _safe, _sha, unpack  # noqa: F401
+from hydra.archive.packfile import (MIMETYPE, MIMETYPE_ENTRY, PACK_FORMAT, PACK_INDEX, STORED_SUFFIXES, SUFFIX, _safe, _sha, root_hash, unpack)  # noqa: F401
 
 _EPOCH = (1980, 1, 1, 0, 0, 0)                 # zip's earliest date: packs do not depend on mtimes
 _SKIP_DIRS = {"__pycache__"}
@@ -30,6 +30,8 @@ def _files(root: Path, with_parsed: bool, with_history: bool = True, with_ui: bo
         left_out += list(stray)
     if not with_history:
         left_out.append(layout.HISTORY_DIR + "/")
+    else:
+        left_out.append(layout.HISTORY_DIR + "/index.json")      # the history stat index is a machine-local cache
     if not with_ui:
         left_out.append(layout.UI_DIR + "/")
     for p in sorted(root.rglob("*")):
@@ -52,8 +54,10 @@ def _name(root: Path) -> str:
 
 
 def pack(root, out=None, with_parsed: bool = True, force: bool = False,
-         with_history: bool = True, with_packages: bool = True, with_ui: bool = False) -> tuple[Path, int, list[str]]:
-    """-> (the .hydra written, files packed, symbolic links skipped)."""
+         with_history: bool = True, with_packages: bool = True, with_ui: bool = False,
+         compress: bool = False) -> tuple[Path, int, list[str]]:
+    """-> (the .hydra written, files packed, symbolic links skipped). Files are stored uncompressed (plain bytes,
+    greppable, range-readable); `compress` deflates the text ones; media always stay stored."""
     root = Path(root)
     if not resources.is_archive(root):
         raise SystemExit(f"hydra: {root} is not an archive (no {layout.MANIFEST})")
@@ -74,27 +78,43 @@ def pack(root, out=None, with_parsed: bool = True, force: bool = False,
     secretfiles.refuse(files, "a pack")
     files = [f for f in files if (root / f).resolve() != out_abs]       # never pack the pack itself
     index = {"format": PACK_FORMAT, "name": name, "parsed": with_parsed, "files": {}}
+    for rel in files:                                    # sizes and hashes first: the manifest is written before the files
+        h, n = hashlib.sha256(), 0
+        with open(root / rel, "rb") as f:
+            while chunk := f.read(1 << 20):
+                h.update(chunk)
+                n += len(chunk)
+        index["files"][rel] = {"size": n, "sha256": h.hexdigest()}
+    index["root"] = root_hash(index["files"])
     members_dir = layout.UNIVERSE_MEMBERS + "/"
     if (root / layout.UNIVERSE_MANIFEST).is_file():      # keys absent otherwise: older packs keep their bytes
         index["layers"] = ["archive", "universe"]
-        index["members"] = {}
+        index["members"] = {rel[len(members_dir):]: index["files"][rel]["sha256"]
+                            for rel in files if rel.startswith(members_dir) and rel.endswith(SUFFIX)}
     if with_history and any(f.startswith(layout.HISTORY_DIR + "/") for f in files):
         index["history"] = True
     tmp = out.with_name(out.name + ".part")
-    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(tmp, "w") as z:
+        _put(z, MIMETYPE_ENTRY, MIMETYPE.encode("ascii"), zipfile.ZIP_STORED)
+        _put(z, PACK_INDEX, (json.dumps(index, indent=1, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8"),
+             zipfile.ZIP_STORED)
         for rel in files:
-            data = (root / rel).read_bytes()
-            index["files"][rel] = _sha(data)
-            if "members" in index and rel.startswith(members_dir) and rel.endswith(SUFFIX):
-                index["members"][rel[len(members_dir):]] = index["files"][rel]
-            info = zipfile.ZipInfo(rel, date_time=_EPOCH)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            z.writestr(info, data)
-        info = zipfile.ZipInfo(PACK_INDEX, date_time=_EPOCH)
-        info.compress_type = zipfile.ZIP_DEFLATED
-        info.external_attr = 0o644 << 16
-        z.writestr(info, json.dumps(index, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
+            info = _info(rel, zipfile.ZIP_DEFLATED if compress and Path(rel).suffix.lower() not in STORED_SUFFIXES
+                         else zipfile.ZIP_STORED)
+            info.file_size = index["files"][rel]["size"]
+            with open(root / rel, "rb") as src, z.open(info, "w") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
     tmp.replace(out)
     return out, len(files), links
 
+
+def _info(name: str, method: int) -> zipfile.ZipInfo:
+    info = zipfile.ZipInfo(name, date_time=_EPOCH)
+    info.compress_type = method
+    info.create_system = 3                              # the same bytes on every OS
+    info.external_attr = 0o644 << 16
+    return info
+
+
+def _put(z: zipfile.ZipFile, name: str, data: bytes, method: int) -> None:
+    z.writestr(_info(name, method), data)

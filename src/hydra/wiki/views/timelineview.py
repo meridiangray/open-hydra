@@ -24,8 +24,8 @@ How a fact is drawn (its mark, `m`):
     coarse  a date given only as a year or a month ("1985", "1985-11") names a span, not a day: a faint band across
             it with both ends soft, never a dot at one guessed spot (owner, 2026-11-21)
 
-Which of runs, fades and start a link kind with no end draws is wiki.yaml `timeline_marks:` (the Symbology page's
-Links), over MARKS. A date a record marks approximate (`_meta.approx`: circa, decade, before, after, uncertain) keeps its soft
+Which of runs, fades and start a link kind with no end draws is wiki.yaml `timeline_marks:`
+over MARKS. A date a record marks approximate (`_meta.approx`: circa, decade, before, after, uncertain) keeps its soft
 edge: the item says which end is approximate (`ap`). The address is the one every view reads (designs D1,
 viewurl.py): ?c=<collection or group key>&focus=<record or H id>&depth=<n>&edges=<fact kinds>&from=<year>&to=<year>,
 plus `lanes=entry,type,…` (what a lane is: one or several of entry|type|collection|post, each set under its own
@@ -44,11 +44,15 @@ toolbar's menu lists the schema types the archive has dated facts for). `assets/
 from __future__ import annotations
 
 import json
+import math
 from datetime import date as _date
 
+from hydra.archive import collmeta
 from hydra.schema import dates, loader as schema
+from hydra.sources import citations
 from hydra.wiki.views import graph, timelinekit, viewside, viewurl
-from hydra.wiki.look import assets, mapvendor
+from hydra.geo.countries import countries
+from hydra.wiki.look import assets, icons, mapvendor, rarity
 
 LANES = {"entry": "Entity", "type": "Type", "collection": "Collection", "post": "Post"}
 LANE_CAP = 48              # lanes drawn: with a focus its neighbourhood, without the busiest
@@ -305,7 +309,7 @@ def lanes(wiki, m: dict, items: list[dict], mode, focus: str = "", hood=(), lane
         drawn += its
     top = top[:EVENT_CAP]
     if top:
-        groups = [{"id": EVENTS, "t": "Events", "b": "", "events": True}] + groups
+        groups = [{"id": EVENTS, "t": "Events", "b": "", "events": True}] + groups      # on top (owner, B162)
     return groups, top + drawn
 
 
@@ -375,6 +379,143 @@ def _cats(wiki, allf: list[dict]) -> list[dict]:
     return [{"s": s, "t": wiki.type_label(s, plural=True)} for s in sorted(n, key=lambda s: (-n[s], s))]
 
 
+CORE = 0.9                            # the share of dated items the opening window holds
+FEW = 10                              # fewer items than this: the window holds them all
+WIDE = 60                             # a window this many years wide rounds to decades, a narrower one to years
+LONE = 2                              # years either side of a single date
+
+
+def _years(items: list[dict]) -> list[float]:
+    """Where each dated item sits, in fractional years: its start, and its end when that is a recorded one (not today
+    for a running bar, not the fade past a post's last evidence)."""
+    out = []
+    for it in items:
+        ends = [it["s"]] if it.get("open") or it.get("q") or it.get("m") in ("start", "end", "point", "event") else [it["s"], it["e"]]
+        for d in ends:
+            try:
+                y, mo = int(d[:4]), int(d[5:7] or 1)
+            except (TypeError, ValueError):
+                continue
+            if y > 0:
+                out.append(y + (mo - 1) / 12)
+    return sorted(out)
+
+
+def default_span(items: list[dict]) -> list[int] | None:
+    """The years the Timeline opens on, [first, last] (the last year whole), from the dated items it will draw: the
+    shortest span holding about 90% of them, so one date far from the rest does not stretch it (all of them when there
+    are few), padded a little, and rounded outward to years, or to decades when wide. A single date gets a small window
+    around it; no dated item gives None (the Timeline fits all, as before). Zooming out still reaches every item."""
+    ys = _years(items)
+    if not ys:
+        return None
+    k = len(ys) if len(ys) < FEW else math.ceil(CORE * len(ys))
+    first = min(range(len(ys) - k + 1), key=lambda i: ys[i + k - 1] - ys[i])
+    lo, hi = ys[first], ys[first + k - 1]
+    if hi - lo < 1:
+        return [math.floor(lo) - LONE, math.floor(hi) + LONE]
+    pad = max(1.0, (hi - lo) * 0.05)
+    lo, hi = math.floor(lo - pad), math.floor(hi + pad)
+    if hi - lo >= WIDE:
+        lo, hi = lo // 10 * 10, hi // 10 * 10 + 9
+    return [max(1, lo), hi]
+
+
+STRIP_KINDS = (("event", ("Event",)), ("org", ("Organization",)), ("place", ("Place", "Feature")))
+
+
+def strip_kind(wiki, body: str) -> str | None:
+    """What an entry is in the strip above the Timeline (assets/timelinestrip.js): "event", "person", "org" or "place";
+    None for anything else (a document, a post), which the strip does not show. Read from the schema's ancestors."""
+    p = wiki.pages.get(body)
+    if not p:
+        return None
+    chain = schema.ancestors(p["schema"]) or (p["schema"],)
+    if wiki.reg_for(p).roles.PERSON in chain:
+        return "person"
+    return next((k for k, names in STRIP_KINDS if any(n in chain for n in names)), None)
+
+
+def strip(wiki, bodies) -> dict:
+    """What the strip needs beyond the Timeline's nodes: {kind: {body: kind}, at: {body: {p (its place), t (the
+    place's name), ll ([lon, lat]), c (its country's name)}, q: {body: the quote it cites}, r: {body: its rarity gem},
+    lv: {body: its rarity level} (model() turns it into `rank`, see priority)}. `at` is an entry's primary place (the Atlas's data,
+    geo/query.py), a Place's own point, else its country's label point; an entry with none has none."""
+    gm = viewside.geo_model(wiki)
+    cc = countries()
+    kind, at, quote, gem, level = {}, {}, {}, {}, {}
+    for b in sorted(bodies):
+        k = strip_kind(wiki, b)
+        if k:
+            kind[b] = k
+        r = rarity.of(wiki, b) if b in wiki.pages else None
+        if r and (g := rarity.mark(wiki, r, 13)):              # the gem of its rarity, on any card that has one
+            gem[b] = g
+        if r and isinstance(r.get("level"), int):
+            level[b] = r["level"]
+        if k in (None, "event"):                                # a rich event card: the quote its entry cites
+            q = next((citations.shown_quote(c.get("quote")) for c in wiki.pages[b].get("citations") or () if c.get("quote")), "") if b in wiki.pages else ""
+            q = " ".join(q.split())
+            if q:
+                quote[b] = q if len(q) <= 280 else q[:279].rstrip() + "…"
+        row = (gm.rows.get(b) if gm else None) or {}
+        if not row:
+            continue
+        loc = next((x["location"] for x in row.get("primary") or () if x.get("location") in wiki.pages), None)
+        if k == "place":
+            loc = b
+        locrow = (gm.rows.get(loc) if loc else None) or {}
+        code = next((c for c in (row.get("countries") or locrow.get("countries") or ()) if c in cc), None)
+        ll = (row if loc == b else locrow).get("centroid") or row.get("centroid") or (cc[code][1:] if code else None)
+        if loc and ll:
+            at[b] = {"p": loc, "t": wiki.title(loc), "ll": [round(ll[0], 3), round(ll[1], 3)],
+                     **({"c": cc[code][0]} if code else {})}
+    return {"kind": kind, "at": at, "q": quote, "r": gem, "lv": level}
+
+
+def _year(d: str) -> float | None:
+    try:
+        return int(d[:4]) + (int(d[5:7] or 1) - 1) / 12
+    except (TypeError, ValueError):
+        return None
+
+
+def priority(items: list[dict], levels: dict[str, int]) -> dict[str, int]:
+    """B158: the order in which the Timeline gives an entry room as it zooms out (assets/timelinestrip.js and the Events
+    icons): rarer first (its rarity level), then the more items naming it (its facts and ties: as the entry, the other
+    side or whom an event is about), then the longer its dated span, then its id. {body: rank}, 0 first."""
+    ties: dict[str, int] = {}
+    lo: dict[str, float] = {}
+    hi: dict[str, float] = {}
+    for i in items:
+        for b in {i.get("b"), i.get("o"), i.get("lead")} - {None, ""}:
+            ties[b] = ties.get(b, 0) + 1
+            for d in (i.get("s"), i.get("e")):
+                y = _year(d)
+                if y is not None:
+                    lo[b], hi[b] = min(lo.get(b, y), y), max(hi.get(b, y), y)
+    order = sorted(ties, key=lambda b: (-levels.get(b, 0), -ties[b], -(hi.get(b, 0) - lo.get(b, 0)), b))
+    return {b: n for n, b in enumerate(order)}
+
+
+def _places_of(wiki, bodies) -> set:
+    """The place entries the given entries sit at, so the strip can open them in the column."""
+    gm = viewside.geo_model(wiki)
+    out = set()
+    for b in bodies:
+        row = (gm.rows.get(b) if gm else None) or {}
+        out |= {x["location"] for x in row.get("primary") or () if x.get("location") in wiki.pages}
+    return out
+
+
+def _collections(wiki) -> list[dict]:
+    """The collections a reader can pick on the toolbar: {k (the `c=` key), t (its title)}, the collection groups first."""
+    conf = collmeta.meta(wiki.root)
+    out = [{"k": k, "t": g["title"]} for k, g in collmeta.groups(conf).items()]
+    colls = conf.get("collections") if isinstance(conf.get("collections"), dict) else {}
+    return out + [{"k": k, "t": collmeta.collection_title(conf, k)} for k in colls]
+
+
 def model(wiki, L, query: dict | None = None, today: _date | None = None) -> dict:
     """What to draw for the address's query (parse_qs lists, or plain strings)."""
     q = {k: (v[-1] if isinstance(v, (list, tuple)) else v) for k, v in (query or {}).items() if v}
@@ -397,13 +538,31 @@ def model(wiki, L, query: dict | None = None, today: _date | None = None) -> dic
     groups, items = lanes(wiki, g, pool, modes, focus, hood)
     need = ({i["b"] for i in items} | {i["o"] for i in items if i["o"]} | {i["lead"] for i in items if i.get("lead")}
             | {x["b"] for x in groups if x["b"]} | set(hood))
+    need |= _places_of(wiki, need)                              # the places the strip shows open in the column
+    side = strip(wiki, need)
+    side["rank"] = priority(items, side.pop("lv"))
     nodes = {b: n for b, n in g["nodes"].items() if b in need}
+    for b in need - set(nodes):                                  # a place the graph does not list: enough of a node to open its card
+        if b in wiki.pages and side["kind"].get(b) == "place":
+            nodes[b] = {"t": wiki.title(b), "s": wiki.pages[b]["schema"], "k": wiki.type_label(wiki.pages[b]["schema"]), "img": None,
+                        "former": False, "c": [], "g": []}
     return {"groups": groups, "items": items, "kinds": kinds, "on": on, "mode": mode, "modes": modes, "lanes": LANES,
-            "focus": focus,
+            "focus": focus, "span": default_span(items),
             "from": lo, "to": hi, "today": (today or _date.today()).isoformat(), "nodes": nodes, "sets": g["sets"],
-            "conf": g["conf"], "pins": [x for x in str(q.get("pin") or "").split(",") if x], "colours": g["colours"], "page": g["page"], "depth": DEPTH,
+            "conf": g["conf"], "pins": [x for x in str(q.get("pin") or "").split(",") if x], "colours": g["colours"], "order": g["order"], "page": g["page"], "depth": DEPTH,
             "names": {b: wiki.title(b) for b in sorted({f["b"] for f in allf})},
-            "kit": timelinekit.page(wiki), "cats": cats, "cat": cat, "picked": picked}
+            "kit": timelinekit.page(wiki), "colls": _collections(wiki), "c": str(q.get("c") or ""), "cats": cats, "cat": cat, "picked": picked, "strip": side}
+
+
+STRIP_ICONS = (("band", "tabler:layout-align-top", "Highlights in the timeline"), ("top", "tabler:layout-navbar", "Strip on top"), ("bottom", "tabler:layout-bottombar", "Strip at the bottom"),
+               ("off", "tabler:layout-navbar-inactive", "Strip off"))
+
+
+def _strip_button(wiki) -> str:
+    """The toolbar's one button for the strip: it cycles Band, Top, Bottom, Off (timelinestrip.js); each state shows its own icon."""
+    return ("<button type=button id=tl-pos class=vt-icon title='Strip' aria-label='Strip' data-pos=band>"
+            + "".join(f"<span data-s={s} title='{t}'>{icons.svg(wiki.root, ic, 16)}</span>" for s, ic, t in STRIP_ICONS)
+            + "</button>")
 
 
 def render(wiki, L, query: dict | None = None) -> str:
@@ -414,14 +573,15 @@ def render(wiki, L, query: dict | None = None) -> str:
     body = ("<h1>Timeline</h1>" + missing +
             "<div class='vs-own rp-chips graph-chips' id=tl-kinds role=group aria-label='Facts' data-key=tl-kinds data-label=Shown data-icon=layers hidden></div>"
             "<div class='radial vwrap'>"
-            + viewside.tools(viewside.tool(wiki, "tl-menu", "list", "Lanes") + "<span id=tl-focus></span>"
+            + viewside.chart_tools(wiki, viewside.tool(wiki, "tl-coll", "stack-2", "Collection") + viewside.tool(wiki, "tl-menu", "list", "Lanes") + "<span id=tl-focus></span>"
                              + viewside.tool(wiki, "tl-out", "minus", "Zoom out") + viewside.tool(wiki, "tl-in", "plus", "Zoom in")
-                             + viewside.tool(wiki, "tl-fit", "maximize", "Fit"))
-            + "<div class='radial-stage tl-stage' id=tl-stage></div>"
+                             + viewside.tool(wiki, "tl-fit", "maximize", "Fit") + _strip_button(wiki))
+            + "<div class=tl-col id=tl-col data-strip=band><div class=tl-strip id=tl-strip role=list aria-label='In view'></div>"
+              "<div class='radial-stage tl-stage' id=tl-stage></div></div>"
             + viewside.html() + "</div>"
             + viewside.script(wiki, L, sorted(m["nodes"]), "timeline") +
             "<link rel=stylesheet href='/geo/vendor/vis-timeline-graph2d.min.css'>"
             "<script src='/geo/vendor/vis-timeline-graph2d.min.js'></script>"
             f"<script type=application/json id=tl-data>{data}</script>"
-            f"{assets.tag('timelineview.js')}")
+            f"{assets.tag('timelineview.js')}{assets.tag('timelinestrip.js')}")
     return wiki.frame(L, "Timeline", body)

@@ -110,31 +110,17 @@ def set_collection(root, name: str, **keys) -> None:
 def prefix_conf(root) -> dict:
     """The shape `ingest.resolve_prefixes` reads: only the prefixes hydra.yaml chooses."""
     colls = read(root).get("collections")
-    out = {"collections": {n: {"prefix": e["prefix"]} for n, e in (colls or {}).items()
-                           if isinstance(e, dict) and isinstance(e.get("prefix"), str)}}
-    old = Path(root) / layout.OLD_COLLECTIONS_MANIFEST      # format 2: what a read-only open still reads
-    fmt = read(root).get("format")
-    if old.is_file() and not (isinstance(fmt, int) and fmt >= 3):
-        import json
-        try:
-            legacy = (json.loads(old.read_text(encoding="utf-8")) or {}).get("collections") or {}
-        except ValueError:
-            legacy = {}
-        for n, e in legacy.items():
-            if isinstance(e, dict) and isinstance(e.get("prefix"), str):
-                out["collections"].setdefault(n, {"prefix": e["prefix"]})
-    return out
+    return {"collections": {n: {"prefix": e["prefix"]} for n, e in (colls or {}).items()
+                            if isinstance(e, dict) and isinstance(e.get("prefix"), str)}}
 
 
 def pin_prefix(root, name: str) -> str | None:
     """Pin `collections.<name>.prefix` in hydra.yaml when it is not set yet, to the prefix the collection would get
     today (the archive's `prefix:`, else one made from its name). Every path that makes a collection calls this as
     part of the same write, so a collection's ids never change because the archive's prefix or name does later.
-    A format-2 archive is left alone (its prefixes are in collections/manifest.json until `upgrade`).
     -> the prefix pinned, or None when there was nothing to do."""
     root = Path(root)
-    fmt = read(root).get("format") if path(root).is_file() else None
-    if not path(root).is_file() or (isinstance(fmt, int) and fmt < 3) or name in prefix_conf(root)["collections"]:
+    if not path(root).is_file() or name in prefix_conf(root)["collections"]:
         return None
     got = resolve_prefixes([name], prefix_conf(root), resources.archive_prefix(root))[name]
     set_collection(root, name, prefix=got)

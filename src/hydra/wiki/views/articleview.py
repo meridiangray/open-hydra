@@ -1,11 +1,13 @@
 """articleview.py — D11: an entry's article sections as the page shows them.
 
-`markdown` turns the small safe subset (paragraphs, emphasis, links, lists, `[^source p.23]` notes) into HTML;
+`markdown` turns the small safe subset (paragraphs, emphasis, links, lists, `[^source p.23]` notes, and Proofread Reformat's
+headings, quotes, tables and `[^n]` footnotes) into HTML;
 everything else is escaped, and no raw HTML passes. `render` gives the sections (between the lead and the data)
 and the footnotes that go under References, numbered after the page's own citations."""
 from __future__ import annotations
 
 import re
+import zlib
 from html import escape as e
 
 from hydra.records import articles
@@ -17,10 +19,27 @@ LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)")
 BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
 EM = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<![\w_])_(?=\S)([^_\n]+?)(?<=\S)_(?![\w_])")
 LIST = re.compile(r"^(?:[-*]|\d+[.)])[ \t]+")
+HEAD = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$")
+TABLE_SEP = re.compile(r"^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
+FNDEF = re.compile(r"^\[\^([^\]\s]+)\]:[ \t]*(.*)$")
 SLUG = re.compile(r"[^a-z0-9]+")
 
 
-def _inline(text: str, note) -> str:
+class _Fns:
+    """The block's own `[^n]` footnotes: the definitions (`[^n]: text`), and the numbers in the order the marks are read."""
+
+    def __init__(self, text: str):
+        self.defs: dict[str, str] = {}
+        self.order: dict[str, int] = {}
+        self.uid = f"{zlib.crc32(text.encode()):x}"
+
+    def mark(self, key: str) -> str:
+        first = key not in self.order
+        n = self.order.setdefault(key, len(self.order) + 1)
+        return f"<sup class=fn><a{f' id=fnr-{self.uid}-{n}' if first else ''} href='#fn-{self.uid}-{n}'>[{n}]</a></sup>"
+
+
+def _inline(text: str, note, fns: _Fns | None = None) -> str:
     best = None
     for kind, rx in (("note", NOTE), ("link", LINK), ("bold", BOLD), ("em", EM)):
         m = rx.search(text)
@@ -31,27 +50,101 @@ def _inline(text: str, note) -> str:
     kind, m = best
     pre = e(text[:m.start()])
     if kind == "note":                                   # numbered in reading order: before what follows is read
-        mark = note(m.group(1), (m.group(2) or "").strip())
-        return pre + mark + _inline(text[m.end():], note)
+        key = m.group(1)
+        mark = fns.mark(key) if fns and key in fns.defs and not m.group(2) else note(key, (m.group(2) or "").strip())
+        return pre + mark + _inline(text[m.end():], note, fns)
     if kind == "link":
-        return f"{pre}<a href='{e(m.group(2), quote=True)}' rel=noreferrer>{e(m.group(1))}</a>" + _inline(text[m.end():], note)
+        return f"{pre}<a href='{e(m.group(2), quote=True)}' rel=noreferrer>{_inline(m.group(1), note, fns)}</a>" + _inline(text[m.end():], note, fns)
     tag = "strong" if kind == "bold" else "em"
-    inner = _inline(m.group(1) if kind == "bold" else (m.group(1) or m.group(2)), note)
-    return f"{pre}<{tag}>{inner}</{tag}>" + _inline(text[m.end():], note)
+    inner = _inline(m.group(1) if kind == "bold" else (m.group(1) or m.group(2)), note, fns)
+    return f"{pre}<{tag}>{inner}</{tag}>" + _inline(text[m.end():], note, fns)
 
 
-def markdown(text: str, note=lambda sid, at: "") -> str:
-    """`note(source id, place)` -> the HTML mark for a footnote."""
+def inline(text: str) -> str:
+    """One line of markdown as HTML (links, bold, italic), with no block around it."""
+    return _inline(str(text or ""), lambda key, at: "")
+
+
+def _cells(line: str) -> list[str]:
+    line = line.strip()
+    line = line[1:] if line.startswith("|") else line
+    line = line[:-1] if line.endswith("|") and not line.endswith("\\|") else line
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)]
+
+
+def _starts_block(lines: list[str], i: int) -> bool:
+    l = lines[i]
+    return bool(HEAD.match(l) or l.startswith(">") or (i + 1 < len(lines) and "|" in l and TABLE_SEP.match(lines[i + 1])))
+
+
+def _flow(text: str, note, fns: _Fns, base: int) -> str:
+    """Blank-line separated text as HTML blocks."""
     out = []
-    for block in re.split(r"\n\s*\n", str(text or "").replace("\r\n", "\n").strip()):
+    for block in re.split(r"\n\s*\n", text.strip()):
         lines = [l.rstrip() for l in block.split("\n") if l.strip()]
-        if not lines:
-            continue
-        if all(LIST.match(l) for l in lines):
-            tag = "ol" if re.match(r"\d", lines[0]) else "ul"
-            out.append(f"<{tag}>" + "".join(f"<li>{_inline(LIST.sub('', l, 1), note)}</li>" for l in lines) + f"</{tag}>")
+        if lines:
+            out.append(_blocks(lines, note, fns, base))
+    return "".join(out)
+
+
+def _blocks(lines: list[str], note, fns: _Fns, base: int) -> str:
+    out, i, n = [], 0, len(lines)
+    while i < n:
+        l = lines[i]
+        h = HEAD.match(l)
+        if h:                                            # `#` sits under the page's own heading level, never above it
+            lv = min(6, base + len(h.group(1)) - 1)
+            out.append(f"<h{lv}>{_inline(h.group(2), note, fns)}</h{lv}>")
+            i += 1
+        elif l.startswith(">"):
+            j = i
+            while j < n and lines[j].startswith(">"):
+                j += 1
+            out.append("<blockquote>" + _flow("\n".join(re.sub(r"^>[ \t]?", "", x) for x in lines[i:j]), note, fns, base) + "</blockquote>")
+            i = j
+        elif i + 1 < n and "|" in l and TABLE_SEP.match(lines[i + 1]):
+            j = i + 2
+            while j < n and "|" in lines[j]:
+                j += 1
+            head = "".join(f"<th>{_inline(c, note, fns)}</th>" for c in _cells(l))
+            rows = "".join("<tr>" + "".join(f"<td>{_inline(c, note, fns)}</td>" for c in _cells(r)) + "</tr>" for r in lines[i + 2:j])
+            out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>")
+            i = j
+        elif LIST.match(l):
+            j = i
+            while j < n and LIST.match(lines[j]):
+                j += 1
+            tag = "ol" if re.match(r"\d", l) else "ul"
+            out.append(f"<{tag}>" + "".join(f"<li>{_inline(LIST.sub('', x, 1), note, fns)}</li>" for x in lines[i:j]) + f"</{tag}>")
+            i = j
         else:
-            out.append("<p>" + _inline(" ".join(l.strip() for l in lines), note) + "</p>")
+            j = i + 1
+            while j < n and not _starts_block(lines, j):
+                j += 1
+            out.append("<p>" + _inline(" ".join(x.strip() for x in lines[i:j]), note, fns) + "</p>")
+            i = j
+    return "".join(out)
+
+
+def markdown(text: str, note=lambda sid, at: "", base: int = 3) -> str:
+    """`note(source id, place)` -> the HTML mark for a source note. Reformat's structure: `#` headings (from level `base`),
+    `>` quotes, `| a | b |` tables with a header row, `[^n]` footnote marks with their `[^n]: text` lines (listed at the end).
+    Every inline feature works inside all of them."""
+    text = str(text or "").replace("\r\n", "\n").strip()
+    fns = _Fns(text)
+    keep = []
+    for l in text.split("\n"):
+        d = FNDEF.match(l)
+        if d:
+            fns.defs[d.group(1)] = d.group(2).strip()
+        else:
+            keep.append(l)
+    out = [_flow("\n".join(keep), note, fns, base)]
+    keys = sorted(fns.order, key=fns.order.get) + [k for k in fns.defs if k not in fns.order]
+    if keys:
+        items = "".join(f"<li id='fn-{fns.uid}-{i}' value={i}>{_inline(fns.defs[k], note, fns)} <a class=fnback href='#fnr-{fns.uid}-{i}' aria-label='Back to the text'>&#8617;</a></li>"
+                        for i, k in enumerate(keys, 1) if k in fns.defs)
+        out.append(f"<ol class=md-notes>{items}</ol>")
     return "".join(out)
 
 

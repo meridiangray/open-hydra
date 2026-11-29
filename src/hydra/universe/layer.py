@@ -160,8 +160,8 @@ def from_capture(m: Member, cap: dict) -> Member:
     m.raw = {rec["id"]: rec for rec in r.records}
     m.stubs = {rec["id"]: (rec.get("properties", {}).get("name") or [rec["id"]])[0]
                for rec in r.records if rec.get("_stub")}
-    m.ambiguous = {row["value"] for row in r.ref_rows or []
-                   if row.get("status") != "confirmed" and len(row.get("candidates") or []) > 1}
+    m.ambiguous = {row["value"] for row in r.ref_rows or []            # an answered `none` is no question
+                   if row.get("status") not in ("confirmed", "dismissed") and len(row.get("candidates") or []) > 1}
     m.apart = {frozenset((row["a"], row["b"])) for row in cap.get("ledger") or []     # its own "different" answers
                if row.get("rel") == "sameAs" and row.get("status") == "rejected"}
     declared = cap["reads"]["declared"]

@@ -20,26 +20,31 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "hydra"
 # layer number, name, top-level names under hydra (a subpackage name covers all its modules)
 LAYERS = [
     (0, "base", "__init__ common archive text schema "
-                "templating"),
+                "templating media rarity"),
     (1, "model", "sources "
                  "identity universe"),
     (2, "engine", "build enrich machine "
                   "agents records "   # these orchestrate builds, workflows and suggestions: engine, nothing below imports them
-                  "checks geo review shape structure wikidata api"),
+                  "checks geo review shape structure wikidata api operations"),
     (3, "web", "wiki"),
-    (4, "apps", "cli desktop __main__"),
+    (4, "apps", "cli __main__"),
 ]
 # single modules that sit lower than their folder
 MODULE_LAYER = {
     "hydra.cli.style": 0,
-    "hydra.review.ids": 1, "hydra.review.verdicts": 1, "hydra.review.ledger": 1, "hydra.review.cutoffs": 1,
+    "hydra.review.ids": 1, "hydra.review.verdicts": 1, "hydra.review.ledger": 1,
     "hydra.shape.captions": 1, "hydra.shape.rules": 1, "hydra.structure.fold": 1,
     "hydra.universe.hid": 0, "hydra.identity.types": 0, "hydra.wikidata.mapping": 0,        # pure: base modules import them
     "hydra.archive.collections_io": 1, "hydra.archive.collmeta": 1,                         # collection files: model (archive/ is base)
     "hydra.archive.packer": 2, "hydra.archive.upgrade": 2,                                  # writing a pack, moving a format-2 archive: engine
-    "hydra.archive.history": 2,                                                             # compare builds both sides: engine (articles and chatstore moved up with it)
+    "hydra.archive.history.store": 2,                                                             # compare builds both sides: engine (articles and chatstore moved up with it)
+    "hydra.archive.history.found": 2, "hydra.archive.history.merge": 2, "hydra.archive.history.savedialog": 2,                # history's parts sit with store
+    "hydra.archive.history.rewrite": 2, "hydra.archive.history.saves": 2,
+    "hydra.archive.history.branches": 2, "hydra.archive.history.read": 2,                   # read: compare builds both sides
+    "hydra.archive.history.fetch": 2,                                                       # B228: brings a branch home, with store
+    "hydra.schema.vocab": 1,                                                                # adds the sourceKind words from sources.kinds: model
     "hydra.schema.kinship": 1,                                                              # the Family relationship words: model (schema/ is base)
-    "hydra.schema.props": 2,                                                                # which properties a type shows, in which theme: engine
+    "hydra.schema.card": 2, "hydra.schema.props": 2,                                                                # which properties a type shows, in which theme: engine
     "hydra.sources.catalog": 2,                                                             # the sources an archive's entities cite: engine (sources/ is model)
     "hydra.review.trace": 1, "hydra.structure.cycles": 1, "hydra.shape.entities": 1,        # pure folds: review.ledger, shape.rules and universe.layer read them
     "hydra.structure.direction": 1, "hydra.universe.compose": 2,                            # new in plans/cycles.md W6, W7

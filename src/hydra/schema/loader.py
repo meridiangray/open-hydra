@@ -10,7 +10,9 @@ alone. Only these paths are schema:
                                       (loaded second). Except .hydra/schema/norms/ (retired
                                       miniguides, skipped if an old archive has them)
                                       and .hydra/schema/params/ (match/distinct/fold
-                                      policy, read by compile/classify.py)
+                                      policy, read by compile/classify.py), .hydra/schema/
+                                      archive/ (the format spec) and .hydra/schema/wikidata/
+                                      (the Wikidata layer, read by wdlayer.py after the model)
     .hydra/schema/ftm/config/common.yaml     {Schema: [props]}: extra Record-card fields
     .hydra/schema/ftm/config/*.yaml          config docs (findfields, ...) -> config(name)
 
@@ -71,6 +73,10 @@ def _role(path: str) -> str | None:
         if rel.startswith("params/"):
             return None  # <Type>.param.yaml — match/distinct/fold policy,
                         # read by compile/classify.py, not a type schema
+
+        if rel.startswith("wikidata/"):
+            return None  # the Wikidata layer (wdlayer.py): P-codes applied after the model loads, not a type and
+                        # not in the config plane, so it changes no schema or config stamp
 
         if rel == "ftm/config/common.yaml":
             return "common"

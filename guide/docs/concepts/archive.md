@@ -11,7 +11,6 @@ An archive is a folder. `hydra-ctl init <folder>` creates one there from the bui
 case/
 ├── hydra.yaml                      the archive's name, id prefix and FtM schema hash
 ├── collections/                    your records
-├── session/                        reserved; not used yet
 └── .hydra/                         managed by hydra
     ├── sources/entries/            the sources your records cite
     ├── rules/                      positions and media rules
@@ -24,9 +23,9 @@ case/
 
 [Records and collections](records.md) and [Sources](sources.md) cover the data. [Config files](../reference/config-files.md) covers `hydra.yaml`, the rules and the schema.
 
-## session/
+## Files hydra does not name
 
-`session/` is reserved for a future feature. Nothing reads it yet: put records in `collections/`.
+Every file an archive may hold is named by the format's spec. `hydra-ctl check` warns about any other file (`archive.unknown-file`): hydra never reads it. A format-2 archive's `session/` folder is one; `hydra-ctl upgrade` removes it.
 
 ## resources/
 

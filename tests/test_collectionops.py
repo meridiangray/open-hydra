@@ -6,7 +6,8 @@ import yaml
 
 from _template import copy_template  # noqa: E402
 from hydra.records import collectionops as ops  # noqa: E402
-from hydra.archive import collections_io, history, layout, manifest, resources  # noqa: E402
+from hydra.archive import collections_io, layout, manifest, resources  # noqa: E402
+from hydra.archive.history import store as history, branches  # noqa: E402  # noqa: E402
 
 
 def rec(i, name, schema="Person", **props):
@@ -151,7 +152,7 @@ def test_one_history_step_per_operation_and_it_undoes(arch):
     ops.rename(arch, "people", "folk", confirm=True)
     assert len(history.log(arch, None, 100)) == before + 1
     sid = history.log(arch, None, 100)[1]["id"]
-    history.restore(arch, sid, None, message="undo", who="t")
+    branches.restore(arch, sid, None, message="undo", who="t")
     assert "people" in ids(arch) and "folk" not in ids(arch)
 
 
@@ -221,3 +222,17 @@ def test_delete_refuses_a_collection_that_holds_records(arch):
     assert ids(arch)["people"] == ["ann", "bob"]
     with pytest.raises(ops.OpError):
         ops.delete(arch, "nowhere")
+
+
+def test_group_description_is_set_kept_over_edits_and_dropped(arch):
+    ops.set_group_description(arch, "all", "Two sources, read together.\n\nSecond line.  ")
+    assert manifest.read(arch)["collection_groups"]["all"]["description"] == "Two sources, read together.\n\nSecond line."
+    ops.set_group(arch, "all", ["people", "orgs", "extra"], "All of it", confirm=True)             # a regroup keeps the text
+    g = manifest.read(arch)["collection_groups"]["all"]
+    assert g["description"].startswith("Two sources") and g["title"] == "All of it"
+    ops.set_group_description(arch, "all", "")
+    assert "description" not in manifest.read(arch)["collection_groups"]["all"]
+    with pytest.raises(ops.OpError, match="no such group"):
+        ops.set_group_description(arch, "ghost", "x")
+    with pytest.raises(ops.OpError, match="too long"):
+        ops.set_group_description(arch, "all", "x" * 4001)

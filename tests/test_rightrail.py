@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from hydra.universe import build as ubuild
 from hydra.wiki import site
 
 # every page with a right side panel; each must draw THE rail
@@ -21,7 +22,9 @@ VIEWSIDE = Path(__file__).resolve().parents[1] / "src" / "hydra" / "wiki" / "ass
 def served(demos, tmp_path_factory):
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("HYDRA_BASEMAP_DIR", str(tmp_path_factory.mktemp("basemap")))
-        httpd, w = site.serve(demos / "mapsaud", 0)
+        root = demos / "mapsaud"
+        ubuild.build(root)                  # the demo's pages can be older than its canon (re-minted ids); /act/find reads both
+        httpd, w = site.serve(root, 0)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
             yield httpd.server_address[1]

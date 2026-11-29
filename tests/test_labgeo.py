@@ -10,6 +10,7 @@ from hydra.cli import init as hinit
 from hydra.geo import conf as gconf
 from hydra.universe import build as ubuild
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.labels import labelling, labgeo
 from hydra_mcp import core
 
@@ -46,7 +47,7 @@ def test_the_shipped_geo_roles_have_work_and_detention_with_their_wikidata_codes
 
 def test_data_lists_what_a_person_has_filled_and_what_the_menu_offers(arch):
     w = site.Wiki(arch)
-    d = labgeo.data(w, site.Links(static=False), body(arch, "Ann Lee"), wait=True)
+    d = labgeo.data(w, Links(static=False), body(arch, "Ann Lee"), wait=True)
     nat = next(f for f in d["fields"] if f["k"] == "prop:nationality")
     assert nat["code"] == "P27" and nat["fits"] == ["adm0"] and nat["values"][0]["level"] == "adm0" and nat["values"][0]["cc"] == "gb"
     assert nat["values"][0]["token"].startswith("drop:nationality@")
@@ -59,12 +60,12 @@ def test_data_lists_what_a_person_has_filled_and_what_the_menu_offers(arch):
 
 
 def test_a_company_is_not_offered_a_work_location(arch):
-    d = labgeo.data(site.Wiki(arch), site.Links(static=False), body(arch, "Vale Holdings"), wait=True)
+    d = labgeo.data(site.Wiki(arch), Links(static=False), body(arch, "Vale Holdings"), wait=True)
     assert "role:work" not in {f["k"] for f in d["catalog"]}
 
 
 def test_places_named_in_the_text_are_found_by_their_exact_name(arch):
-    d = labgeo.data(site.Wiki(arch), site.Links(static=False), body(arch, "Ann Lee"), wait=True)
+    d = labgeo.data(site.Wiki(arch), Links(static=False), body(arch, "Ann Lee"), wait=True)
     names = {s["name"]: s for s in d["sources"]}
     assert "Italy" in names and names["Italy"]["levels"][0]["level"] == "adm0" and names["Italy"]["levels"][0]["key"] == "iso3166:IT"
     assert names["Italy"]["count"] >= 2 and "Italy" in names["Italy"]["quote"]
@@ -73,13 +74,13 @@ def test_places_named_in_the_text_are_found_by_their_exact_name(arch):
 
 
 def test_a_phrase_that_holds_a_place_and_more_is_a_new_lead(arch):
-    d = labgeo.data(site.Wiki(arch), site.Links(static=False), body(arch, "Ann Lee"), wait=True)
+    d = labgeo.data(site.Wiki(arch), Links(static=False), body(arch, "Ann Lee"), wait=True)
     assert [n["name"] for n in d["news"]] == ["Ritz-Carlton Italy"]
     assert "Ritz-Carlton Italy" in d["news"][0]["quote"]
 
 
 def test_a_place_the_entry_already_holds_is_not_a_lead(arch):
-    d = labgeo.data(site.Wiki(arch), site.Links(static=False), body(arch, "Vale Holdings"), wait=True)
+    d = labgeo.data(site.Wiki(arch), Links(static=False), body(arch, "Vale Holdings"), wait=True)
     assert "Saudi Arabia" not in {s["name"] for s in d["sources"]}      # its country field says so
 
 
@@ -92,16 +93,16 @@ def test_levels_of_the_register(arch):
 def test_the_pending_answer_comes_first_and_the_read_is_kept(arch):
     w, b = site.Wiki(arch), body(arch, "Ann Lee")
     labgeo._CACHE.clear()
-    labgeo.data(w, site.Links(static=False), b)
+    labgeo.data(w, Links(static=False), b)
     while labgeo._WORK:
         pass
-    again = labgeo.data(w, site.Links(static=False), b)
+    again = labgeo.data(w, Links(static=False), b)
     assert not again.get("pending") and again["sources"]
 
 
 def test_an_unknown_entry_is_a_label_error(arch):
     with pytest.raises(labels.LabelError):
-        labgeo.data(site.Wiki(arch), site.Links(static=False), "nobody")
+        labgeo.data(site.Wiki(arch), Links(static=False), "nobody")
 
 
 def test_what_a_pick_stages_goes_through_the_preview(arch):

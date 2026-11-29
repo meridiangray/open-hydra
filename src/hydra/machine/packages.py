@@ -6,11 +6,11 @@ A package is a folder (or a `.hydrapkg` zip of it) holding `hydra-package.yaml` 
     depends: [owner/other]
     provides:
       geo:        [{layer: adm0, file: geo/adm0.json.gz, critical: true}]
-      symbology:  {icons: icons/, badges: rules/badges.yaml, hints: rules/hints.yaml}
+      symbology:  {icons: icons/, badges: rules/badges.yaml, hints: rules/hints.yaml, atlas: style/atlas.yaml}
       archetypes: rules/archetypes.yaml
       themes:     [themes/x.yaml]
     files: {path: "sha256:<hex>"}            every file, hashed; the manifest is the package's identity
-    summary: one line   publisher: name   tags: [a, b]   category: theme|symbology|icons|geographic-context|archetypes|reference-layers
+    title: Bazaar display name   shelves: [insignia, symbology]   summary: one line   publisher: name   tags: [a, b]   category: theme|symbology|icons|geographic-context|archetypes|reference-layers
     card: {cover: cover.png, accent: "#336699", tagline: "One short line"}    optional: cover replaces the generated art (list it in files)
     preview: preview.png                     optional store art; without it the Bazaar draws one from what the package provides
 
@@ -55,12 +55,20 @@ NAME = re.compile(r"[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*")
 VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+_-]*")
 SHA = re.compile(r"sha256:[0-9a-f]{64}")
 TOP = {"name", "version", "description", "licence", "attribution", "depends", "provides", "files",
-       "summary", "publisher", "tags", "preview", "category", "card"}
+       "summary", "publisher", "tags", "preview", "category", "card", "title", "shelves"}
 CARD = {"cover", "accent", "tagline"}
+# the Bazaar's shelves (rows), in their order, each id with its label, defined here once: a manifest's `shelves` lists the ones it sits on
+SHELF_LABEL = {"theme": "Themes", "icons": "Icon sets", "insignia": "Insignia", "archetypes": "Archetypes", "symbology": "Symbology",
+               "reference-layers": "Reference layers", "geographic-context": "Geographic contexts", "timeline": "Timelines"}
+# the Bazaar's second way of grouping, by subject: each id with its label and the package tags that put a package in it (a package lands in every
+# subject its tags name); defined here once, next to SHELF_LABEL
+SUBJECT_LABEL = {"military": "Military", "country": "Country / Region", "maps": "Maps", "timelines": "Timelines", "classification": "Classification", "interface": "Interface"}
+SUBJECT_TAGS = {"military": ("military", "ranks"), "country": ("saudi arabia", "iraq", "kurdistan", "country", "region"), "maps": ("atlas", "map", "boundaries", "osm"),
+                "timelines": ("timeline",), "classification": ("classification",), "interface": ("badges", "icons")}
 CATEGORIES = ("theme", "symbology", "icons", "geographic-context", "archetypes", "reference-layers", "timeline")
 PREVIEW_EXT = (".png", ".jpg", ".jpeg", ".webp", ".svg")
 PROVIDES = {"geo", "symbology", "archetypes", "themes", "timeline"}
-SYMBOLOGY = {"icons", "badges", "hints"}
+SYMBOLOGY = {"icons", "badges", "hints", "atlas"}
 MAX_FILE = 512 * 2**20
 MAX_PACKAGE = 2 * 2**30
 KIND_DIR = {"icons": "icons", "themes": "themes", "geo": "geo"}
@@ -97,6 +105,8 @@ def problems(doc) -> list[str]:
         out.append("attribution: text")
     if not isinstance(doc.get("description", ""), str):
         out.append("description: text")
+    if "title" in doc and (not isinstance(doc["title"], str) or not doc["title"].strip() or "\n" in doc["title"]):
+        out.append("title: the display name, one line")
     sm = doc.get("summary", "")
     if not isinstance(sm, str) or "\n" in sm or len(sm) > 140:
         out.append("summary: one line of at most 140 characters")
@@ -108,6 +118,10 @@ def problems(doc) -> list[str]:
         out.append("tags: up to 8 short lowercase words")
     if "category" in doc and doc["category"] not in CATEGORIES:
         out.append(f"category: one of {', '.join(CATEGORIES)}")
+    if "shelves" in doc:
+        sh = doc["shelves"]
+        if not isinstance(sh, list) or not sh or len(set(map(str, sh))) != len(sh) or not all(isinstance(x, str) and x in SHELF_LABEL for x in sh):
+            out.append(f"shelves: a list of Bazaar shelves, each one of {', '.join(SHELF_LABEL)}")
     if "preview" in doc:
         try:
             safe_path(doc["preview"])
@@ -157,7 +171,7 @@ def problems(doc) -> list[str]:
                     path(f"provides.geo[{i}].file", g.get("file"))
         sy = pr.get("symbology", {})
         if not isinstance(sy, dict) or set(sy) - SYMBOLOGY:
-            out.append("provides.symbology: a mapping of icons, badges, hints")
+            out.append("provides.symbology: a mapping of icons, badges, hints, atlas")
         else:
             for k, v in sy.items():
                 path(f"provides.symbology.{k}", v)
@@ -805,6 +819,17 @@ def hint_rules(root) -> list:
     return rules
 
 
+def badge_labels(root) -> dict:
+    """{badge token: the name a package gives it} from the `labels:` of the archive's packages' badge files, lock order, first wins."""
+    out = {}
+    for kind in ("badges", "hints"):
+        for f in files(root, kind):
+            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            for k, v in ((doc.get("labels") if isinstance(doc, dict) else None) or {}).items():
+                out.setdefault(str(k), str(v))
+    return out
+
+
 # ---- registries -------------------------------------------------------------------------------------
 def settings_file() -> Path:
     return userdirs.config_dir() / "desktop.json"
@@ -891,7 +916,7 @@ def write_index(folder, featured=()) -> Path:
                      "description": doc.get("description", ""), "licence": doc["licence"],
                      "attribution": doc.get("attribution", ""), "depends": doc.get("depends", []),
                      "provides": sorted(k for k in doc["provides"] if doc["provides"][k]), "path": f.name,
-                     "size": len(data), **{k: doc[k] for k in ("summary", "publisher", "tags", "category", "preview") if doc.get(k)},
+                     "size": len(data), **{k: doc[k] for k in ("title", "summary", "publisher", "tags", "category", "shelves", "preview") if doc.get(k)},
                      **({"featured": True} if doc["name"] in featured else {})})
     out = folder / "index.yaml"
     out.write_text(yaml.safe_dump({"packages": rows}, sort_keys=False, allow_unicode=True), encoding="utf-8")

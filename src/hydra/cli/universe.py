@@ -8,9 +8,18 @@
     hydra-ctl universe [<dir>] remove NAME                take a member out (its Hs are kept, orphaned)
     hydra-ctl universe [<dir>] build [--no-pages]         every member + the H-table -> universe/.parsed/
     hydra-ctl universe [<dir>] review                     the name pairs left to decide
-    hydra-ctl universe [<dir>] merge A B [--by WHO --source WHAT]     decide: one entity
+    hydra-ctl universe [<dir>] merge A B [--by WHO --source WHAT]     decide: one entity; what is kept under the
+                                                          merged H moves to the one that stays (rekey)
     hydra-ctl universe [<dir>] reject A B [...]           decide: never one entity
-    hydra-ctl universe [<dir>] split H REF [REF ...]      decide: those records are another entity
+    hydra-ctl universe [<dir>] split H REF [REF ...] [--move STORES|all]
+                                                          decide: those records are another entity (--move: what is
+                                                          kept under H that goes with them; by default it stays)
+    hydra-ctl universe [<dir>] rekey OLD NEW [--store S ...] [--confirm]
+                                                          move what is kept under OLD (articles, enrichments, choices,
+                                                          hidden values: records/entities.STORES) to NEW; a preview
+                                                          without --confirm, else one history step
+    hydra-ctl universe [<dir>] rekey redirected|H [--confirm]
+                                                          the same for every merged H (into H only), as merge does
     hydra-ctl universe [<dir>] publish H [H ...] | --all  something outside points at them now
     hydra-ctl universe [<dir>] caption H [TEXT]           a universe caption pin (no TEXT: removed)
     hydra-ctl universe [<dir>] show H                     one H as the last build sees it
@@ -34,12 +43,14 @@ import argparse
 import json
 
 from hydra.archive import resources
+from hydra.archive.history import store as history
 from hydra.cli import style
+from hydra.records import entities
 from hydra.universe import build as ubuild, backdrop
 from hydra.universe import layer, members, review
 
 SUBS = {"init", "status", "embed", "link", "refresh", "remove", "build", "review", "merge", "reject", "split",
-        "publish", "caption", "show", "backdrop"}
+        "publish", "caption", "show", "backdrop", "rekey"}
 
 
 def _ap() -> argparse.ArgumentParser:
@@ -58,6 +69,9 @@ def _ap() -> argparse.ArgumentParser:
         s = sub.add_parser(name); s.add_argument("a"); s.add_argument("b")
         s.add_argument("--by", default=""); s.add_argument("--source", default="")
     s = sub.add_parser("split"); s.add_argument("h"); s.add_argument("records", nargs="+")
+    s.add_argument("--move", default="", help="stores to move to the new H (comma list of entities.STORES names, or all)")
+    s = sub.add_parser("rekey"); s.add_argument("old"); s.add_argument("new", nargs="?")
+    s.add_argument("--confirm", action="store_true"); s.add_argument("--store", action="append", default=[])
     s = sub.add_parser("publish"); s.add_argument("hs", nargs="*"); s.add_argument("--all", action="store_true")
     s = sub.add_parser("caption"); s.add_argument("h"); s.add_argument("text", nargs="?")
     s = sub.add_parser("show"); s.add_argument("h")
@@ -86,6 +100,17 @@ def _say_build(r: dict, say) -> None:
         style.warn(w)
 
 
+def _say_moves(moved: list, say, preview: bool = False) -> None:
+    if not moved:
+        say(style.aside("  nothing is kept under the merged H to move"))
+        return
+    say(("Would move" if preview else f"{style.verb('Moved')}") + f" {style.plural(len(moved), 'kept item')}:")
+    for m in moved:
+        say(f"  {m.line()}")
+    if preview:
+        say(style.aside("Nothing changed. Run again with --confirm to move them as one history step."))
+
+
 def main(argv: list[str] | None = None, say=print) -> int:
     where, rest = _split_argv(argv)
     a = _ap().parse_args(rest)
@@ -112,7 +137,9 @@ def main(argv: list[str] | None = None, say=print) -> int:
         return 0
     layer.read_manifest(root)                       # every other command needs the layer
     if a.cmd == "status":
-        r = layer.read_parsed(root, "report.json")
+        r = entities.built(root).report
+        if not r:
+            raise SystemExit(f"hydra: no universe build yet; build it first: hydra-ctl universe build {root}")
         if js:
             say(json.dumps(r, indent=1, ensure_ascii=False))
         else:
@@ -131,8 +158,8 @@ def main(argv: list[str] | None = None, say=print) -> int:
         r = ubuild.build(root, pages=not a.no_pages)
         say(json.dumps(r, indent=1, ensure_ascii=False)) if js else _say_build(r, say)
     elif a.cmd == "review":
-        built = {r["body"]: r for r in layer.read_parsed(root, "canon.jsonl")}
-        pairs = layer.read_parsed(root, "report.json").get("proposed")
+        cat = entities.catalog(root)                # the pages current first: only a pages build proposes pairs
+        built, pairs = cat.canon, cat.report.get("proposed")
         if pairs is None:
             raise SystemExit("hydra: the last universe build made no pages; run `universe build`")
         if js:
@@ -144,26 +171,47 @@ def main(argv: list[str] | None = None, say=print) -> int:
         say(f"{style.plural(len(pairs), 'pair')} share a name. Decide each: "
             "universe merge A B, or universe reject A B")
     elif a.cmd == "merge":
-        say(f"{style.verb('Decided')} one entity: H-{review.merge(root, a.a, a.b, by=a.by, source=a.source)}; "
-            "the next universe build shows it")
+        with history.hold(root, f"universe merge {a.a} {a.b}", who=a.by or None):
+            keep = review.merge(root, a.a, a.b, by=a.by, source=a.source)
+            moved = entities.rekey_redirected(root, confirm=True, into=keep, by=a.by or "merge")
+        say(f"{style.verb('Decided')} one entity: H-{keep}; the next universe build shows it")
+        _say_moves(moved, say)
     elif a.cmd == "reject":
         x, y = review.reject(root, a.a, a.b, by=a.by, source=a.source)
         say(f"{style.verb('Decided')} two entities: H-{x} / H-{y}; the next universe build shows it")
     elif a.cmd == "split":
-        old, new = review.split(root, a.h, a.records)
+        stores = None if a.move in ("", "all") else [x.strip() for x in a.move.split(",") if x.strip()]
+        with history.hold(root, f"universe split {a.h}"):
+            old, new = review.split(root, a.h, a.records)
+            moved = entities.rekey(root, old, new, confirm=bool(a.move), stores=stores, by="split")
         say(f"{style.verb('Split')} H-{old}: {', '.join(a.records)} are now H-{new}; the next build shows it")
+        if a.move:
+            _say_moves(moved, say)
+        elif moved:
+            say(style.aside(f"  kept on H-{old} ({len(moved)}); --move <stores> or `universe rekey H-{old} H-{new}` "
+                            "moves them:"))
+            for m in moved:
+                say(style.aside(f"    {m.line()}"))
+    elif a.cmd == "rekey":
+        try:
+            moved = (entities.rekey(root, a.old, a.new, confirm=a.confirm, stores=a.store or None) if a.new else
+                     entities.rekey_redirected(root, confirm=a.confirm, into=None if a.old == "redirected" else a.old))
+        except ValueError as e:
+            raise SystemExit(f"hydra: {e}") from None
+        if js:
+            say(json.dumps([m.as_dict() for m in moved], indent=1, ensure_ascii=False))
+            return 0
+        _say_moves(moved, say, preview=not a.confirm)
     elif a.cmd == "publish":
-        built = [r["body"] for r in layer.read_parsed(root, "canon.jsonl")]
-        bodies = built if a.all else [review.resolve({r["body"]: r for r in layer.read_parsed(root, "canon.jsonl")}, h)
-                                      for h in a.hs]
+        last = entities.built(root)
+        bodies = [r["body"] for r in last.rows] if a.all else [review.resolve(last.canon, h) for h in a.hs]
         n = review.publish(root, bodies)
         say(f"{style.verb('Published')} {style.plural(n, 'H')} (their bodies are kept from now on)")
     elif a.cmd == "caption":
         body = review.caption(root, a.h, a.text)
         say(f"{style.verb('Pinned' if a.text else 'Unpinned')} the caption of H-{body}")
     elif a.cmd == "show":
-        built = {r["body"]: r for r in layer.read_parsed(root, "canon.jsonl")}
-        body = review.resolve(built, a.h)
-        page = next((p for p in layer.read_parsed(root, "pages.jsonl", missing=[]) if p["body"] == body), None)
-        say(json.dumps(page or built[body], indent=1, ensure_ascii=False))
+        cat = entities.catalog(root)
+        body = review.resolve(cat.canon, a.h)
+        say(json.dumps(cat.pages.get(body) or cat.canon[body], indent=1, ensure_ascii=False))
     return 0

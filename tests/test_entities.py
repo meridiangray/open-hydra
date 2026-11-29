@@ -41,6 +41,10 @@ def test_resolver_parity(saud):
     cat = entities.catalog(saud)
     khc = cat.resolve("saud:khc").body
     keyed = next(p for p in cat.pages.values() if p.get("keys") and (p.get("scope") or {}).get("in", True))
+    # a title exactly one page has (mapsaud's own data moves: since 2026-11-25 the Wikipedia article
+    # "Kingdom Holding Company" is a kept source, so that title is shared and resolves as ambiguous)
+    titles = Counter(p["title"].casefold() for p in cat.pages.values())
+    lone = next(p for p in cat.pages.values() if titles[p["title"].casefold()] == 1 and (p.get("scope") or {}).get("in", True))
     key = f"{keyed['keys'][0]['ns']}:{keyed['keys'][0]['key']}"
     table = [  # reference, the body it names, the readers that do not take this form (documented gaps)
         (cat.page(khc)["h"], khc, ()),
@@ -50,7 +54,7 @@ def test_resolver_parity(saud):
         ("saud:khc", khc, ()),
         ("self/saud:khc", khc, ()),
         ("khc", khc, ("labels", "scope")),          # a bare record id: entities and geo take it when one page has it
-        ("Kingdom Holding Company", khc, ()),       # a title one page has
+        (lone["title"], lone["body"], ()),          # a title one page has
     ]
     readers = _readers(saud, cat)
     for ref, want, gaps in table:

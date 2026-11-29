@@ -5,7 +5,7 @@ name matches no record, the build has nothing to link it to: each such value is
 an `unresolved` reference row with no candidates, and the record it names has
 no node. That name is a stub.
 
-Graduating a stub is a decision, never data entry: `stub-<slug>: <Schema>` in
+Graduating a stub is a decision, never data entry: `stb-<slug>: <Schema>` in
 verdicts.yaml (the slug is the name, case, accents and punctuation ignored:
 `Gretchen Schwartz` -> `gretchen-schwartz`). The build then adds one record,
 id `stub:<slug>`, with the name as it is written in the data, before links are
@@ -22,7 +22,7 @@ from hydra.schema import loader as schema
 from hydra.archive import layout
 from hydra.identity import types
 
-KEY = "stub-"
+KEY = "stb-"
 PREFIX = "stub"                                   # a stub's id: stub:<slug>
 COLLECTION = "stub"
 

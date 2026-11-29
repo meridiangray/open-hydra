@@ -19,6 +19,12 @@ properties:
       same H for the same cluster.
     type: string
     pattern: '^[0-9a-hjkmnp-tv-z]{8}$'
+  labels:
+    description: >-
+      More names this universe answers to in an `upstream` pin (`<label>:H-<body>`), beside its `title` and `uid`
+      (universe/compose.py). A pin under any other label is another universe's and is skipped.
+    type: array
+    items: {type: string}
   members:
     description: Members by name. `self` is this folder's own archive layer.
     type: object

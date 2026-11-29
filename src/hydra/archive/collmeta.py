@@ -2,7 +2,7 @@
 
     collections.<key>.title                   what readers see in place of the key
     collections.<key>.views.<view>            true | false | a spec | a list of specs (SPEC_KEYS only)
-    collection_groups.<key>                   {title, collections: [...]}
+    collection_groups.<key>                   {title, description, collections: [...]}
 
 `collection_title(root, key)` is the one helper every surface uses; it falls back to the source entry's own title (a source
 collection with one entry), then the key.
@@ -103,14 +103,15 @@ def _one_title(recs) -> str:
 
 
 def groups(root_or_conf) -> dict:
-    """{key: {title, collections}} of the well-formed `collection_groups`."""
+    """{key: {title, collections, description}} of the well-formed `collection_groups` (`description` only when the group has one)."""
     raw = meta(root_or_conf).get("collection_groups")
     out = {}
     for k, g in (raw.items() if isinstance(raw, dict) else ()):
         if isinstance(g, dict):
             cols = g.get("collections")
             out[str(k)] = {"title": str(g.get("title") or k),
-                           "collections": [str(c) for c in cols] if isinstance(cols, list) else []}
+                           "collections": [str(c) for c in cols] if isinstance(cols, list) else [],
+                           **({"description": str(g["description"]).strip()} if str(g.get("description") or "").strip() else {})}
     return out
 
 

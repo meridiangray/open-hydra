@@ -1,5 +1,5 @@
-"""L1: the Atlas's Layers tab: archive layers (hydra/geo/layers.py and its routes) and the register's fine levels,
-fetched per view (register.Store.reference, /geo/ref/<level>.json)."""
+"""L1: the Atlas's Layers tab: archive layers (hydra/geo/layers.py and its routes); the register's fine levels as the
+basemap's vector tiles (hydra/geo/atlas.py, /geo/atlas/<z>/<x>/<y>.mvt) and the labels' glyphs (/geo/glyphs)."""
 import gzip
 import json
 import math
@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from hydra.archive import history
+from hydra.archive.history import store as history
 from hydra.cli import init as hinit
-from hydra.geo import crs, layers, register, registerdata
+from hydra.geo import atlas, crs, layers, mvt, register, registerdata
 from hydra.wiki import site
 
 from test_geo import P, make
@@ -107,28 +107,53 @@ def fine(tmp_path, monkeypatch):
     return register.Store(home, packaged=tmp_path / "nothing-packed")
 
 
-def test_reference_levels_are_those_the_data_has_and_a_view_reads_its_countries_only(fine):
+def _tile(lon, lat, z):
+    n, r = 1 << z, math.radians(lat)
+    return z, int((lon + 180) / 360 * n), int((1 - math.log(math.tan(r) + 1 / math.cos(r)) / math.pi) / 2 * n)
+
+
+def _read(store, z, x, y):
+    got = atlas.tile(store, z, x, y)
+    return mvt.decode(gzip.decompress(got)) if got else {}
+
+
+def test_an_mvt_round_trips_points_lines_and_properties():
+    raw = mvt.encode([("a", [("point", [[1, 2], [3, 4]], {"n": "One", "pop": 12}), ("line", [[[0, 0], [10, 5], [-3, 7]]], {})]),
+                      ("empty", [])])
+    assert mvt.decode(raw) == {"a": [("point", [[1, 2], [3, 4]], {"n": "One", "pop": 12}), ("line", [[[0, 0], [10, 5], [-3, 7]]], {})]}
+
+
+def test_the_reference_levels_are_those_the_data_has(fine, tmp_path):
     assert fine.reference_levels() == ["adm1", "adm2", "settlement"]
-    got = fine.reference("adm1", [1, 1, 4, 4], 6)
-    assert [f["properties"]["n"] for f in got["features"]] == ["Alpha"]                     # Beta lies outside the view
-    assert fine.reference("adm2", [1, 1, 4, 4], 6)["features"][0]["properties"] == {"n": "District One", "l": "adm2"}
-    towns = fine.reference("settlement", [0, 0, 10, 10], 8)
-    assert [f["properties"]["n"] for f in towns["features"]] == ["Big Town", "Far Town"]       # the most populous first
-    assert fine.reference("adm1", [1, 1, 4, 4], 2)["features"] == []                        # below the level's least zoom
-    assert fine.reference("adm1", [30, 30, 31, 31], 6)["features"] == []                    # no country there
-    assert fine.reference("adm1", [-1, -1, 25, 25], 6)["features"]                          # two countries, one with regions
+    assert register.Store(tmp_path / "bare", packaged=tmp_path / "none").reference_levels() == []
 
 
-def test_a_view_over_too_many_countries_is_refused_and_a_missing_level_is_none(fine, tmp_path):
-    many = {"type": "FeatureCollection", "features": [
-        {"type": "Feature", "geometry": box(i * 3, 40, i * 3 + 2, 42),
-         "properties": {"key": f"iso3166:X{chr(65 + i)}", "keys": [f"iso3166:X{chr(65 + i)}"], "name": f"C{i}", "level": "adm0", "at": [i * 3 + 1, 41]}}
-        for i in range(8)]}
-    _gz(fine.home / "adm0.json.gz", many)
-    with pytest.raises(register.RegisterError, match="Zoom in"):
-        fine.reference("adm1", [0, 40, 30, 42], 6)
-    bare = register.Store(tmp_path / "bare", packaged=tmp_path / "none")
-    assert bare.reference_levels() == [] and bare.reference("adm1", [0, 0, 1, 1], 6) is None
+def test_tiles_carry_each_level_from_its_zoom_and_towns_by_tier(fine):
+    assert _read(fine, *_tile(3, 3, 2)) == {}                                               # below the first zoom
+    z3 = _read(fine, *_tile(3, 3, 3))
+    assert set(z3) == {"adm1"}                                                              # regions; no town of a million
+    z5 = _read(fine, *_tile(3, 3, 5))
+    assert {f[2]["n"] for f in z5["adm1lbl"]} <= {"Alpha", "Beta"} and "adm2" not in z5
+    z9 = _read(fine, *_tile(3, 3, 9))
+    assert [f[2] for f in z9["towns"]] == [{"n": "Big Town", "t": "c"}]                        # every town from tier d's zoom
+    edge = _read(fine, *_tile(2, 1, 9))                                                     # on District One's east edge
+    assert edge["adm2"]
+    assert _read(fine, *_tile(9, 9, 7)).get("towns") is None                                 # Far Town is under tier c
+    assert _read(fine, *_tile(9, 9, 9))["towns"][0][2] == {"n": "Far Town", "t": "d"}
+    for lv in ("adm1", "adm2"):                                                             # lines stay near the tile
+        for _, parts, _ in edge.get(lv, ()):
+            assert all(-atlas.BUFFER <= c <= atlas.EXTENT + atlas.BUFFER for p in parts for pt in p for c in pt)
+    assert _read(fine, *_tile(30, 30, 6)) == {}                                              # no country there
+    kept = list((fine.home / "cache").glob("atlas-*/tiles/9/*/*.mvt.gz"))
+    assert kept and list((fine.home / "cache").glob("atlas-*/cut/WST/adm2.10.json.gz"))      # tiles and cuts are kept
+
+
+def test_a_new_register_install_is_cut_afresh(fine):
+    _read(fine, *_tile(3, 3, 5))
+    old = {p.name for p in (fine.home / "cache").glob("atlas-*")}
+    _gz(fine.home / "settlements" / "index.json.gz", {"1": "WL", "2": "WL", "3": "WL"})
+    _read(fine, *_tile(3, 3, 5))
+    assert old and {p.name for p in (fine.home / "cache").glob("atlas-*")}.isdisjoint(old)
 
 
 def test_the_atlas_lists_the_levels_and_serves_them_and_the_archive_layers(tmp_path, fine):
@@ -155,12 +180,20 @@ def test_the_atlas_lists_the_levels_and_serves_them_and_the_archive_layers(tmp_p
     try:
         page = urllib.request.urlopen(base + "/atlas", timeout=20).read().decode()
         data = json.loads(page.split("id=geomap-data>")[1].split("</script>")[0])
-        assert [r["id"] for r in data["reference"]] == ["adm1", "adm2", "settlement"] and data["reference"][0]["label"] == "Regions"
         assert data["layers"][0]["url"] == "/geo/layers/wells.json" and data["layers"][0]["attribution"] == "Me"
         assert get("/geo/layers/wells.json")[1]["features"][0]["geometry"]["coordinates"] == [3, 4]
         assert get("/geo/layers/nope.json")[0] == 404 and get("/geo/layers/..%2Fx.json")[0] == 404
-        assert len(get("/geo/ref/adm1.json?bbox=1,1,4,4&z=6")[1]["features"]) == 1
-        assert get("/geo/ref/adm1.json?bbox=1,1&z=6")[0] == 404 and get("/geo/ref/adm9.json?bbox=1,1,4,4&z=6")[0] == 404
+        z, x, y = _tile(3, 3, 9)
+        with urllib.request.urlopen(f"{base}/geo/atlas/{z}/{x}/{y}.mvt", timeout=20) as r:
+            assert r.status == 200 and "Big Town" in str(mvt.decode(r.read()))
+        with urllib.request.urlopen(f"{base}/geo/atlas/2/0/0.mvt", timeout=20) as r:
+            assert r.status == 204
+        assert get("/geo/atlas/9/x/1.mvt")[0] == 404
+        with urllib.request.urlopen(base + "/geo/glyphs/Noto%20Sans%20Regular/0-255.pbf", timeout=20) as r:
+            assert r.status == 200 and len(r.read()) > 1000
+        with urllib.request.urlopen(base + "/geo/glyphs/Noto%20Sans%20Regular/19968-20223.pbf", timeout=20) as r:
+            assert r.status == 200 and r.read() == b""                       # not shipped: an empty range, never the network
+        assert get("/geo/glyphs/..%2F..%2Fx/0-255.pbf")[0] in (200, 404) and not get("/geo/glyphs/..%2F..%2Fx/0-255.pbf")[1]
         assert post("/geo/layer/add", {"geojson": "{}", "name": "x"}, header=False)[0] == 403
         code, out = post("/geo/layer/add", {"geojson": json.dumps(fc({"type": "Point", "coordinates": [5, 5]})), "name": "Second"})
         assert code == 200 and out["id"] == "second" and out["dropped"] == 0

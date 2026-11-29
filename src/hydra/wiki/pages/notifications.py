@@ -11,7 +11,7 @@ Each type is read from data the archive already keeps; nothing here is a fact, a
     src     history steps that kept a new source; its records by type (their `sources` name it)
     col     history steps that added a collection file; its records by type
     rev     open questions (reviewqueue.cards) not seen before, per kind
-    save    steps since the last save (the window bar's dot: desktop.app.Desktop.pending)  cleared: saved
+    save    steps since the last save (the window bar's dot: hydra_desktop.app.Desktop.pending)  cleared: saved
 
 `reply` (a chat answer arriving later) has no source yet: the chat answers at once (chatreply.py). Suggestions are
 counted by the page's own pill (act.js reads it), never here.
@@ -33,7 +33,8 @@ from pathlib import Path, PurePosixPath
 from hydra.agents import tasks
 from hydra.build import gencache
 from hydra.schema import loader as hschema
-from hydra.archive import layout, history, collections_io, collmeta
+from hydra.archive import layout, collections_io, collmeta
+from hydra.archive.history import store as history, read, saves, savedialog
 from hydra.wiki.pages import uiprefs
 from hydra.wiki.look import icons
 
@@ -188,7 +189,7 @@ def _recs(root, sha) -> dict:
     if not sha:
         return {}
     try:
-        return history._records(history.get(root, sha)) or {}
+        return read._records(history.get(root, sha)) or {}
     except (OSError, SystemExit):
         return {}
 
@@ -227,12 +228,12 @@ def _classify(root, s: dict) -> dict:
         except SystemExit:
             continue
         geo_hit = any(f'"{g}"'.encode() in nb or f'"{g}"'.encode() in ob for g in GEO)     # no geo record in either: not parsed
-        new = (history._records(nb) or {}) if rel not in fa or geo_hit else {}
+        new = (read._records(nb) or {}) if rel not in fa or geo_hit else {}
         if rel not in fa:
             cols.append({"name": name})                      # its records are counted as it holds them now (_held)
         if not geo_hit:
             continue
-        old = (history._records(ob) or {}) if ob else {}
+        old = (read._records(ob) or {}) if ob else {}
         added = Counter(r["schema"] for i, r in new.items() if i not in old and r.get("schema") in GEO)
         changed = sum(1 for i, r in new.items() if i in old and r != old[i] and r.get("schema") in GEO)
         removed = sum(1 for i, r in old.items() if i not in new and r.get("schema") in GEO)
@@ -264,7 +265,7 @@ def _ref_name(root, sid: str, ref: str) -> str:
     if not rid or "/" in coll:
         return ""
     try:
-        rec = history.records_at(root, sid, f"{layout.COLLECTIONS_DIR}/{coll}.json").get(rid)
+        rec = read.records_at(root, sid, f"{layout.COLLECTIONS_DIR}/{coll}.json").get(rid)
     except (OSError, SystemExit):
         return ""
     return _name(rec, "") if rec else ""
@@ -434,17 +435,17 @@ def _rebuild(root, marks: dict) -> tuple[list, list]:
 
 
 def _save(root) -> tuple[int, list]:
-    """The steps since the last save, when the window bar's dot is lit (the same check: desktop.app.Desktop.pending)."""
+    """The steps since the last save, when the window bar's dot is lit (the same check: hydra_desktop.app.Desktop.pending)."""
     try:
         if not history.enabled(root):
             return 0, []
-        top, last = history.head(root)[1], history.last_save(root)
+        top, last = history.head(root)[1], saves.last_save(root)
         moved = bool(top) and (not last or history.snap(root, top)["files"] != history.snap(root, last)["files"])
-        if not (moved or history.held_open(root)):
+        if not (moved or savedialog.held_open(root)):
             return 0, []
-        out, steps = [], history.steps_since(root, last)
+        out, steps = [], saves.steps_since(root, last)
         for s in steps[:LINES]:
-            d = history.describe(root, s["id"])
+            d = read.describe(root, s["id"])
             out.append({"t": d.get("message") or d["headline"], "m": [], "at": s["time"], "href": f"/changes/{s['id']}", "u": False})
         return max(1, len(steps)), out or [{"t": "Save", "m": [], "at": "", "href": None, "u": False}]
     except (OSError, SystemExit, KeyError):

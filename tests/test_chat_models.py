@@ -18,7 +18,7 @@ VALUE = "sk-test-VALUE-0123456789"
 @pytest.fixture
 def cfg(tmp_path, monkeypatch):
     monkeypatch.setenv("HYDRA_CONFIG_DIR", str(tmp_path / "cfg"))
-    for n in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
+    for n in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(n, raising=False)
     return tmp_path / "cfg"
 
@@ -36,7 +36,7 @@ def store(monkeypatch):
 
 def test_defaults_when_no_file(cfg):
     ms = {m["id"]: m for m in chatconf.models()}
-    assert list(ms) == ["builtin", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gemini", "local"]
+    assert list(ms) == ["builtin", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gemini", "openai", "local"]
     assert ms["claude-sonnet-5-5"]["model"] == "claude-sonnet-5-5" and ms["claude-sonnet-5-5"]["key"] == "ANTHROPIC_API_KEY"
     assert ms["gemini"]["provider"] == "google" and ms["gemini"]["model"] == "" and ms["gemini"]["key"] == "GEMINI_API_KEY"
     assert ms["local"]["endpoint"] == "http://127.0.0.1:11434/v1" and ms["local"]["key"] == ""
@@ -45,7 +45,7 @@ def test_defaults_when_no_file(cfg):
     assert not me["guided"]["needs_model"] and me["ask"]["needs_model"] and "details" in me["ask"]["tools"] and me["ask"]["authorized"] == []
     assert me["enrich"]["workflow"] == "enrich" and me["review"]["workflow"] == "review" and me["ingest"]["workflow"].endswith("WORKFLOW.md")
     assert not (cfg / "chat").exists()                       # reading writes nothing
-    assert chatconf.key_names() == ["ANTHROPIC_API_KEY", "GEMINI_API_KEY"]
+    assert chatconf.key_names() == ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"]
 
 
 def test_files_override_defaults(cfg):
@@ -57,7 +57,7 @@ def test_files_override_defaults(cfg):
     assert chatconf.key_names() == ["MY_KEY"]
     assert [m["id"] for m in chatconf.methods()] == ["ask"] and chatconf.methods()[0]["tools"] == ["details"]
     (cfg / "chat" / "models.yaml").write_text(": : not yaml [", encoding="utf-8")
-    assert len(chatconf.models()) == 6                       # a broken file falls back to the defaults
+    assert len(chatconf.models()) == 7                       # a broken file falls back to the defaults
 
 
 def test_secrets_backend_and_env(cfg, store, monkeypatch):
@@ -155,7 +155,7 @@ def test_routes(tmp_path, cfg, store):
 def test_cli_env(cfg, store, monkeypatch, capsys):
     monkeypatch.setattr("getpass.getpass", lambda prompt="": VALUE)
     assert cli(["env", "list"]) == 0
-    assert capsys.readouterr().out.split() == ["ANTHROPIC_API_KEY", "not", "set", "GEMINI_API_KEY", "not", "set"]
+    assert capsys.readouterr().out.split() == ["ANTHROPIC_API_KEY", "not", "set", "GEMINI_API_KEY", "not", "set", "OPENAI_API_KEY", "not", "set"]
     assert cli(["env", "set", "ANTHROPIC_API_KEY"]) == 0
     out = capsys.readouterr().out
     assert VALUE not in out and store["Hydra:ANTHROPIC_API_KEY"] == VALUE

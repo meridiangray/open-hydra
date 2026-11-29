@@ -3,9 +3,13 @@
 `reads.py` sorts them into relations (`rels`), sideways ties (`lateral`) and
 evidence (`linked`). Two sources: an edge schema (source x target values, each
 resolved against its own range) and an entity-typed property on any other
-record. `Similar` records are skipped; merge owns them.
+record. `Similar` records are skipped; merge owns them. An edge's other entity
+properties (its context: the deal in `transaction`...) resolve the same way, into
+`refs` only: never a tie, and a context name that names nothing stays text
+without a question (an ambiguous one is a question like any other).
 
-A value resolves by a `ref-` pin, then by the record id it was written as
+A `ref-` answer `none` keeps a value unlinked (reported, so its row stays
+answered). Otherwise a value resolves by a `ref-` pin, then by the record id it was written as
 (standard FtM links by id; `ingest.link_ids` turns those values into names and
 keeps the ids), then by name (`match.resolve_reference`). An id that names a
 record of the wrong type for the field is followed only for a document pointer
@@ -38,13 +42,16 @@ def scan(records: list[dict], merge_result: dict, schema_names: list[str],
 
     refs: dict[tuple, set] = {}          # (entity, prop, text value) -> the record ids it resolved to
 
-    def resolve(rec_id: str, prop: str, value: str, range_: str | None) -> str | None:
-        rid = _resolve(rec_id, prop, value, range_)
+    def resolve(rec_id: str, prop: str, value: str, range_: str | None, context: bool = False) -> str | None:
+        rid = _resolve(rec_id, prop, value, range_, context)
         if rid:
             refs.setdefault((find(rec_id), prop, value), set()).add(rid)
         return rid
 
-    def _resolve(rec_id: str, prop: str, value: str, range_: str | None) -> str | None:
+    def _resolve(rec_id: str, prop: str, value: str, range_: str | None, context: bool = False) -> str | None:
+        if vd.said_none(pins, rec_id, prop, value):    # a person said: it names nothing here
+            unresolved.append({"record": rec_id, "prop": prop, "value": value})
+            return None
         pin = vd.pin_target(pins, rec_id, prop, value, exists)
         if pin:
             return find(pin)
@@ -64,7 +71,7 @@ def scan(records: list[dict], merge_result: dict, schema_names: list[str],
         entry = {"record": rec_id, "prop": prop, "value": value}
         if how == "ambiguous":
             ambiguous.append({**entry, "candidates": cands})
-        else:
+        elif not context:                              # a context name that names nothing stays text, not a question
             unresolved.append(entry)
         return None
 
@@ -97,6 +104,11 @@ def scan(records: list[dict], merge_result: dict, schema_names: list[str],
                     elif t_id:
                         edges.append({**base, "a": s_id, "b": t_id, "sp": sp, "tp": tp,
                                       "kind": "edge", "directed": edge.get("directed") is not False})
+            for p, vals in props.items():              # its context: a deal in `transaction`, a payment's `contract`...
+                pd = pdefs.get(p) or {}
+                if pd.get("type") == "entity" and p not in (sp, tp) and not review.is_provenance_pointer(pd.get("range")):
+                    for v in vals:                     # resolved like an end, never drawn as a tie
+                        resolve(r["id"], p, v, pd.get("range"), context=True)
             continue
         me = find(r["id"])
         for p, vals in props.items():

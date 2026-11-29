@@ -1,7 +1,9 @@
 """favorites.py — the entities a reader keeps close, in the order they put them: the Favorites tab of the views' side
 column. A reader preference, not a fact: one ordered list of entity ids (the pages' `body`, the id `#sel=` carries) in
-`.hydra/ui/favorites.json`, per archive, so it outlives a rebuild and the desktop app's changing port. No history step,
-no record, nothing the build reads. An id no page resolves any more is dropped when listing."""
+`.hydra/ui/favorites.json`, per archive, so it outlives a rebuild and the desktop app's changing port. No record,
+nothing the build reads. An id no page resolves any more is dropped when listing. An entry whose H the last build only
+computed has it published when it is added (`entities.keep`, one history step), so the id it is kept under cannot
+move; an archive this process may not write (read-only, or another writer's) keeps the favourite all the same."""
 from __future__ import annotations
 
 import json
@@ -9,14 +11,28 @@ import os
 import threading
 from pathlib import Path
 
-from hydra.archive import layout
+from hydra.archive import layout, writelock
+from hydra.archive.history import store as history
+from hydra.records import entities
+from hydra.universe import hid, redirects
 
 _LOCK = threading.Lock()
 MAX = 500
 
 
 def _file(root) -> Path:
-    return Path(root) / layout.UI_DIR / "favorites.json"
+    return Path(root) / layout.FAVORITES
+
+
+def _keep(root, body: str) -> None:
+    """Publish a computed H before it is kept here; the favourite stands whether or not the archive can be written."""
+    if not hid.BODY.match(body) or not entities.computed(root, body):
+        return
+    try:
+        with writelock.hold(root, "favorites", wait=0), history.hold(root, f"favorite: H-{body} published", "favorites"):
+            entities.keep(root, body, by="favorite")
+    except (writelock.Busy, OSError, RuntimeError):
+        pass                                     # not writable now: `check` names a favourite on a computed H
 
 
 def _read(root) -> list[str]:
@@ -27,7 +43,8 @@ def _read(root) -> list[str]:
     ids = got.get("ids") if isinstance(got, dict) else None
     out: list[str] = []
     for x in ids if isinstance(ids, list) else ():
-        if isinstance(x, str) and x and x not in out:
+        x = redirects.live(root, x) if isinstance(x, str) and x else None      # a merged entry: its live body
+        if x and x not in out:
             out.append(x)
     return out
 
@@ -50,6 +67,7 @@ def add(root, known, body: str, before: str | None = None) -> list[str]:
     """Put `body` in the list, at the end or before `before`; one already in the list moves."""
     if body not in known:
         raise ValueError("No such entity")
+    _keep(root, body)
     with _LOCK:
         ids = [b for b in _read(root) if b in known and b != body]
         at = ids.index(before) if before in ids else len(ids)

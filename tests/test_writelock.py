@@ -197,7 +197,7 @@ def test_a_lock_from_this_process_not_held_is_dead(arch):
 
 
 def test_the_lock_file_is_not_part_of_a_snapshot(arch):
-    from hydra.archive import history
+    from hydra.archive.history import store as history
     with writelock.hold(arch, "me"):
         assert not any(k.endswith("write.lock") for k in history.tracked(arch))
 

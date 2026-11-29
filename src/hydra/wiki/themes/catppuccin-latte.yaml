@@ -1,0 +1,28 @@
+# Catppuccin Latte, as a hydra theme file. Colours are from the Catppuccin palette (catppuccin.com/palette, MIT licence, (c) Catppuccin):
+# (link darkened from blue #1e66f5 and panel lightened so text reads at AA) base, mantle and crust for the grounds, surface0 for lines, text / subtext0 for ink, blue, mauve and peach for link and accents.
+label: Catppuccin Latte
+base: tide
+mode: light
+radius: 8px
+light:
+  bg: "#eff1f5"
+  ink: "#4c4f69"
+  muted: "#5c5f77"
+  line: "#ccd0da"
+  soft: "#e6e9ef"
+  panel: "#f5f7fa"
+  head: "#dce0e8"
+  headink: "#4c4f69"
+  link: "#1750d0"
+  visited: "#8839ef"
+  accent: "#8839ef"
+  accent2: "#fe640b"
+  red: "#d20f39"
+  warn: "#f3e8d5"
+  warnline: "#9a5f10"
+  chip: "#ccd0da"
+  chip_c: "#f6dccb"
+  chip_d: "#d5ecee"
+  input: "#f5f7fa"
+  tint: "#ccd0da"
+  th: "#e6e9ef"

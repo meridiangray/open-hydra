@@ -1,12 +1,20 @@
-"""basemap.py — the map's background: Protomaps vector tiles, kept on this machine.
+"""basemap.py — the Atlas's optional online basemaps: Protomaps vector tiles and satellite imagery, kept on this machine;
+and the label glyphs.
+
+The Atlas draws its own basemap from the register (hydra/geo/atlas.py); the person picks another in the Layers tab
+(Streets: Protomaps; Satellite: IMAGERY; Hybrid: both, roads and labels over the imagery), and nothing here is fetched
+until then. The labels' glyphs (Noto Sans, a few ranges) ship with hydra
+(geo/glyphs/): `glyph` reads them, and `Store.asset` serves them before any it keeps or fetches.
 
 One store per machine (not per archive: every archive draws the same world), under
 `%LOCALAPPDATA%\\Hydra\\basemap` on Windows, `$XDG_CACHE_HOME/hydra/basemap` (else ~/.cache) elsewhere,
 or `$HYDRA_BASEMAP_DIR`:
 
-    basemap.json                  what this machine draws from: the build, whether it may go online
+    basemap.json                  what this machine draws from: the build, whether it may go online, and Local
+                                  Geocaching (`keep`: on unless off; `cache_cap`: bytes, kept tiles beyond it are pruned)
     planet/<build>.pmtiles        a full offline install, when one is made (about 140 GB)
     tiles/<z>/<x>/<y>.mvt.gz      every tile fetched, kept as fetched (cache as you go, and region installs)
+    imagery/<z>/<x>/<y>.jpg       every imagery tile fetched, kept as fetched
     pmtiles/<build>/              the remote build's header and directories, fetched once
     assets/fonts/…, assets/sprites/…   the style's glyphs and icons, kept as fetched
 
@@ -18,13 +26,17 @@ generic User-Agent and the tile address, nothing about an archive.
 
     Store(home=None)                  the machine's store
     Store.tile(z, x, y)               -> uncompressed MVT bytes, or None (no tile there, or offline and not kept)
+    Store.imagery(z, x, y)            -> JPEG bytes of a satellite tile, or None (none there, or offline and not kept)
     Store.asset(path)                 -> (bytes, content type) of a font range or sprite file, or None
     Store.status()                    -> what is installed and kept, and its size
     Store.install_region(boxes, max_zoom, say)   keep every tile of these boxes (and the world to z6)
     Store.install_planet(say)         download the whole build (resumable; checked against its md5)
     Store.install_assets(say)         keep every font range and sprite the style uses
-    Store.prune(max_bytes)            drop the oldest kept tiles beyond a size
+    Store.prune(max_bytes)            drop the oldest kept tiles and imagery beyond a size
+    Store.configure(keep, cap_bytes)  Local Geocaching's setting; Store.clear() empties tiles/ and imagery/ only
+    Store.cached()                    the outline of what is kept, per zoom band (the Atlas's Cached layer)
     tiles_for(box, z0, z1)            the tiles covering [west, south, east, north] at zooms z0..z1
+    glyph(fontstack, rng)             -> a packaged glyph range ("0-255"), or b"" (a valid empty range) when not packaged
 """
 from __future__ import annotations
 
@@ -53,10 +65,25 @@ FONTS = ("Noto Sans Regular", "Noto Sans Medium", "Noto Sans Italic")
 SPRITES = ("light", "dark", "white", "grayscale", "black")
 SCHEMA_MAJOR = "4"                       # the tile schema @protomaps/basemaps 5.x draws (builds' "version")
 WORLD_ZOOM = 6                           # a region install also keeps the whole world to this zoom
-CACHE_CAP = 4 * 1024 ** 3                # kept tiles beyond this are pruned, oldest first (4 GB)
+CACHE_CAP = 4 * 1024 ** 3                # kept tiles and imagery beyond this are pruned, oldest first (4 GB; conf `cache_cap`)
+KEEP_BANDS = ((8, 11), (12, 15))         # the Cached layer's zoom bands: the outline of the kept tiles of each
 UA = pmtiles.UA
+GLYPHS = Path(__file__).parent / "glyphs"       # Noto Sans ranges shipped with hydra (LICENSE-noto.md)
 ATTRIBUTION = ("<a href='https://protomaps.com' target=_blank rel=noopener>Protomaps</a> © "
                "<a href='https://www.openstreetmap.org/copyright' target=_blank rel=noopener>OpenStreetMap</a>")
+
+
+# The satellite imagery, one row: swapping the provider is changing this (url: {z}/{x}/{y} slippy-map tiles, JPEG).
+# EOX Sentinel-2 cloudless, the 2016 layer: CC BY 4.0 (the later years are CC BY-NC-SA 4.0). Sentinel-2 is 10 m a pixel, so
+# zoom 14 (8.6 m a pixel at 25 degrees north) is as sharp as it gets: the map stretches that tile beyond.
+IMAGERY = {
+    "name": "EOX Sentinel-2 cloudless 2016",
+    "url": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg",
+    "maxzoom": 14,
+    "attribution": ("<a href='https://cloudless.eox.at' target=_blank rel=noopener>EOxCloudless</a> by EOX IT Services GmbH "
+                    "(Contains modified Copernicus Sentinel data 2016), "
+                    "<a href='https://creativecommons.org/licenses/by/4.0/' target=_blank rel=noopener>CC BY 4.0</a>"),
+}
 
 
 class BasemapError(RuntimeError):
@@ -69,6 +96,20 @@ def default_home() -> Path:
     if os.name == "nt":
         return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Hydra" / "basemap"
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "hydra" / "basemap"
+
+
+def _packaged_glyph(font: str, rng: str) -> Path | None:
+    if not (rng.endswith(".pbf") and rng[:-4].replace("-", "").isdigit()) or "/" in font or "\\" in font or font.startswith("."):
+        return None
+    f = GLYPHS / font / rng
+    return f if f.is_file() else None
+
+
+def glyph(fontstack: str, rng: str) -> bytes:
+    """A glyph range ("0-255.pbf") of the first font of a stack ("Noto Sans Regular,…") shipped with hydra; b"" (an
+    empty range: the label draws without those letters, and nothing is asked of the network) when it is not shipped."""
+    f = _packaged_glyph(fontstack.split(",")[0].strip(), rng)
+    return f.read_bytes() if f else b""
 
 
 def tiles_for(box, z0: int, z1: int):
@@ -87,6 +128,44 @@ def tiles_for(box, z0: int, z1: int):
         for x in range(tx(w), tx(e) + 1):
             for y in range(ty(n), ty(s) + 1):
                 yield z, x, y
+
+
+def _outline(cells: set, z: int) -> list:
+    """The outline of a set of (x, y) tiles at zoom z as closed rings of [lon, lat] (collinear points dropped)."""
+    k = 1 << z
+
+    def pt(x, y):
+        return [round(x / k * 360 - 180, 5), round(math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / k)))), 5)]
+    nxt: dict = {}
+    for x, y in cells:                                 # each side with no kept tile beyond it, walked clockwise (y grows south)
+        if (x, y - 1) not in cells:
+            nxt.setdefault((x, y), []).append((x + 1, y))
+        if (x + 1, y) not in cells:
+            nxt.setdefault((x + 1, y), []).append((x + 1, y + 1))
+        if (x, y + 1) not in cells:
+            nxt.setdefault((x + 1, y + 1), []).append((x, y + 1))
+        if (x - 1, y) not in cells:
+            nxt.setdefault((x, y + 1), []).append((x, y))
+    rings = []
+    while nxt:
+        start = cur = next(iter(nxt))
+        ring = [start]
+        while True:
+            to = nxt[cur].pop()
+            if not nxt[cur]:
+                del nxt[cur]
+            ring.append(to)
+            cur = to
+            if cur == start or cur not in nxt:
+                break
+        if ring[-1] == ring[0]:                        # a closed ring: drop the points on a straight side, the start too
+            cyc = ring[:-1]
+            n = len(cyc)
+            cyc = [b for i, b in enumerate(cyc)
+                   if (b[0] - cyc[i - 1][0]) * (cyc[(i + 1) % n][1] - b[1]) != (b[1] - cyc[i - 1][1]) * (cyc[(i + 1) % n][0] - b[0])]
+            ring = cyc + cyc[:1]
+        rings.append([pt(*p) for p in ring])
+    return rings
 
 
 def _get(url: str, timeout: float = 30) -> bytes:
@@ -183,6 +262,26 @@ class Store:
             return None
         return gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
 
+    def imagery(self, z: int, x: int, y: int, fetch: bool = True) -> bytes | None:
+        """A satellite tile's JPEG, kept as fetched: from the kept ones, else (when online) from IMAGERY's host."""
+        if not (0 <= z <= IMAGERY["maxzoom"] and 0 <= x < 1 << z and 0 <= y < 1 << z):
+            return None
+        f = self.home / "imagery" / str(z) / str(x) / f"{y}.jpg"
+        if f.is_file():
+            return f.read_bytes()
+        if not fetch or not self.online():
+            return None
+        try:
+            with self._fetching:
+                raw = _get(IMAGERY["url"].format(z=z, x=x, y=y))
+        except urllib.error.HTTPError:
+            return None
+        except (OSError, urllib.error.URLError):
+            self._failed_until = time.time() + 30
+            return None
+        self._keep(f, raw)
+        return raw
+
     def raw_tile(self, z: int, x: int, y: int, fetch: bool = True) -> bytes | None:
         if not (0 <= z <= 15 and 0 <= x < 1 << z and 0 <= y < 1 << z):
             return None
@@ -203,7 +302,13 @@ class Store:
         self._keep(f, raw or b"")
         return raw
 
-    def _keep(self, f: Path, raw: bytes) -> None:
+    def keeping(self) -> bool:
+        """Local Geocaching (conf `keep`, on unless set off): whether tiles fetched while viewing are kept."""
+        return bool(self.conf().get("keep", True))
+
+    def _keep(self, f: Path, raw: bytes, always: bool = False) -> None:
+        if not always and not self.keeping():          # Local Geocaching off: the tile is shown, not kept (an install asks for `always`)
+            return
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f.name + f".{threading.get_ident()}.part")
         tmp.write_bytes(raw)                           # an empty file: the archive has no tile there
@@ -212,9 +317,49 @@ class Store:
         if self._new % 500 == 0:
             threading.Thread(target=self.prune, args=(self.conf().get("cache_cap", CACHE_CAP),), daemon=True).start()
 
+    def _kept_files(self):
+        """Every kept vector and imagery tile: (path, stat)."""
+        for d, ext in (("tiles", ".mvt.gz"), ("imagery", ".jpg")):
+            for p in (self.home / d).rglob("*" + ext):
+                try:
+                    yield p, p.stat()
+                except OSError:
+                    pass
+
+    def configure(self, keep: bool | None = None, cap_bytes: int | None = None) -> dict:
+        """Local Geocaching's setting: on/off and the size cap (kept tiles and imagery beyond it are pruned, oldest first)."""
+        if keep is not None:
+            self.save_conf(keep=bool(keep))
+        if cap_bytes is not None:
+            if cap_bytes < 0:
+                raise BasemapError("the cap is a size, not below zero")
+            self.save_conf(cache_cap=int(cap_bytes))
+            self.prune(int(cap_bytes))
+        return self.status()
+
+    def cached(self) -> dict:
+        """Where data is kept on this machine, per zoom band: the outline of the kept tiles (a band's tiles taken at its
+        coarsest zoom), a FeatureCollection of MultiLineStrings in lon/lat. An empty file (no data there) is not data."""
+        have: dict[int, set] = {}
+        for p, st in self._kept_files():
+            try:
+                z, x = int(p.parent.parent.name), int(p.parent.name)
+                y = int(p.name.split(".")[0])
+            except ValueError:
+                continue
+            if st.st_size:
+                have.setdefault(z, set()).add((x, y))
+        feats = []
+        for z0, z1 in KEEP_BANDS:
+            cells = {(x >> (z - z0), y >> (z - z0)) for z in range(z0, z1 + 1) for x, y in have.get(z, ())}
+            if cells:
+                feats.append({"type": "Feature", "properties": {"z": z0, "to": z1, "n": len(cells)},
+                              "geometry": {"type": "MultiLineString", "coordinates": _outline(cells, z0)}})
+        return {"type": "FeatureCollection", "features": feats}
+
     def prune(self, max_bytes: int) -> int:
-        """Drop the oldest kept tiles (by last use) until they fit in max_bytes; -> how many were dropped."""
-        files = [(p.stat(), p) for p in (self.home / "tiles").rglob("*.mvt.gz")]
+        """Drop the oldest kept tiles and imagery (by last use) until they fit in max_bytes; -> how many were dropped."""
+        files = [(st, p) for p, st in self._kept_files()]
         total = sum(s.st_size for s, _ in files)
         dropped = 0
         for st, p in sorted(files, key=lambda x: max(x[0].st_atime, x[0].st_mtime)):
@@ -238,6 +383,9 @@ class Store:
             return None
         ctype = "application/x-protobuf" if path.endswith(".pbf") else "image/png" if path.endswith(".png") \
             else "application/json"
+        shipped = _packaged_glyph(parts[1], parts[2]) if parts[0] == "fonts" and len(parts) == 3 else None
+        if shipped:
+            return shipped.read_bytes(), ctype
         if f.is_file():
             return f.read_bytes(), ctype
         if f.with_name(f.name + ".none").is_file() or not fetch or not self.online():
@@ -291,7 +439,7 @@ class Store:
                     raw = self.remote().tile(*t)
             except (OSError, urllib.error.URLError, pmtiles.PMTilesError):
                 return None
-            self._keep(self._kept(*t), raw or b"")
+            self._keep(self._kept(*t), raw or b"", always=True)
             return len(raw or b"")
         with ThreadPoolExecutor(6) as pool:
             for i, n in enumerate(pool.map(one, todo)):
@@ -360,8 +508,12 @@ class Store:
             raise BasemapError(f"could not remove the planet ({e}); is another hydra drawing from it?") from None
         return gone
 
-    def clear(self) -> None:
+    def clear(self) -> int:
+        """Empty the kept tiles and imagery (never the planet or the fonts and sprites); -> how many files went."""
+        n = sum(1 for _ in self._kept_files())
         shutil.rmtree(self.home / "tiles", ignore_errors=True)
+        shutil.rmtree(self.home / "imagery", ignore_errors=True)
+        return n
 
     def status(self) -> dict:
         def size(d: Path) -> tuple[int, int]:
@@ -373,6 +525,7 @@ class Store:
                         b += p.stat().st_size
             return n, b
         tn, tb = size(self.home / "tiles")
+        im, ib = size(self.home / "imagery")
         an, ab = size(self.home / "assets")
         planets = sorted((self.home / "planet").glob("*.pmtiles")) if (self.home / "planet").is_dir() else []
         part = sorted((self.home / "planet").glob("*.part")) if (self.home / "planet").is_dir() else []
@@ -381,6 +534,8 @@ class Store:
                 "planet": [{"file": p.name, "gb": round(p.stat().st_size / 1024 ** 3, 2)} for p in planets],
                 "planet_partial": [{"file": p.name, "gb": round(p.stat().st_size / 1024 ** 3, 2)} for p in part],
                 "tiles_kept": tn, "tiles_mb": round(tb / 1024 ** 2, 1), "cache_cap_gb": round(c.get("cache_cap", CACHE_CAP) / 1024 ** 3, 1),
+                "keep": bool(c.get("keep", True)), "cache_cap": int(c.get("cache_cap", CACHE_CAP)),     # Local Geocaching: on/off, the cap in bytes,
+                "imagery_kept": im, "imagery_mb": round(ib / 1024 ** 2, 1), "kept_bytes": tb + ib,      # and the size kept (tiles + imagery)
                 "assets_kept": an, "assets_mb": round(ab / 1024 ** 2, 1)}
 
 

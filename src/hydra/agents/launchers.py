@@ -32,6 +32,11 @@ OWN = f"{layout.RULES_DIR}/launchers.yaml"
 SHIPPED = resources.TEMPLATE / layout.RULES_DIR / "defaults" / "launchers.yaml"
 RUNNERS = ("pageflow", "claude-p")
 ASK = ("source", "pages", "archive", "model", "budget", "agents")
+# the keys _read and check read (archive/rulekeys.py); a bare list of recipes has no top level to check
+READS = {"": ("launchers",),
+         "launchers.*": ("id", "label", "runner", "workflow", "context", "model", "escalate", "budgets", "parallel",
+                         "triage", "collections", "authorized", "tools", "toolsets", "brief", "rate", "ask", "readonly",
+                         "rubric", "driver", "base", "runs")}
 ID = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,40}$")
 DRIVER = "/mnt/e/Documents/development/stable/hydra-mcp-testing/pageflow/pageflow.py"
 PYTHON = "~/.venvs/hydra/bin/python"

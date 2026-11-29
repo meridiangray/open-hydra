@@ -5,7 +5,7 @@ import heapq
 from functools import lru_cache
 import re
 from hydra.schema import loader as schema
-from hydra.archive import layout
+from hydra.archive import layout, rulekeys as rk
 from hydra.identity.types import norm_text
 from hydra.structure import cycles
 
@@ -19,7 +19,15 @@ def _positions_of(doc) -> dict:
             if k not in ("hints", "carry", "model", "subject")}
 
 
-POSITION_KEYS = ("below", "above", "titles", "outside")   # all a position in positions.yaml takes
+# the keys of a position (positions.yaml) and of a hint rule (hints.yaml), described once (archive/rulekeys.py): the Symbology page
+# draws its pane from these. `opts="positions"` is filled by the page with the archive's position names.
+POSITION_DESC = {"positions.*": [rk.key("below", "multi", "Below", "Ladder", opts="positions"), rk.key("above", "multi", "Above", "Ladder", opts="positions"),
+                                 rk.key("titles", "words", "Titles", "Match", always=True),
+                                 rk.key("outside", "toggle", "Outside", "Ladder", text="Outside the rank ladder")]}
+HINT_DESC = {"hints.*": [rk.key("match", "hidden"), rk.key("set", "hidden")],
+             "hints.*.set": [rk.key("thumb", "icon"), rk.key("portrait", "hidden"), rk.key("logo", "hidden"),
+                             rk.key("badges", "words", "Badges", "Set", plain=True), rk.key("position", "hidden")]}
+POSITION_KEYS = rk.names(POSITION_DESC, "positions.*")   # all a position in positions.yaml takes
 
 
 def _as_list(v) -> list:
@@ -373,8 +381,6 @@ def rule_set(h) -> dict:
     """A hint rule's effects, from its `set:`."""
     base = h.get("set") if isinstance(h, dict) and isinstance(h.get("set"), dict) else {}
     out = {k: base[k] for k in EFFECTS if base.get(k)}
-    if "badges" not in out and base.get("badge"):          # format 2's name for it, read so an old archive still shows
-        out["badges"] = base["badge"]
     if "badges" in out:                       # one name for the field, a list: a lone token is a list of one
         out["badges"] = [str(b) for b in (out["badges"] if isinstance(out["badges"], list) else [out["badges"]])]
     return out

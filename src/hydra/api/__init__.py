@@ -22,6 +22,8 @@
   `sources.py` (page, fetch, text_of, page_labels_of, verbatim), `files.py` (a file's text), `mint.py` (new ids),
   `hooks.py` (what a front end hears after a save or a kept source). Import `hydra.api.records` to register its
   operations.
+- `questions.py`: `ask_person` and `answer_question`, a question for the person kept in
+  `.hydra/review/questions.yaml` and shown on Review (lag-check LC3). Import it to register them.
 
 This package sits in the engine layer: it imports layers 0–2 only, never `hydra.cli`, `hydra.wiki`, the desktop or
 hydra_mcp (tests/test_layers.py)."""

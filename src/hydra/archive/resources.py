@@ -59,17 +59,18 @@ def archive_format(root) -> int | None:
     return got if isinstance(got, int) and not isinstance(got, bool) else None
 
 
-def _readable(root, read_only: bool = False) -> Path:
-    """`root`, unless a newer hydra wrote it (its files would be read wrongly, and silently) or an older one did
-    and the command writes: a format-2 archive opens for reading only, until `hydra-ctl upgrade` moves it on."""
+def _readable(root, older: bool = False) -> Path:
+    """`root`, unless another format than this hydra's is stamped in it: a newer one's files would be read wrongly,
+    and silently; an older one's decisions are kept under keys this hydra does not read, so it is refused until
+    `hydra-ctl upgrade` moves it on (`older`: the upgrade itself, the one command that opens it)."""
     got = archive_format(root)
     if got is not None and got > layout.FORMAT_VERSION:
         raise SystemExit(f"hydra: {root} is archive format {got}; this hydra reads format "
-                         f"{layout.FORMAT_VERSION} and older. Upgrade hydra to open it")
-    if got is not None and got < layout.FORMAT_VERSION and not read_only:
-        raise SystemExit(f"hydra: {root} is archive format {got}; this hydra writes format {layout.FORMAT_VERSION}. "
-                         f"It opens read-only until you run: hydra-ctl upgrade {root}  (it shows what changes, "
-                         f"then --confirm makes it one history step)")
+                         f"{layout.FORMAT_VERSION}. Upgrade hydra to open it")
+    if got is not None and got < layout.FORMAT_VERSION and not older:
+        raise SystemExit(f"hydra: {root} is archive format {got}; this hydra reads format {layout.FORMAT_VERSION}. "
+                         f"Run: hydra-ctl upgrade {root}  (it shows what changes, then --confirm makes it one "
+                         f"history step and builds it again)")
     return Path(root)
 
 
@@ -212,7 +213,7 @@ def pack_of(root):
     return _PACKS.get(str(root))
 
 
-def archive(path=None, *, read_only: bool = False) -> Path:
+def archive(path=None, *, read_only: bool = False, older: bool = False) -> Path:
     """The archive a command works on: `path` if given, else the active archive,
     else the current folder if it is one. A `.hydra` file is accepted by commands
     that only read (`read_only`), unpacked and not built (`build.open_archive`
@@ -222,19 +223,24 @@ def archive(path=None, *, read_only: bool = False) -> Path:
     if path and is_pack(path):
         if not read_only:
             raise SystemExit(f"hydra: {path} is a packed archive; open it first: init {path}")
-        return _view(path)
+        dest = _view(path)
+        got = archive_format(dest)
+        if got is not None and got < layout.FORMAT_VERSION:
+            raise SystemExit(f"hydra: {path} holds an archive of format {got}; this hydra reads format "
+                             f"{layout.FORMAT_VERSION}. Open it (init {path}), then run hydra-ctl upgrade on the folder")
+        return _readable(dest)
     if path:
         if not is_archive(path):
             raise SystemExit(f"hydra: {path} is not an archive (no {layout.MANIFEST})")
-        return _readable(path, read_only)
+        return _readable(path, older)
     act = activated()
     if act:
         if not is_archive(act):
             raise SystemExit(f"hydra: the active archive {act} is gone or no longer an archive "
                              f"(no {layout.MANIFEST}); activate another, or deactivate")
-        return _readable(act, read_only)
+        return _readable(act, older)
     if is_archive(Path.cwd()):
-        return _readable(Path.cwd(), read_only)
+        return _readable(Path.cwd(), older)
     raise SystemExit("hydra: no archive given, none active (activate <dir>), "
                      "and the current folder is not one")
 

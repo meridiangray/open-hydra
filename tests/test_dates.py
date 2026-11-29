@@ -14,6 +14,14 @@ def test_bounds_year_month_day():
     assert dates.bounds(None) is None
 
 
+def test_bounds_of_a_string_that_is_no_date_is_none_never_an_error():
+    for bad in ("1868-1872", "1868-72", "1870-13", "1870-00", "1870-02-30", "1869-02-29", "0000", "circa", "1868-1872-05"):
+        assert dates.bounds(bad) is None, bad
+    assert dates.bounds("1868-12") == ("1868-12-01", "1868-12-31")
+    assert dates.bounds("1868-02-29") == ("1868-02-29", "1868-02-29")
+    assert dates.span(["1868-1872"], ["1870-13", "1871"]) == (None, "1871-12-31")
+
+
 def test_span_multi_valued_and_open_ended():
     assert dates.span(["2009"], ["2010"]) == ("2009-01-01", "2010-12-31")
     assert dates.span(["2009"], []) == ("2009-01-01", None)  # still ongoing

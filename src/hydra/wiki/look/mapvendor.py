@@ -1,6 +1,6 @@
 """mapvendor.py — fetch the map's browser libraries (the Map view: wiki/geomap.py).
 
-Six pinned npm packages, each checked against the integrity hash npm publishes, unpacked into
+Seven pinned npm packages, each checked against the integrity hash npm publishes (or its kept files against theirs: KEPT), unpacked into
 `wiki/assets/vendor/` with their licences. `python -m hydra.wiki.look.mapvendor` does it once
 for a working copy; the wheel build does the same (setup.py), so the repo never stores them (the folder
 is gitignored). Kept free of hydra imports so setup.py can load it before the package exists.
@@ -13,6 +13,8 @@ is gitignored). Kept free of hydra imports so setup.py can load it before the pa
                                        import map to the vendored copy (wiki/geomap.py)
     vis-timeline         Apache-2.0 OR MIT  the standalone UMD build (bundles vis-data) and its CSS: the Timeline view
                                        (wiki/timelineview.py)
+    gsap                 GreenSock Standard "No Charge" License  the core only (no plugins): the Graph's motion (assets/graph.js);
+                                       its licence is not in the package: assets/LICENSE-gsap.md
 
 The basemap's fonts (SIL OFL 1.1) and sprites (MIT) are not packaged: the wiki fetches them with the
 tiles and keeps them in the basemap cache (hydra/geo/basemap.py).
@@ -54,7 +56,10 @@ LIBS = {   # npm package -> (version, integrity, {file in the tarball: name it i
                             "sha512-K1Yk6bWdULulYg+R2QRVXx4NzJZan5YQhpejEG0c1/sXruJrfPIPZuakpf3jwAgVmjIRVQwAv+yRafDeN0aaUQ==",
                             {"package/dist/esm/index.js": "basemaps.mjs"}),   # its licence is not in the
                                                                               # package: assets/LICENSE-protomaps-basemaps.md
+    "gsap": ("3.13.0", None, {"package/dist/gsap.min.js": "gsap.min.js"}),       # the Graph's motion; checked by KEPT below
 }
+# a package added without npm's tarball hash on hand: each file it keeps is checked against its own hash instead
+KEPT = {"gsap.min.js": "sha512-NcZdtrT77bJr4STcmsGAESr06BYGE8woZdSdEgqnpyqac7sugNO+Tr4bGwGF3MsnEkGKhU2KL2xh6Ec+BqsaHA=="}
 FILES = [kept for _, _, files in LIBS.values() for kept in files.values()]
 
 
@@ -69,6 +74,12 @@ def timeline_available() -> bool:
     return not any(f in missing() for f in TIMELINE_FILES)
 
 
+def _same(blob: bytes, integrity: str) -> bool:
+    """Whether `blob` has the hash an integrity string ("sha512-<base64>") names."""
+    algo, want = integrity.split("-", 1)
+    return base64.b64encode(hashlib.new(algo, blob).digest()).decode() == want
+
+
 def fetch(dest: Path = DIR) -> Path:
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
@@ -77,17 +88,18 @@ def fetch(dest: Path = DIR) -> Path:
         url = f"https://registry.npmjs.org/{name}/-/{base}-{ver}.tgz"
         with urllib.request.urlopen(url, timeout=120) as r:
             blob = r.read()
-        algo, want = integrity.split("-", 1)
-        got = base64.b64encode(hashlib.new(algo, blob).digest()).decode()
-        if got != want:
-            raise RuntimeError(f"{name} {ver}: the download does not match its published {algo} hash")
+        if integrity and not _same(blob, integrity):
+            raise RuntimeError(f"{name} {ver}: the download does not match its published hash")
         with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tf:
             names = set(tf.getnames())
             for inner, kept in files.items():
                 if inner not in names:
                     raise RuntimeError(f"{name} {ver} has no {inner}")
                 with tf.extractfile(inner) as source:
-                    (dest / kept).write_bytes(source.read())
+                    data = source.read()
+                if not integrity and not _same(data, KEPT[kept]):
+                    raise RuntimeError(f"{name} {ver}: {kept} does not match its pinned hash")
+                (dest / kept).write_bytes(data)
     (dest / "VERSIONS.txt").write_text("".join(f"{n} {v[0]}\n" for n, v in LIBS.items()), encoding="utf-8")
     return dest
 

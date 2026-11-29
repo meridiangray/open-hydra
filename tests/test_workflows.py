@@ -3,8 +3,11 @@ import json
 
 import pytest
 
+from hand_workflows import install
+
 from hydra.agents import guides, tasks, workflows
-from hydra.archive import history, layout
+from hydra.archive import layout
+from hydra.archive.history import store as history
 from hydra.cli import init as hinit, main as cli
 from hydra.geo import bind, query as gquery
 from hydra.wiki.views import viewcheck
@@ -19,6 +22,7 @@ def arch(built):
 
 def _make(root):
     hinit.create(root, name="case", prefix="c")
+    install(root)
     src_file = root.parent / "source.txt"
     text = "Bandar bin Sultan was born in Taif. Riyadh Gov sits at 24.63 N, 46.72 E."
     src_file.write_text(text, encoding="utf-8")
@@ -49,8 +53,8 @@ def test_guides_list_read_and_slice_sections():
             "workflow/enrich", "workflow/places", "views/org", "views/map"} <= set(topics)
     sec = guides.read_guide("views/map", "2")
     assert sec["section"].startswith("2.") and "site" in sec["content"]
-    wf = guides.read_guide("workflow/enrich", "B")
-    assert wf["section"].startswith("B.") and "B1" in wf["content"] and "Done when" in wf["content"]
+    wf = guides.read_guide("workflow/enrich", "E")
+    assert wf["section"].startswith("E.") and "E0" in wf["content"] and "Done when" in wf["content"]
     with pytest.raises(guides.GuideError):
         guides.read_guide("does-not-exist")
 

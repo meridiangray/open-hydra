@@ -80,6 +80,7 @@ READ_SUBS = {"universe": {"status", "review", "show"}, "wikidata": {"unread", "p
              "wiki": {"serve", "check", "edges", "sections", "badges"},
              "collections": set(), "defaults": set(), "stubs": set(), "hints": set(),
              "package": {"build", "list", "verify", "search", "index"},
+             "pack": {"list", "verify"},
              "geo": {"list", "check", "locate", "query", "measure", "basemap"},
              "task": {"workflows", "list", "show", "verify", "status", "log"},
              "view": {"config", "check"}}
@@ -87,7 +88,7 @@ READ_SUBS = {"universe": {"status", "review", "show"}, "wikidata": {"unread", "p
 WRITE_SUBS = {"collections": {"prefix"}, "defaults": {"off", "on", "restore"}, "archetypes": {"decide", "sign"},
               "stubs": {"graduate", "drop"}, "hints": {"set"}, "geo": {"site", "primary"},
               "task": {"new", "checkout", "step", "add", "release", "close", "unlock"},
-              "view": {"set"}}
+              "view": {"set"}, "sources": {"structure"}}
 
 
 def _sub(args: list[str]) -> str:
@@ -110,13 +111,13 @@ def _writes(args: list[str]) -> bool:
 
 
 def _snapshot_after(args: list[str]) -> None:
-    from hydra.archive import history, resources  # lazy: startup
+    import hydra.archive.history.store as history, hydra.archive.history.read as read, hydra.archive.resources as resources  # lazy: startup
     where = next((x for x in args[1:3] if not x.startswith("-") and resources.names_archive(x)), None)
     try:
         root = resources.archive(where)
     except SystemExit:                    # a .hydra file, or no archive here: nothing of ours was written
         return
-    history.auto(root, history.plain_command("hydra-ctl " + " ".join(args))[:200])
+    history.auto(root, read.plain_command("hydra-ctl " + " ".join(args))[:200])
 
 
 def _write_lock(args: list[str]):
@@ -174,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     run_it = getattr(importlib.import_module(mod), fn or "main")
     try:
         writes = _writes(args)
-        if args[0] in READ_ONLY or not writes:
+        if (args[0] in READ_ONLY and not (args[0] == "sources" and _sub(args) == "structure")) or not writes:
             from hydra.archive import yamlcache  # lazy: startup
             with yamlcache.frozen():              # changes nothing: each file is looked at once
                 return run_it(args[1:])

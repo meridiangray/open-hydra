@@ -18,6 +18,7 @@ Each value is per root (a normalised absolute path), so two archives open in one
 while it is served, never see each other's values."""
 from __future__ import annotations
 
+import itertools
 import os
 import threading
 
@@ -26,6 +27,7 @@ _LIVE: dict[str, dict] = {}         # root -> {"n": live servers, "gen": int, "e
 _VALUES: dict[tuple, tuple] = {}    # (root, name) -> (gen, epoch, built stamp, authored stamp, value)
 _HOOKS: list = []                   # called with the root on every advance (module caches not keyed by root)
 _GEN = [0]                          # moves on every advance of any root: for caches shared by every archive
+_TICK = itertools.count(1)          # every epoch ever given out is new: a kept epoch never meets a later slot's
 
 
 def key(root) -> str:
@@ -63,7 +65,7 @@ def advance(root, build: str | None = None) -> int | None:
         _drop(k)
         if slot is not None:
             slot["gen"] += 1
-            slot["epoch"] += 1
+            slot["epoch"] = next(_TICK)
             if build is not None:
                 slot["build"] = build
         gen = slot["gen"] if slot else None
@@ -80,12 +82,19 @@ def touch(root=None) -> None:
     with _lock:
         for k, slot in _LIVE.items():
             if root is None or k == key(root):
-                slot["epoch"] += 1
+                slot["epoch"] = next(_TICK)
 
 
 def generation(root) -> int | None:
     slot = _LIVE.get(key(root))
     return slot["gen"] if slot else None
+
+
+def epoch(root) -> int | None:
+    """The live wiki's current request of `root`: it moves with every request (`touch`) and every `advance`, and never
+    repeats. None when no live wiki serves it (then nothing is kept on trust)."""
+    slot = _LIVE.get(key(root))
+    return slot["epoch"] if slot else None
 
 
 def build_id(root) -> str:

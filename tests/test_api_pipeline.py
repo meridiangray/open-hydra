@@ -8,7 +8,8 @@ import pydantic
 import pytest
 
 from api_testops import OPS, SEEN, arch, fixed_clock, notes_path, tree  # noqa: F401 (arch is a fixture)
-from hydra.archive import history, writelock
+from hydra.archive import writelock
+from hydra.archive.history import store as history
 from hydra.api import ApiError, Ctx, Plan, Registry, from_exception, operation
 
 

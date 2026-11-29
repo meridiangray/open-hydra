@@ -147,11 +147,7 @@ hydra-ctl review                         # answer the questions one by one
 
 ## Desktop preview
 
-Build the Saucer shell (`cmake -S desktop -B desktop/build` then `cmake --build desktop/build --config Release`) and run `hydra-desktop`. The welcome screen opens `.hydra` packs or archive folders and remembers recently opened paths. Choose **Archives** in the window bar to switch. You can also start with `hydra-desktop PATH`.
-
-Packs are read-only: missing builds are made in a temporary copy, without changing the `.hydra` file. An archive folder is rebuilt only after you confirm the prompt (or pass `--build` on the command line). The desktop preview does not yet edit or repack an archive; use a folder with `hydra-mcp` for that.
-
-The opening screen shows the current phase and an indeterminate ring. For build steps that can measure their work, `Desktop.open(..., progress=callback)` accepts `callback(stage, fraction=None)`; supply a real fraction from 0 to 1 to turn the ring into a progress indicator. The UI reads updates while the build runs.
+The desktop app (`hydra-desktop`, a Saucer window over an archive's wiki) is its own project, hydra-desktop, beside this one. Its README says how to install it, build the window shell and run it.
 
 ## Documentation
 

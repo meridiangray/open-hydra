@@ -7,12 +7,14 @@ from __future__ import annotations
 
 from hydra.enrich import labels
 from hydra.schema import loader as schema
+from hydra.wiki.labels import labelling     # labelling imports this module too: each uses the other only when called
 
 # (record schema, property) -> the sentence's verb; ME is the end that does the verb, THEM the organization's end
 ME = {("Occupancy", "holder"): "holds", ("Employment", "employee"): "works", ("Membership", "member"): "member",
       ("Directorship", "director"): "director", ("Representation", "agent"): "represents"}
 THEM = {("Occupancy", "post"): "holds", ("Employment", "employer"): "works", ("Membership", "organization"): "member",
         ("Directorship", "organization"): "director", ("Representation", "client"): "represents"}
+OWNER, ASSET = ("Ownership", "owner"), ("Ownership", "asset")        # owns: not in ME / THEM (the Holdings tab lists those records), but the Organization tab stages it
 KIND = {"holds": "Occupancy", "works": "Employment", "member": "Membership", "director": "Directorship", "represents": "Representation"}
 
 
@@ -36,6 +38,9 @@ def data(wiki, L, body: str) -> dict:
 
     def ref(b: str) -> dict:
         return {"b": b, "name": wiki.title(b) if b in wiki.pages else pages[b]["title"], "h": pages[b].get("h") or b}
+
+    def post_ref(b: str) -> dict:                    # a position, with where it is held
+        return {**ref(b), "place": labelling.post_place(wiki, b)}
 
     # every Occupancy: the position's holders
     holders: dict[str, list[dict]] = {}
@@ -61,6 +66,17 @@ def data(wiki, L, body: str) -> dict:
         out["verbs"] = ["holds"]
     kinds = {p["schema"] for p in pages.values()}
     out["who"] = {verb: sorted(k for k in kinds if schema.is_a(k, _range(kind, prop))) for (kind, prop), verb in ME.items()}
+    # the types the other end may be, when this entry does the verb ("with") or when the other end does it ("who")
+    out["with"] = {verb: sorted(k for k in kinds if schema.is_a(k, _range(kind, prop))) for (kind, prop), verb in THEM.items()}
+    out["with"]["part"] = sorted(k for k in kinds if schema.is_a(k, "Organization"))
+    out["with"]["owns"], out["who"]["owns"] = (sorted(k for k in kinds if schema.is_a(k, _range(*end))) for end in (ASSET, OWNER))
+    if not is_pos:                                   # an owner may own, an asset (a company) may be owned
+        if mode == "person" and schema.is_a(sch, _range(*OWNER)):
+            out["verbs"].append("owns")
+        if mode == "org" and schema.is_a(sch, _range(*ASSET)):
+            out["verbs"].append("owns")
+        if "out_verbs" in out and schema.is_a(sch, _range(*OWNER)):
+            out["out_verbs"].insert(-1, "owns")
 
     mine, incoming, linked = [], [], []
     for rid, _f, r, ends in labels.links_to(ctx, page):
@@ -80,7 +96,7 @@ def data(wiki, L, body: str) -> dict:
                     org = labels._org_of_position(ctx, pages[b])
                     row_["org"] = ref(org) if org in pages else None
                     row_["role"] = pages[b]["title"]
-                    row_["pos"] = ref(b)
+                    row_["pos"] = post_ref(b)
                 else:
                     row_["org"] = ref(b)
                 mine.append(row_)
@@ -95,7 +111,7 @@ def data(wiki, L, body: str) -> dict:
 
     if mode == "org":
         posts = [page] if is_pos else labels.posts_of(ctx, page)
-        out["positions"] = [{**ref(p["body"]), "holders": sorted(holders.get(p["body"], []), key=lambda h: (h["start"] or "", h["end"] or "9999"))}
+        out["positions"] = [{**post_ref(p["body"]), "holders": sorted(holders.get(p["body"], []), key=lambda h: (h["start"] or "", h["end"] or "9999"))}
                             for p in sorted(posts, key=lambda p: p["title"].casefold())]
         if is_pos:
             org = labels._org_of_position(ctx, page)

@@ -17,6 +17,9 @@ dependencies = ["PyYAML>=6", "pydantic>=2,<3", "pycountry>=24", "Jinja2>=3.1", "
 # ISO code lists (countries current and former, subdivisions, currencies, languages, scripts) for
 # names and checks; without it, codes are shown as written (src/hydra/schema/standards.py)
 standards = ["pycountry>=24"]
+# routing: Valhalla (MIT) as a library plus its tile builder and service binaries; no map data comes with it
+# (tiles are built from a regional OSM extract the person chooses: plans/local-mirrors.md §D)
+routing = ["pyvalhalla==3.9.3"]
 # the suite: `pytest` runs it; `pytest -n auto` runs it in parallel (~4x faster)
 test = ["pytest>=8", "pytest-xdist>=3"]
 # lint: `ruff check src tests` (rules in [tool.ruff] below)
@@ -29,7 +32,6 @@ Issues = "https://github.com/meridiangray/open-hydra/issues"
 
 [project.scripts]
 hydra-ctl = "hydra.cli:run"
-hydra-desktop = "hydra.desktop.app:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "hydra.__version__" }
@@ -42,14 +44,14 @@ hydra = [
     "guides/*.md", "guides/**/*.md",
     "workflows/*.yaml",
     "contexts/*.yaml",
-    "pages/**/*",
     "schema/props.yaml",                                     # the themes of properties (schema/props.py)
     "wiki/assets/*",
     "wiki/themes/*.yaml",                                   # the shipped colour themes (wiki/look/themes.py)
-    "desktop/chrome.js",                                    # the desktop window bar's extras (Save)
+    "geo/*.yaml",                                            # the Atlas's built-in map style (geo/atlasstyle.py)
     "geo/*.json",                                            # country label points (Natural Earth)
     "registry/*",                                            # the built-in Bazaar registry (index.yaml and .hydrapkg)
     "geo/*.json.gz",                                         # register layers packed at wheel build (adm0)
+    "geo/glyphs/*/*.pbf", "geo/glyphs/*.md",                 # the Atlas labels' Noto Sans ranges (geo/basemap.py glyph)
 ]
 
 [tool.pytest.ini_options]

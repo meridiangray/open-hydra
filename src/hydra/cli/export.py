@@ -56,7 +56,8 @@ import yaml
 from hydra.build import run as build
 from hydra.records import ingest
 from hydra.schema import dates, loader as schema
-from hydra.archive import layout, resources, history
+from hydra.archive import layout, resources
+from hydra.archive.history import store as history
 from hydra.cli import style
 from hydra.cli.pack import _name as archive_name
 from hydra.shape import entities as entities_mod

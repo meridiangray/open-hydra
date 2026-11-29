@@ -2,10 +2,13 @@
 
 Every writer previews unless `confirm`, writes records to a collection (default `geo`) with
 collections_io, rebuilds the archive and its universe, and takes a history snapshot. Record ids are
-derived from what they say (`sit-…`, `fea-…`), so linking the same thing twice replaces, never doubles.
+derived from what they say (`geo-…`, `fea-…`), so linking the same thing twice replaces, never doubles.
 
     site(root, items, collection="geo", confirm=False, who=None)
-        items: [{entity, location, role?, startDate?, endDate?, primary?, sources?, notes?, name?}]
+        items: [{entity, location, role?, kind?, startDate?, endDate?, primary?, sources?, notes?, name?}]
+        kind: a GeoLink kind of geo.yaml `kinds:` (office, home, port, vessel...): its role and shape are checked
+            against the kind, its `require` (dates) is needed, and unless the shape is drawn a kept source and a quote
+            it states word for word are needed. The kind is kept on the GeoLink (`GeoLink.kind`).
         location, the simplest true form:
             {"place" | "feature" | "entity" | "address": ref}   an entity that exists (H, key, record id, title)
             {"osm": "way/123"}                                   the Feature holding that key (or, with a
@@ -29,6 +32,7 @@ from __future__ import annotations
 
 from hydra.text import a as article
 
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -40,24 +44,26 @@ from hydra.build import (
     run as build,
 )
 from hydra.records import (
+    entities,
     ingest as hingest,
 )
 from hydra.sources import (
     citations as hcite,
 )
 from hydra.schema import (
+    dates,
     loader as schema,
 )
 from hydra.archive import (
     collections_io,
-    history,
     layout,
     resources,
 )
-from hydra.geo import conf as gconf, located, shapes, register
-from hydra.geo.query import GeoError, load
+from hydra.archive.history import store as history
+from hydra.geo import conf as gconf, fit, located, shapes, register
+from hydra.geo.query import GeoError, load, record_of
 from hydra.review import verdicts as vd
-from hydra.universe import review, build as ubuild
+from hydra.universe import build as ubuild
 from hydra.records.ingest import schema_name as current
 
 CAP = 256 * 1024                      # a geometry kept inline above this is refused: simplify it first
@@ -82,19 +88,13 @@ def require_schema(root) -> None:
 
 def _hash(*parts) -> str:
     """10 Crockford base32 characters from what a record says: ids as hydra-mcp mints them (`fea-…`,
-    `sit-…`), but derived, so linking the same thing twice gives the same id and replaces it."""
+    `geo-…`), but derived, so linking the same thing twice gives the same id and replaces it."""
     n = int.from_bytes(hashlib.sha1("|".join(json.dumps(p, sort_keys=True, ensure_ascii=False) for p in parts)
                                     .encode("utf-8")).digest()[:7], "big") >> 6
     return "".join("0123456789abcdefghjkmnpqrstvwxyz"[(n >> (5 * i)) & 31] for i in range(9, -1, -1))
 
 
-def _record_of(m, body: str) -> str:
-    """The record id a link from this archive names an entity by: its own record, as the build prefixes it."""
-    mem = [x.split("/", 1)[1] for x in (m.pages[body].get("members") or ()) if x.startswith("self/")]
-    if not mem:
-        raise GeoError(f"{m.title(body)} has no record in this archive (only in another member); "
-                       "save a record for it here first")
-    return sorted(mem)[0]
+_record_of = record_of                                 # the record id a link names an entity by (geo/query.py)
 
 
 def _geometry(loc: dict) -> tuple[dict | None, str]:
@@ -150,7 +150,7 @@ def plan_site(root, items: list[dict], collection: str = COLLECTION) -> dict:
     m = load(root)
     conf = gconf.load(root)
     src_docs = _source_docs(root)
-    rows, records, errors = [], {}, []
+    rows, records, errors, flags = [], {}, [], []
     for i, it in enumerate(items):
         row = {"item": i, "warnings": []}
         try:
@@ -173,7 +173,7 @@ def plan_site(root, items: list[dict], collection: str = COLLECTION) -> dict:
             g, bad = _geometry(loc)
             if bad:
                 raise GeoError(bad)
-            target_rec, target_body, new_feature = None, None, None
+            target_rec, target_body, new_feature, flag_hit = None, None, None, None
             if loc.get("register") is not None:
                 if g is not None or any(loc.get(k) for k in ("place", "feature", "entity", "address", "osm")):
                     raise GeoError("give a register place alone, not with another location")
@@ -190,6 +190,7 @@ def plan_site(root, items: list[dict], collection: str = COLLECTION) -> dict:
                     target_rec = place["id"]
                     row["place"] = {"id": place["id"], "new": True, "name": hit["name"], "keys": hit["keys"]}
                 kinds = ["point" if hit["level"] == "settlement" else "area"]
+                flag_hit = hit
             how = next((k for k in ("place", "feature", "entity", "address") if loc.get(k)), None)
             ref = loc.get(how) if how else None
             if target_rec is not None:
@@ -228,7 +229,7 @@ def plan_site(root, items: list[dict], collection: str = COLLECTION) -> dict:
                     precision = str(loc.get("precision") or it.get("precision") or ("area" if loc.get("bbox") is not None else "exact"))
                     if precision not in ("exact", "approximate", "area", "drawn"):
                         raise GeoError("precision is exact, approximate, area or drawn")
-                    props = {"name": [str(it.get("name") or f"{m.title(eb)}: {role}")],
+                    props = {"name": [str(it.get("name") or f"{m.title(eb)}: {(conf['roles'].get(role) or {}).get('label') or role}")],
                              "geometry": [json.dumps(g, separators=(",", ":"))], "precision": [precision]}
                     radius = loc.get("radius") if loc.get("radius") is not None else it.get("radius")
                     if radius is not None:
@@ -249,6 +250,9 @@ def plan_site(root, items: list[dict], collection: str = COLLECTION) -> dict:
                     kinds = [shapes.kind(g)]
                     row["feature"] = {"id": fid, "shape": kinds[0], "precision": precision,
                                       **({"osm": f"osm:{osm}"} if osm else {}), **_summary(g)}
+            kind = str(it.get("kind") or "").strip()
+            if kind:
+                _check_kind(root, conf, it, kind, role, kinds, new_feature, row)
             spec = conf["roles"].get(role)
             if spec and kinds and any(k not in spec["shapes"] for k in kinds):
                 row["warnings"].append(f"{role} takes {', '.join(spec['shapes'])}; this location is {', '.join(kinds)}")
@@ -258,6 +262,8 @@ def plan_site(root, items: list[dict], collection: str = COLLECTION) -> dict:
                 v = it.get(p)
                 if v not in (None, "", []):
                     sp[p] = [str(x) for x in v] if isinstance(v, list) else [str(v)]
+            if kind and "kind" in (schema.SCHEMA.get("GeoLink") or {}).get("properties", {}):
+                sp["kind"] = [kind]                       # an archive older than `kind` keeps the link without it
             # GeoLink extends Interval (no `sources` property in FtM): resolve kept sources' URLs onto
             # `sourceUrl`, and record `cite_sources` so `site` writes citations.jsonl entries on confirm.
             cite_sources = []
@@ -275,7 +281,12 @@ def plan_site(root, items: list[dict], collection: str = COLLECTION) -> dict:
                 if new_feature and cite_sources:
                     new_feature["properties"]["sources"] = list(dict.fromkeys(
                         (new_feature["properties"].get("sources") or []) + cite_sources))
-            sid = f"sit-{_hash(eb, target_body or target_rec, role, sp.get('startDate'), sp.get('endDate'))}"
+            flag = _fit_flag(root, m, flag_hit, src_docs, it)     # geo-context: a place set against its document
+            if flag:
+                row["warnings"].append(flag["message"])
+                row.setdefault("flags", []).append(flag)
+                flags.append({**flag, "item": i})
+            sid = f"geo-{_hash(eb, target_body or target_rec, role, sp.get('startDate'), sp.get('endDate'))}"
             if new_feature:
                 records[new_feature["id"]] = new_feature
             records[sid] = {"id": sid, "schema": "GeoLink", "properties": sp,
@@ -303,7 +314,43 @@ def plan_site(root, items: list[dict], collection: str = COLLECTION) -> dict:
             row["error"] = str(e)
             errors.append({"item": i, "error": str(e)})
         rows.append(row)
-    return {"geolinks": rows, "records": list(records.values()), "errors": errors, "collection": collection}
+    return {"geolinks": rows, "records": list(records.values()), "errors": errors, "collection": collection,
+            **({"warnings": flags} if flags else {})}
+
+
+def _check_kind(root, conf: dict, it: dict, kind: str, role: str, kinds: list[str], new_feature, row: dict) -> None:
+    """A GeoLink saved with a kind: its role and place fit the kind, its dates are there when the kind needs them, and a
+    place not drawn rests on a kept source and a quote (geo-functions.md §4.2). Raises GeoError."""
+    bad = next((why for k in (kinds or [None]) if (why := gconf.check_kind(conf, kind, role, k))), "")
+    if bad:
+        raise GeoError(bad)
+    spec = conf["kinds"][kind]
+    for field in ("startDate", "endDate"):
+        for v in it.get(field) if isinstance(it.get(field), list) else [it.get(field)]:
+            if v not in (None, "") and dates.exact(str(v))[0] is None:
+                raise GeoError(f"{field}: '{v}' is not a valid date (use YYYY, YYYY-MM or YYYY-MM-DD)")
+    if "dates" in spec["require"] and not str(it.get("startDate") or "").strip():
+        raise GeoError(f"{spec['label']} needs a date: where was it, and when")
+    drawn = bool(new_feature) and new_feature["properties"]["precision"] == ["drawn"]
+    if drawn:
+        return
+    sids = [str(x).strip() for x in (it["sources"] if isinstance(it.get("sources"), list) else [it.get("sources")]) if str(x or "").strip()]
+    quote = str((it.get("notes")[0] if isinstance(it.get("notes"), list) and it["notes"] else it.get("notes")) or "").strip()
+    if not sids:
+        raise GeoError(f"{spec['label']} needs a kept source: the place is not drawn, so a source states it")
+    if not quote:
+        raise GeoError("a quote from the source is needed: the words that state the place")
+    row["kind"] = kind                       # that the quote stands in the source is asked of the source's text, by the caller (api/geolinks, pages/geopost)
+
+
+def _fit_flag(root, m, hit, src_docs, it) -> dict | None:
+    """The `geo.outlier` finding a register place would earn against the documents the item cites (geo/fit.py)."""
+    if not hit or hit.get("level") == "adm0" or not it.get("sources"):
+        return None
+    sids = it["sources"] if isinstance(it["sources"], list) else [it["sources"]]
+    docs = [b for b in (_body_of_record(m, src_docs[str(s).strip()]["id"]) for s in sids if str(s).strip() in src_docs) if b]
+    info = fit.chain_parts(register.store(), hit)
+    return fit.would_flag(root, hit["name"], info["cc"], info["region"], docs)
 
 
 def _register_hit(spec) -> dict:
@@ -400,25 +447,16 @@ def _with_context(root, chain: list, point) -> list:
 def _where(reg, c: dict) -> str:
     """A candidate told apart from its namesakes: "Newark · California · United States" (its name, then the region
     and country that hold it, as far as the installed layers know)."""
-    names = [c["name"]]
-    at = c.get("at")
-    chain = []
-    if at:
-        try:
-            chain = reg.contains(at)
-        except Exception:                                  # a missing layer only leaves the label shorter
-            chain = []
-    by = {x.get("level"): x.get("name") for x in chain}
-    for lv in ("adm1", "adm0"):
-        n = by.get(lv)
-        if n and n not in names:
-            names.append(n)
-    return " · ".join(names)
+    return " · ".join(fit.chain_parts(reg, c)["parts"])
 
 
-def resolve(root, point=None, entity=None, name=None, scope=None, level=None) -> dict:
+def resolve(root, point=None, entity=None, name=None, scope=None, level=None, context=None) -> dict:
     """The register's places for a point (the chain holding it) or a name (at most three, inside a scope), and
-    which of them the archive already holds as a Place. An entity gives its own centre and its country."""
+    which of them the archive already holds as a Place. An entity gives its own centre and its country.
+
+    `context` {quote, source, near, country, guessed} is what the document says around the name: each candidate then
+    carries its `fit` and `why` (geo/fit.py), and the result says `pick` (the key of the one that clearly fits) or
+    `ask: true` (none does: no link without asking). Without it the same ranking runs on what the call holds."""
     m = load(root)
     out = {}
     if entity is not None:
@@ -442,8 +480,22 @@ def resolve(root, point=None, entity=None, name=None, scope=None, level=None) ->
             out["candidates"] = reg.match(str(name), scope, level)
     except register.RegisterError as e:
         raise GeoError(str(e)) from None
-    for c in out.get("candidates", ()):
-        c["where"] = _where(reg, c)
+    cands = out.get("candidates") or []
+    for c in cands:
+        info = fit.chain_parts(reg, c)
+        c["where"] = " · ".join(info["parts"])
+    if name and cands:
+        sig = fit.signals_for(root, context, scope=scope, entity_row=(m.rows.get(out["entity"]["body"]) if entity is not None else None),
+                              name=str(name))
+        ranked = fit.rank([{**c, **fit.chain_parts(reg, c), "name": c["name"]} for c in cands], sig)
+        by_key = {c["key"]: c for c in ranked["ranked"]}
+        for c in cands:
+            r = by_key.get(c["key"])
+            if r:
+                c["fit"], c["why"] = r["fit"], r["why"]
+        out["pick"] = ranked["pick"]["key"] if ranked["pick"] else None
+        out["ask"] = ranked["ask"]
+        out["fit_why"] = ranked["why"]
     for c in [*out.get("chain", ()), *out.get("candidates", ())]:
         c.pop("at", None)
         held = _place_holding(m, c["keys"])
@@ -509,9 +561,12 @@ def _body_of_record(m, rid: str) -> str | None:
 
 
 def _write_choice(root, entity_body: str, locations: list[str] | None) -> str | None:
+    """`geo-H-<entity>: <location>,<location>`: the entity's body and each location body in the value are kept
+    (`entities.keep`), so none of them can move under the choice."""
     key = located.choice_key(entity_body)
     if locations:
-        review.publish_one(root, entity_body, by="geo")
+        entities.keep(root, entity_body, by="geo")
+        locations = list(dict.fromkeys(entities.keep(root, b, by="geo") for b in locations))
     if not locations:
         for f in vd.files(root) or [Path(root) / layout.VERDICTS]:
             if key in (vd._yaml(f) or {}):
@@ -535,8 +590,8 @@ def set_primary(root, entity, locations, confirm: bool = False, who: str | None 
             if not m.geometries(lb):
                 raise GeoError(f"{m.title(lb)} has no geometry, so it cannot be drawn as the primary place")
             chosen.append(lb)
-        sited = {s["location"] for s in row.get("geolinks") or ()}
-        stray = [m.title(b) for b in chosen if b not in sited]
+        linked = {s["location"] for s in row.get("geolinks") or ()}
+        stray = [m.title(b) for b in chosen if b not in linked]
     out = {"entity": {"body": eb, "title": m.title(eb)},
            "now": [{"location": x["location"], "title": m.title(x["location"]), "role": x["role"]}
                    for x in row.get("primary") or ()], "how_now": row.get("how"),
@@ -577,7 +632,7 @@ def edit_geolink(root, record: str, changes: dict, confirm: bool = False, who: s
     if bad or not changes:
         raise GeoError(f"change any of: {', '.join(sorted(allowed))}")
     new = json.loads(json.dumps(rec))
-    new["schema"] = "GeoLink"                       # a record an older archive still names `Siting` is written under the new name
+    new["schema"] = "GeoLink"
     props = new.setdefault("properties", {})
     if not changes.get("remove"):
         m = None
@@ -701,4 +756,62 @@ def choice_value(root, key: str, choice: str) -> str | None:
         got.append(lb)
     if not got:
         raise GeoError("name the places to draw it by, or `auto`")
-    return ",".join(dict.fromkeys(got))
+    entities.keep(root, body, by="geo")                 # the answer is written next, under these bodies
+    return ",".join(dict.fromkeys(entities.keep(root, b, by="geo") for b in got))
+
+
+# ---- acting on a geo-fit flag (geo/fit.py finds them; these write) -------------------------------------------------
+
+def repoint(root, body: str, key: str, who: str | None = None, confirm: bool = True) -> dict:
+    """Point a Place at another register place: its `upstream` register keys are replaced (its other keys stay), the
+    coordinates marked `assumed` go, and every GeoLink to it follows, since they name the Place."""
+    root = Path(root)
+    m = load(root)
+    if body not in m.pages or m.pages[body]["schema"] != "Place":
+        raise GeoError(f"{body} is no Place in the last build")
+    rid = _record_of(m, body)
+    got = [(c, r) for c, r in collections_io.find(root, rid) if r.get("schema") == "Place"]
+    if not got:
+        raise GeoError(f"no Place record {rid} in the collections")
+    name, rec = got[0]
+    hit = _register_hit(key)
+    new = copy.deepcopy(rec)
+    props = new.setdefault("properties", {})
+    own = [k for k in props.get("upstream") or () if k.split(":", 1)[0] not in ("iso3166", "geonames", "geoboundaries")]
+    props["upstream"] = own + [k for k in hit["keys"] if k not in own]
+    cc = next((k.split(":", 1)[1][:2].lower() for k in [*hit["keys"], *(hit.get("within") or [])]
+               if k.startswith("iso3166:")), "")
+    if cc:
+        props["country"] = [cc]
+    basis = new.get("basis") if isinstance(new.get("basis"), dict) else {}
+    for f in ("latitude", "longitude"):                 # a point nobody stated goes with the place it belonged to
+        if basis.get(f) == "assumed":
+            props.pop(f, None)
+            basis.pop(f)
+    if "basis" in new and not new["basis"]:
+        new.pop("basis")
+    out = {"place": body, "record": rid, "collection": name, "key": hit["key"], "name": hit["name"],
+           "before": rec.get("properties", {}).get("upstream")}
+    if not confirm:
+        return out
+    collections_io.upsert(root, name, [new])
+    _rebuild(root)
+    out["snapshot"] = history.auto(root, f"geo: {m.title(body)} → {hit['name']} ({hit['key']})", who=who)
+    return out
+
+
+def keep(root, body: str, who: str | None = None) -> dict:
+    """Write the answer "Keep": the place stays as it is, and the check does not flag it again."""
+    line = vd.set_verdict(Path(root) / layout.VERDICTS, fit.keep_key(body), "keep")
+    ubuild.build(root)
+    return {"place": body, "written": line, "snapshot": history.auto(root, f"geo: kept {body} where it is", who=who)}
+
+
+def run_action(root, action: dict, who: str | None = None) -> dict:
+    """What a Review option does: {do: repoint, body, key} or {do: keep, body}."""
+    do = (action or {}).get("do")
+    if do == "repoint":
+        return repoint(root, action["body"], action["key"], who=who)
+    if do == "keep":
+        return keep(root, action["body"], who=who)
+    raise ValueError(f"no action {do!r}")

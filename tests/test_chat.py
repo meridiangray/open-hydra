@@ -4,8 +4,9 @@ import json
 import pytest
 
 from hydra.machine import chatstore
-from hydra.archive import history
+from hydra.archive.history import store as history
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.pages import chatreply
 from tests.test_wiki import dynasty  # noqa: F401
 
@@ -14,7 +15,7 @@ def _wiki(tmp_path):
     root = dynasty(tmp_path)
     w = site.Wiki(root)
     body = next(b for b, p in w.pages.items() if p["title"] == "Old King")
-    return root, w, body, site.Links(static=False)
+    return root, w, body, Links(static=False)
 
 
 def test_each_choice_answers_from_the_archive(tmp_path):

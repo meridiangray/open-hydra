@@ -10,7 +10,8 @@ import urllib.request
 import pytest
 
 from hydra.agents import tasks
-from hydra.archive import history, layout
+from hydra.archive import layout
+from hydra.archive.history import store as history, saves
 from hydra.cli import init as hinit
 from hydra.cli import main as cli
 from hydra.wiki.pages import notifications as N
@@ -67,7 +68,7 @@ def test_a_new_collection_appears_with_its_records_by_type_and_seen_clears_it(ro
     line = col["lines"][0]
     assert line["t"] == "extra" and line["u"] and line["href"] == f"/changes/{sid}"
     company = N._token("Company")
-    assert (company, 2, True) in minis(line) and ("link", 1, True) in minis(line)
+    assert (company, 2, True) in minis(line) and (N._token("Ownership"), 1, True) in minis(line)   # each tie type has its own icon (CZ319)
     assert all(t in s["icons"] for t, _, _ in line["m"])
     N.seen(root, ["col"])
     s = N.state(root)
@@ -171,7 +172,7 @@ def test_save_waits_until_saved_and_seen_does_not_clear_it(root):
     assert "save" not in N.state(root, writable=False)["types"]
     N.seen(root, ["save"])
     assert "save" in N.state(root)["types"]
-    history.save(root, "Saved", who="tester")
+    saves.save(root, "Saved", who="tester")
     assert "save" not in N.state(root)["types"]
 
 
@@ -211,4 +212,4 @@ def test_the_client_is_the_rail_component():
     assert "#hydra-act-layer>.nt-menu" in css and ".nt-win .mc .add::before" in css
     assert "prefers-reduced-motion:reduce){#hydra-act-layer>.ch-btn .nb.ask" in css
     assert ".nt-menu" not in assets.text("wiki.css") and ".nt-win" not in assets.text("wiki.css")
-    assert "chatEls" in assets.text("act.js") and "HydraNotify?.menu()" in assets.text("act.js")
+    assert "chatEls" in assets.text("act.js") and "HydraNotify?.panel(" in assets.text("act.js") and "HydraNotify?.menu()" not in assets.text("act.js")   # B90: the bell opens the panel; the chat always opens the chat

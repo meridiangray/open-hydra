@@ -8,7 +8,7 @@ With no action: each name some link values hold that no record has (from the
 last build), how many links name it, from which fields, and the most specific
 schema all of them can point at (`fits`); then the names already graduated,
 with the schema they were graduated as. `graduate` records the decision
-`stub-<slug>: <Schema>` (default: what it fits) and rebuilds, so every link
+`stb-<slug>: <Schema>` (default: what it fits) and rebuilds, so every link
 with that name points at one entity, `stub:<slug>`. `drop` removes the
 decision. `tree --stubs` shows where the names would land before graduating
 any. See stubs.py."""

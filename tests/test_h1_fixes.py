@@ -7,10 +7,12 @@ import time
 import pytest
 
 from hydra.enrich import enrichlog, suggest
-from hydra.archive import history, layout, writelock
+from hydra.archive import layout, writelock
+from hydra.archive.history import store as history
 from hydra.geo import basemap
 from hydra.archive.safepath import safe_join
 from hydra.wiki import site
+from hydra.wiki import configgate, export
 from hydra.wiki.pages import archiveconf as ac
 from test_suggest import body, case, register  # noqa: F401  (the fixtures)
 from test_suggest_enrich import FETCH, arch  # noqa: F401
@@ -81,17 +83,17 @@ def test_site_output_is_refused_unless_it_is_new_empty_or_ours(tmp_path):
     (keep / "thesis.docx").write_text("mine")
     for out in (keep, root, root.parent, root / "collections"):
         with pytest.raises(SystemExit):
-            site.site(root, out)
+            export.site(root, out)
     assert (keep / "thesis.docx").read_text() == "mine" and (root / "collections").is_dir()
-    out, _ = site.site(root, tmp_path / "out")           # new: fine, and marked
-    assert (out / site.SITE_MARK).is_file()
+    out, _ = export.site(root, tmp_path / "out")           # new: fine, and marked
+    assert (out / export.SITE_MARK).is_file()
     (out / "stale.html").write_text("old")
-    site.site(root, out)                                 # ours: replaced
+    export.site(root, out)                                 # ours: replaced
     assert not (out / "stale.html").exists() and (out / "index.html").is_file()
     empty = tmp_path / "empty"
     empty.mkdir()
-    site.site(root, empty)                               # empty: fine
-    inside, _ = site.site(root, root / "_site")          # inside the archive: written under the write lock
+    export.site(root, empty)                               # empty: fine
+    inside, _ = export.site(root, root / "_site")          # inside the archive: written under the write lock
     assert (inside / "index.html").is_file()
 
 
@@ -178,7 +180,7 @@ def test_a_refused_post_with_a_body_gets_its_reply(served):
 # ---- 8: the module-level config is applied behind a gate ---------------------------------------------------------------
 
 def test_a_config_write_waits_for_requests_in_flight():
-    gate = site._ConfigGate()
+    gate = configgate._ConfigGate()
     order = []
     reading, release = threading.Event(), threading.Event()
 
@@ -213,7 +215,7 @@ def test_building_a_wiki_never_shows_half_cleared_badge_rules(tmp_path):
 
     def watch():
         while not stop.is_set():
-            with site.CONFIG_GATE.read():
+            with configgate.CONFIG_GATE.read():
                 if not badges.RULES:
                     empty.append(1)
     t = threading.Thread(target=watch)
@@ -235,7 +237,7 @@ def test_hide_and_reset_publish_the_h_and_take_a_step(arch):
     steps = len(history.log(arch))
     enrichlog.hide(arch, ann, row["id"])
     assert len(history.log(arch)) == steps + 1 and "hide" in history.log(arch)[0]["message"]
-    suggest.dismiss(arch, ann, "wikipedia")
+    suggest.dismiss(arch, ann, "wkp")
     steps = len(history.log(arch))
     enrichlog.reset(arch, ann)
     assert len(history.log(arch)) == steps + 1

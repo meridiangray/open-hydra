@@ -93,8 +93,8 @@ def usage(text: str):
 
 
 def tree(model: list[dict], ascii: bool = False) -> str:
-    """The record tree model as text: box-drawing, or `|-- \-- |` with ascii."""
-    tee, ell, vert = ("|-- ", "\-- ", "|   ") if ascii else ("├── ", "└── ", "│   ")
+    """The record tree model as text: box-drawing, or `|-- \\-- |` with ascii."""
+    tee, ell, vert = ("|-- ", "\\-- ", "|   ") if ascii else ("├── ", "└── ", "│   ")
     lines: list[str] = []
 
     def rec(n, prefix, conn):

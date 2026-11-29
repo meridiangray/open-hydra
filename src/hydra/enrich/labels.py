@@ -6,6 +6,8 @@ hydra-mcp's `label` tool, both run this).
                               candidate for each entry's title
     place:country@iso3166:SA  a country as a Place, for the aspect `country` (`nationality@` forces that field): the
                               entry's country field, a fact
+    place:"on=<position H>;role=posting"@<place>   where a post is held: a GeoLink on the Position, from the position, its
+                              organization or a person (a judgement, no source)
     org:H-c0-q9rrpqq9rsqk     a parent organization (LegalEntity.parent); `org:Member@<ref>` a Membership with that role;
                               `org:employer@<ref>` an Employment
     post:Governor             the entry's title joins that rung of the rank ladder; `post:above@Governor` and
@@ -44,12 +46,13 @@ import yaml
 from hydra.shape import archetypes as A
 from hydra.build import run as build, gencache
 from hydra.schema import kinship, loader as schema, wdprops
-from hydra.archive import history, layout, manifest, resources
-from hydra.records import ingest as hingest, scope as sc
-from hydra.api import records as rec_api
+from hydra.archive import layout, manifest, resources
+from hydra.archive.history import store as history
+from hydra.records import entities, ingest as hingest, scope as sc
+from hydra.api import mint, recordcheck, records as rec_api
 from hydra.api.records import amend_records
 from hydra.sources.provenance import BASES, STATES  # noqa: F401  (moved to provenance; kept here)
-from hydra.geo import aspects, bind, conf as gconf, draw as gdraw, register
+from hydra.geo import aspects, bind, conf as gconf, draw as gdraw, fit, register
 from hydra.geo.query import GeoError, load
 from hydra.shape import rules
 from hydra.sources.sourcetitle import clean, scrub  # a scraped title's icon and menu words are not shown
@@ -123,7 +126,7 @@ def _dedupe(toks: list[dict]) -> list[dict]:
     out: list[dict] = []
     for t in toks:
         out = [x for x in out if not (x["kind"] == t["kind"] and x["mod"] == t["mod"]
-                                      and (x["value"] == t["value"] or (t["kind"] == "place" and t["mod"] in ONE_VALUE)))]
+                                      and (x["value"] == t["value"] or (t["kind"] == "place" and (t["mod"] in ONE_VALUE or is_place_on(t["mod"])))))]
         out.append(t)
     return out
 
@@ -178,9 +181,9 @@ def render(tok: dict) -> str:
 # ---- the entries ---------------------------------------------------------------------------------------------
 
 def _pages(root) -> dict[str, dict]:
-    rows = resources.read_jsonl_kept(Path(root) / layout.UNIVERSE_PARSED / "pages.jsonl")      # parsed once per build (shared: read only)
-    return {p["body"]: {**p, "title": scrub(p["title"]) if isinstance(p.get("title"), str) and len(p["title"]) > 30 else p.get("title")}
-            for p in rows if (p.get("scope") or {}).get("in", True)}
+    """The pages in scope, current (`entities.catalog`), each a copy with its long title scrubbed."""
+    return {b: {**p, "title": scrub(p["title"]) if isinstance(p.get("title"), str) and len(p["title"]) > 30 else p.get("title")}
+            for b, p in entities.catalog(root).listed.items()}
 
 
 def _resolve(root, refs, pages: dict) -> list[dict]:
@@ -285,7 +288,7 @@ def sources_of(root, pages: list[dict]) -> list[dict]:
                     by[str(s)].append(p["body"])
     facts = _source_facts(root)
     return sorted(({"id": s, "title": clean(titles[s]) or facts.get(s, {}).get("publisher") or titles[s], "cited_by": b, **facts.get(s, {})} for s, b in by.items()),
-                  key=lambda x: (not x["cited_by"], -len(x["cited_by"]), x["title"].casefold()))
+                  key=lambda x: (not x["cited_by"], -len(x["cited_by"]), x["title"].casefold(), x["id"]))
 
 
 # ---- planning ------------------------------------------------------------------------------------------------
@@ -345,7 +348,7 @@ def _save(ctx, recs: list[dict], name: str) -> dict:
         cfile = cfile.with_name(f"{name}-{n}.json")
     cfile.parent.mkdir(parents=True, exist_ok=True)
     rec_api._publish_pinned(ctx.root, report["records"])
-    cfile.write_text(_json.dumps(rec_api.storable(report["records"]), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    cfile.write_text(_json.dumps(recordcheck.storable(report["records"]), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     manifest.pin_prefix(ctx.root, cfile.stem)
     build.build_archive(ctx.root)
     if layer.is_universe(ctx.root):
@@ -401,6 +404,13 @@ def _place_item(ctx: _Ctx, page: dict, t: dict) -> dict:
             raise LabelError(f"its {role} is already set")
         if not cands:
             raise LabelError("the register offers nothing for the title")
+        if len(cands) > 1:                                  # several fit the title: the context decides, or nobody does
+            reg = register.store()
+            ranked = fit.rank([{**c, **fit.chain_parts(reg, c)} for c in cands],
+                              fit.signals_for(ctx.root, {"text": page["title"]}, entity_row=ctx.geo().rows.get(page["body"])))
+            if ranked["pick"] is None:
+                raise LabelError(f"{len(cands)} places fit {page['title']!r} and nothing around it says which: give a key such as iso3166:US-NY")
+            cands = [ranked["pick"]]
         reg_key, level = cands[0]["key"], cands[0].get("level", "")
     elif re.fullmatch(r"-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?", value):
         lat, lon = (float(x) for x in value.split(","))
@@ -412,7 +422,7 @@ def _place_item(ctx: _Ctx, page: dict, t: dict) -> dict:
     elif ":" in value:
         reg_key = value
     elif value.startswith("H-"):                           # a place the archive already holds
-        pool = list(resources.read_jsonl_kept(Path(ctx.root) / layout.UNIVERSE_PARSED / "pages.jsonl"))
+        pool = list(entities.catalog(ctx.root).pages.values())
         names, _ = sc._resolver(pool)
         hit = sorted(names(value))
         if len(hit) != 1:
@@ -453,7 +463,56 @@ def _place_item(ctx: _Ctx, page: dict, t: dict) -> dict:
     return {"entity": page["body"], "location": loc, "role": role, **({"wd": code} if code else {})}
 
 
+POST_ROLES = ("posting", "office")                          # the geo.yaml aspects that say where a post is held
+
+
+def is_place_on(mod: str) -> bool:
+    """Is a place token's modifier the position form `on=<position H>;role=posting`?"""
+    return (mod or "").startswith("on=")
+
+
+def _place_on(ctx: _Ctx, t: dict) -> dict:
+    """`place:"on=<position H>;role=posting"@<place>`: where a post is held, a GeoLink on the Position. It may be staged from
+    the position, its organization or a person who holds it (the Post tab's own entry)."""
+    got = _kv(t["mod"], {"on", "role"}, "place")
+    role = got.get("role") or "posting"
+    if role not in POST_ROLES or role not in gconf.load(ctx.root)["roles"]:
+        raise LabelError(f"a post's place is one of {', '.join(r for r in POST_ROLES if r in gconf.load(ctx.root)['roles'])}")
+    target = _entry(ctx, got.get("on", ""))
+    if not schema.is_a(target["schema"], "Position"):
+        raise LabelError(f"{target['title']} is not a position")
+    org = _org_of_position(ctx, target)
+    out, rows = {}, []
+    for p in ctx.rows:
+        if p["body"] in {target["body"], org} or schema.is_a(p["schema"], "Person"):
+            rows.append(p)
+        else:
+            out[p["body"]] = {"ok": False, "error": f"{p['title']} is not {target['title']}, its organization or a person"}
+    if not rows:
+        return out
+    item = _place_item(ctx, target, {"value": t["value"], "mod": role})
+    try:
+        planned = bind.plan_site(ctx.root, [item])
+    except GeoError as e:
+        raise LabelError(str(e)) from None
+    if planned["errors"]:
+        return {**out, **{p["body"]: {"ok": False, "error": planned["errors"][0]["error"]} for p in rows}}
+    row = planned["geolinks"][0]
+    where = row["location"].get("title") if isinstance(row.get("location"), dict) else None
+    text = f"{target['title']}: {_role_label(ctx.root, role)}: " + _chain_text(row, where or item["location"].get("register", ""))
+    return {**out, **{p["body"]: {"ok": True, "line": text, "item": item, **({"wd": item["wd"]} if item.get("wd") else {"nocode": True})} for p in rows}}
+
+
+def _do_place_on(ctx: _Ctx, t: dict, got: dict) -> str:
+    item = next(v["item"] for v in got.values() if v.get("ok"))
+    entities.keep(ctx.root, item["entity"], by=WHO)
+    bind.site(ctx.root, [item], confirm=True, who=WHO)
+    return f"{render(t)}: 1 place"
+
+
 def _place(ctx: _Ctx, t: dict) -> dict:
+    if is_place_on(t["mod"]):
+        return _place_on(ctx, t)
     if t["mod"] in PLACE_COUNTRY:                           # a country as a Place picked with the aspect `country`
         return _country(ctx, t)
     out, items, owner = {}, [], []
@@ -501,11 +560,13 @@ def _role_label(root, role: str) -> str:
 
 
 def _do_place(ctx: _Ctx, t: dict, got: dict) -> str:
+    if is_place_on(t["mod"]):
+        return _do_place_on(ctx, t, got)
     if t["mod"] in PLACE_COUNTRY:
         return _do_country(ctx, t, got)
     items = [got[p["body"]]["item"] for p in ctx.rows]
     for p in ctx.rows:
-        review.publish_one(ctx.root, p["body"], by=WHO)
+        entities.keep(ctx.root, p["body"], by=WHO)               # a chosen place is kept under the entry's body (geo-H)
     bind.site(ctx.root, items, confirm=True, who=WHO)
     return f"{render(t)}: {len(items)} place(s)"
 
@@ -1077,6 +1138,8 @@ def _span(a: str, b: str) -> str:
 
 
 def _publish(ctx: _Ctx, pages: list[dict]) -> None:
+    """The Hs of the entries a token links, published before their records change (the links name record ids, so
+    nothing is stored under these bodies: `publish_one`, not `entities.keep`), as `_do_hold`, `_do_org`, `_do_drop` do."""
     for p in pages:
         review.publish_one(ctx.root, p["body"], by=WHO)
 
@@ -1327,13 +1390,9 @@ def _deal_rows(ctx: _Ctx, deal: dict, spec: dict) -> dict:
     return out
 
 
-def _event_id(ctx: _Ctx, name: str) -> str:
-    base = "evt-" + (re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60] or "event")
-    rid, n = base, 1
-    while rid in ctx.recs:
-        n += 1
-        rid = f"{base}-{n}"
-    return rid
+def _event_id(ctx: _Ctx) -> str:
+    """A minted id for a new Event (api/mint.py): `evt-` and ten random characters, none the archive holds."""
+    return mint.mint_id("Event", {i.rpartition(":")[2] for i in ctx.recs})
 
 
 def _do_events(ctx: _Ctx, t: dict, got: dict) -> str:
@@ -1348,7 +1407,7 @@ def _do_events(ctx: _Ctx, t: dict, got: dict) -> str:
     mine = [_own(p, ctx.recs)[0][0] for p in ctx.rows]
     if new:
         _publish(ctx, ctx.rows)
-        rid = _event_id(ctx, spec["name"])
+        rid = _event_id(ctx)
         rec = {"id": rid, "schema": "Event", "properties": {"name": [spec["name"]], **({"date": [spec["date"]]} if spec["date"] else {}),
                                                               **({"amount": [spec["amount"]]} if spec["amount"] else {}), **({"currency": [spec["currency"]]} if spec["currency"] else {}),
                                                               spec["prop"]: mine}}
@@ -1674,7 +1733,7 @@ def apply(root, refs, tokens, source: str | None = None, who: str = WHO, shapes:
     written = []
     with history.hold(root, message, who) as step:          # one step for the whole apply, not one per token
         for p in rows:                                      # whatever is stored under an H body keeps the H
-            review.publish_one(root, p["body"], by=WHO)
+            entities.keep(root, p["body"], by=WHO)
         for t in toks:
             pages = _pages(root)                            # an earlier token may have rebuilt the pages
             rows = _resolve(root, [p["body"] for p in rows], pages)
@@ -1736,8 +1795,7 @@ def own_props(root, body: str) -> dict:
     """card_data(root, body)["props"] alone: the raw values the entry's own records hold, by property, without the
     relationship records (the Places tab and Suggestions ask for these on every visit; the links cost most)."""
     root = Path(root)
-    rows = resources.read_jsonl_kept(root / layout.UNIVERSE_PARSED / "pages.jsonl")
-    page = next((p for p in rows if p.get("body") == body and (p.get("scope") or {}).get("in", True)), None)
+    page = entities.catalog(root).listed.get(body)
     if not page:
         raise LabelError("no such entry")
     props: dict[str, list] = {}

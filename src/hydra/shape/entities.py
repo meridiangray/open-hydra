@@ -4,9 +4,9 @@ One entity per surviving record: `{id, schema, properties, referents, datasets}`
 `properties` is every value its merged records supplied (deduplicated, sorted).
 With `links="ids"` (standard FtM) an entity-typed value (`member: ["Wallace
 Wright"]`) is written as the id of the record it resolved to, the way FtM tools
-and the RDF model behind them expect; a value that resolved to nothing, or a
-property the build does not resolve (an entity property of an edge schema other
-than its two ends), stays as its text. With `links="names"` (hydra's dialect)
+and the RDF model behind them expect (an edge's context properties, its deal in
+`transaction`, included: ties.py resolves them like its ends); a value that
+resolved to nothing, or to a record of the wrong type, stays as its text. With `links="names"` (hydra's dialect)
 every value stays as the records wrote it, except a link to a document (Page,
 Pages, Article...), which hydra itself follows by id: it is written as the id, so
 the result goes back into a hydra collection with every link intact. `referents` lists the ids

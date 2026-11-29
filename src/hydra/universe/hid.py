@@ -46,9 +46,32 @@ def fmt(body: str, state: str = "c", flags: int = 0) -> str:
     return f"H-{state}{flags:x}-{body}"
 
 
-def parse(text: str) -> tuple[str | None, int | None, str]:
-    """-> (state, flags, body); state and flags are None for a bare `H-<body>` or a body."""
+SHOWN = re.compile(r"^[Hh]-([A-Za-z][0-9A-Fa-f])-(?=[0-9a-hjkmnp-tv-z]{12}$)")
+
+
+def normalise(text) -> str:
+    """The stored form of what a person typed: the `H` and the state+flags segment of the display
+    form (`H-P0-4m1qk4kqbtm9`) go back to lower case. The body is never touched. Anything else
+    is returned stripped and otherwise unchanged."""
     text = str(text).strip()
+    m = SHOWN.match(text)
+    return f"H-{m.group(1).lower()}-{text[m.end():]}" if m else text
+
+
+def display(h) -> str:
+    """The H-ID as a person sees it: `H-p0-4m1qk4kqbtm9` -> `H-P0-4m1qk4kqbtm9` (prefix upper case,
+    body unchanged). Display only: stored ids, files, keys and URLs keep the lower-case form.
+    Anything that is not a full H-ID is returned unchanged."""
+    if not isinstance(h, str):
+        return h
+    m = FULL.match(normalise(h))
+    return f"H-{(m.group(1) + m.group(2)).upper()}-{m.group(3)}" if m else h
+
+
+def parse(text: str) -> tuple[str | None, int | None, str]:
+    """-> (state, flags, body); state and flags are None for a bare `H-<body>` or a body.
+    The display form (`H-P0-...`) is accepted: its prefix is normalised before the lookup."""
+    text = normalise(text)
     m = FULL.match(text)
     if m:
         return m.group(1), int(m.group(2), 16), m.group(3)
@@ -78,6 +101,7 @@ def split_pin(text: str) -> tuple[str | None, str]:
     text = str(text).strip()
     label, sep, rest = text.rpartition(":")
     if sep:                          # after a label only `H-...` is an H: `acme:abcdef123456` is a key
+        rest = normalise(rest)
         if FULL.match(rest) or BARE.match(rest):
             return label or None, body(rest)
         raise ValueError(f"not an H: {text!r}")

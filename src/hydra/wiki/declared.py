@@ -43,13 +43,13 @@ import html
 
 from hydra.schema import loader as hschema
 from hydra.wiki import roles
-from hydra.wiki.views import chips, deals, methods as views
+from hydra.wiki.views import chips, deals, methods as views, pagectx
 
 e = html.escape
 
 def _thumb(c, r) -> str:
     other = c.page(r.get("other")) if r.get("other") else None
-    pic = views.image(other, small=True) if other else None
+    pic = pagectx.image(other, small=True) if other else None
     return f"<img class=thumb src='{c.L.asset(pic)}' alt=''>" if pic else ""
 
 
@@ -181,7 +181,7 @@ def build(name: str, spec: dict):
         ev = []
         for r in rs:
             for k, word in (("startDate", "from"), ("endDate", "until")):
-                y = views.year(r.get(k) or (r.get("date") if k == "startDate" else None))
+                y = pagectx.year(r.get(k) or (r.get("date") if k == "startDate" else None))
                 if y:
                     ev.append((y, f"{word} {c.a(r)}{c.sup(r['cites'])}"))
         if not ev:

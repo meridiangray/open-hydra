@@ -1,0 +1,159 @@
+# hydra/atlas-standard: an OSM-like symbology for the Atlas, in the shape of hydra/geo/atlas-style.yaml.
+# Colours are the Atlas map palette (muted, ColorBrewer-like), not theme colours: the Atlas is one standard style.
+# Every line and point colour keeps at least 3:1 against the land of its mode.
+groups:
+  Admin:     {light: '#6b4f8a', dark: '#b79ad0'}
+  Fixed:     {light: '#8a4b2a', dark: '#e0a074'}
+  Transport: {light: '#2f5f8f', dark: '#7fb0e0'}
+  Mobile:    {light: '#2f7a5a', dark: '#6fc29a'}
+  Areas:     {light: '#7d6318', dark: '#d6b85a'}
+
+lines:
+  motorway:  {label: Motorway,         flavour: highway,   light: '#b5442f', dark: '#e8836b', width: [[5, .8], [8, 1.6], [12, 3.2]],
+              casing: {light: '#8f2f1e', dark: '#7a2d1f', flavour: [highway_casing_early, highway_casing_late]}}
+  trunk:     {label: Trunk road,       atlas: road-a, flavour: major, light: '#a8641a', dark: '#e2a050', opacity: .85, width: [[3, .6], [8, 1.3], [12, 2.6]],
+              casing: {light: '#7d4a12', dark: '#6b4412', flavour: [major_casing_early, major_casing_late]}}
+  primary:   {label: Primary road,     flavour: minor_a,   light: '#8c7416', dark: '#d8c05a', width: [[6, .5], [10, 1.2], [14, 2.4]],
+              casing: {light: '#6b5810', dark: '#5c4e12', flavour: [minor_casing]}}
+  secondary: {label: Secondary road,   atlas: road-b, flavour: minor_b, light: '#566318', dark: '#b5c46a', opacity: .85, width: [[6, .4], [10, 1.1], [14, 2]]}
+  tertiary:  {label: Tertiary road,    flavour: other,     light: '#6d6d6d', dark: '#a9a9a9', width: [[9, .4], [12, .9], [15, 1.6]]}
+  link:      {label: Slip road,        flavour: link,      light: '#a05a47', dark: '#d9937f', width: [[11, .6], [14, 1.4]],
+              casing: {light: '#7d4636', dark: '#6b3a2c', flavour: [link_casing]}}
+  track:     {label: Track,            flavour: minor_service, light: '#8a6a4a', dark: '#b79c7e', dash: [3, 2], width: [[11, .5], [14, 1.1]]}
+  rail:      {label: Railway,          flavour: railway,   light: '#4d535a', dark: '#9aa3ab', dash: [4, 2], width: [[6, .6], [10, 1.1], [14, 1.8]]}
+  pipeline:  {label: Pipeline,         light: '#7b4f9d', dark: '#b794d4', dash: [1, 2], width: [[5, .8], [10, 1.4]]}
+  ferry:     {label: Ferry route,      light: '#2e6ea8', dark: '#6ba3d9', dash: [2, 2], width: [[4, .8], [10, 1.4]]}
+  route:     {label: Route,            light: '#b04a46', dark: '#e58a86', dash: [5, 2], width: [[4, 1.2], [10, 2.2]]}
+  river:     {label: River,            atlas: river-a, light: '#2f7ca3', dark: '#4f9fc7', width: [[3, 1.6], [8, 2.6], [12, 3.8]]}
+  stream:    {label: Stream,           atlas: river-b, light: '#3f8cae', dark: '#5aa9cf', width: [[5, 1], [8, 1.5], [12, 2.4]]}
+  border:    {label: Country border,   atlas: adm0, flavour: boundaries, light: '#7a4b8c', dark: '#c48ab5', width: 1.4, dash: [6, 2, 1, 2]}
+  region:    {label: Region border,    atlas: adm1, flavour: region,     light: '#876b8f', dark: '#a98bb0', width: 1.1, dash: [3, 2]}
+  district:  {label: District border,  atlas: adm2, flavour: district,   light: '#8a7a90', dark: '#8a7d92', width: .8, dash: [1, 2]}
+  maritime:  {label: Maritime border,  atlas: eez,  light: '#2f7ca3', dark: '#4f9fc7', width: 1.2, dash: [6, 2, 1, 2]}
+
+areas:
+  land:       {label: Land,             atlas: land,  flavour: earth,
+               light: {fill: '#f2efe9'}, dark: {fill: '#1b1f22'}}
+  water:      {label: Water,            atlas: water, flavour: water,
+               light: {fill: '#aad3df', outline: '#7fb0c4'}, dark: {fill: '#101d27', outline: '#2c5266'}}
+  builtup:    {label: Built-up area,    flavour: buildings,
+               light: {fill: '#d9d0c9', outline: '#b5a79c'}, dark: {fill: '#2a2f33', outline: '#454c52'}}
+  industrial: {label: Industrial area,  flavour: industrial,
+               light: {fill: '#e0dcd3', outline: '#bdb6a8'}, dark: {fill: '#25292b', outline: '#3d4347'}}
+  park:       {label: Park,             flavour: [park_a, park_b],
+               light: {fill: '#cde8b8', outline: '#a4c98a'}, dark: {fill: '#1d2b1f', outline: '#335338'}}
+  protected:  {label: Protected area,   flavour: [wood_a, wood_b],
+               light: {fill: '#b6d9a0', outline: '#7fae66'}, dark: {fill: '#18281b', outline: '#2d4d33'}}
+  scrub:      {label: Scrub,            flavour: [scrub_a, scrub_b],
+               light: {fill: '#dde6c4', outline: '#bcc99a'}, dark: {fill: '#222a1f', outline: '#3a4a35'}}
+  desert:     {label: Desert,           flavour: [sand, beach],
+               light: {fill: '#efe0bb', outline: '#d6c18c'}, dark: {fill: '#2e2a1d', outline: '#4d4630'}}
+  ice:        {label: Ice and snow,     flavour: glacier,
+               light: {fill: '#f7fafb', outline: '#cddde3'}, dark: {fill: '#2b3438', outline: '#47555b'}}
+  military:   {label: Military area,    flavour: military,
+               light: {fill: '#e6d3cf', outline: '#c08f87'}, dark: {fill: '#2e2224', outline: '#5a3a3d'}}
+  campus:     {label: Campus,           flavour: [school, hospital],
+               light: {fill: '#ead9e3', outline: '#c9a5ba'}, dark: {fill: '#2a2230', outline: '#493a55'}}
+  airport:    {label: Airport area,     flavour: [aerodrome, runway],
+               light: {fill: '#dcdde8', outline: '#a9abc4'}, dark: {fill: '#23252f', outline: '#3d4152'}}
+
+points:
+  role.footprint:    {label: Footprint,    group: Fixed,     icon: tabler-polygon,          role: footprint}
+  role.boundary:     {label: Boundary,     group: Areas,     icon: tabler-fence,            role: boundary}
+  role.building:     {label: Building,     group: Fixed,     icon: tabler-building,         role: building}
+  role.grounds:      {label: Grounds,      group: Areas,     icon: tabler-trees,            role: grounds}
+  role.entrance:     {label: Entrance,     group: Fixed,     icon: tabler-door-enter,       role: entrance}
+  role.access:       {label: Access,       group: Transport, icon: tabler-road,             role: access}
+  role.location:     {label: Location,     group: Fixed,     icon: tabler-map-pinned,       role: location}
+  role.seat:         {label: Seat,         group: Fixed,     icon: tabler-building-skyscraper, role: seat}
+  role.jurisdiction: {label: Jurisdiction, group: Admin,     icon: tabler-map-2,            role: jurisdiction}
+  role.base:         {label: Base,         group: Transport, icon: tabler-home-shield,      role: base}
+  role.route:        {label: Route,        group: Transport, icon: tabler-route,            role: route}
+  role.residence:    {label: Residence,    group: Fixed,     icon: tabler-home,             role: residence}
+  role.born:         {label: Born,         group: Fixed,     icon: tabler-baby-carriage,    role: born}
+  role.died:         {label: Died,         group: Fixed,     icon: tabler-grave-2,          role: died}
+  role.buried:       {label: Buried,       group: Fixed,     icon: tabler-cross,            role: buried}
+  role.work:         {label: Work location, group: Fixed,    icon: tabler-briefcase,        role: work}
+  role.detention:    {label: Place of detention, group: Fixed, icon: tabler-prison,         role: detention}
+  role.event:        {label: Event,        group: Fixed,     icon: tabler-calendar-event,   role: event}
+  role.home:         {label: Home,         group: Admin,     icon: tabler-flag,             role: home}
+  role.posting:      {label: Posting,      group: Admin,     icon: tabler-world-pin,        role: posting}
+  role.label:        {label: Label point,  group: Fixed,     icon: tabler-tag,              role: label}
+  role.site:         {label: Site,         group: Fixed,     icon: tabler-building-factory, role: site}
+  role.takeoff:      {label: Take-off,     group: Mobile,    icon: tabler-plane-departure,  role: takeoff}
+  role.landing:      {label: Landing,      group: Mobile,    icon: tabler-plane-arrival,    role: landing}
+  role.stopover:     {label: Stopover,     group: Mobile,    icon: tabler-clock-pause,      role: stopover}
+  role.departure:    {label: Departure,    group: Mobile,    icon: tabler-door-exit,        role: departure}
+  role.portcall:     {label: Port call,    group: Mobile,    icon: tabler-building-lighthouse, role: portcall}
+  role.arrival:      {label: Arrival,      group: Mobile,    icon: tabler-map-pin-down,     role: arrival}
+  role.anchorage:    {label: Anchorage,    group: Mobile,    icon: tabler-anchor,           role: anchorage}
+  role.aboard:       {label: Aboard,       group: Mobile,    icon: tabler-armchair,         role: aboard}
+
+  kind.adm0:      {label: Country,       group: Admin,     icon: tabler-world,               kind: adm0}
+  kind.adm1:      {label: Region,        group: Admin,     icon: tabler-map-2,               kind: adm1}
+  kind.adm2:      {label: District,      group: Admin,     icon: tabler-map,                 kind: adm2}
+  kind.city:      {label: City,          group: Admin,     icon: tabler-buildings, kind: city}
+  kind.building:  {label: Building,      group: Fixed,     icon: tabler-building,            kind: building}
+  kind.office:    {label: Office,        group: Fixed,     icon: tabler-briefcase-2,           kind: office}
+  kind.home:      {label: Home,          group: Fixed,     icon: tabler-home-2,                kind: home}
+  kind.local:     {label: Local,         group: Fixed,     icon: tabler-focus-2,    kind: local}
+  kind.estate:    {label: Estate,        group: Fixed,     icon: tabler-building-estate,     kind: estate}
+  kind.embassy:   {label: Embassy,       group: Fixed,     icon: tabler-flag-3,                kind: embassy}
+  kind.address:   {label: Address,       group: Fixed,     icon: tabler-mailbox,             kind: address}
+  kind.site:      {label: Site,          group: Fixed,     icon: tabler-building-factory-2,  kind: site}
+  kind.airport:   {label: Airport,       group: Transport, icon: tabler-building-airport,    kind: airport}
+  kind.airstrip:  {label: Airstrip,      group: Transport, icon: tabler-windsock,            kind: airstrip}
+  kind.helipad:   {label: Helipad,       group: Transport, icon: tabler-helicopter-landing,  kind: helipad}
+  kind.port:      {label: Port,          group: Transport, icon: tabler-building-lighthouse,              kind: port}
+  kind.route:     {label: Route,         group: Transport, icon: tabler-route,               kind: route}
+  kind.vessel:    {label: Vessel,        group: Mobile,    icon: tabler-ship,                kind: vessel}
+  kind.plane:     {label: Plane,         group: Mobile,    icon: tabler-plane,               kind: plane}
+  kind.nearby:    {label: Nearby,        group: Areas,     icon: tabler-map-search,               kind: nearby}
+  kind.radius:    {label: Radius,        group: Areas,     icon: tabler-circle-dashed,       kind: radius}
+  kind.selection: {label: Selection,     group: Areas,     icon: tabler-lasso,               kind: selection}
+
+  place.capital:        {label: Capital,            group: Admin,     icon: tabler-star,                  osm: 'place=city + capital=yes'}
+  place.city:           {label: City,               group: Admin,     icon: tabler-building-skyscraper,   osm: 'place=city'}
+  place.town:           {label: Town,               group: Admin,     icon: tabler-building-community,    osm: 'place=town'}
+  place.village:        {label: Village,            group: Admin,     icon: tabler-building-cottage,      osm: 'place=village'}
+  place.government:     {label: Government building, group: Admin,    icon: tabler-building-arch,         osm: 'office=government'}
+  place.border:         {label: Border crossing,    group: Admin,     icon: tabler-barrier-block,         osm: 'barrier=border_control'}
+  place.embassy:        {label: Embassy or consulate, group: Admin,   icon: tabler-flag-3,                osm: 'amenity=embassy'}
+  place.palace:         {label: Palace or residence, group: Fixed,    icon: tabler-building-castle,       osm: 'historic=castle'}
+  place.military:       {label: Military base,      group: Fixed,     icon: tabler-building-fortress,     osm: 'military=base'}
+  place.prison:         {label: Prison,             group: Fixed,     icon: tabler-prison,                osm: 'amenity=prison'}
+  place.university:     {label: Campus or university, group: Fixed,   icon: tabler-school,                osm: 'amenity=university'}
+  place.hospital:       {label: Hospital,           group: Fixed,     icon: tabler-building-hospital,     osm: 'amenity=hospital'}
+  place.office:         {label: Office,             group: Fixed,     icon: tabler-briefcase,             osm: 'building=office'}
+  place.house:          {label: Home,               group: Fixed,     icon: tabler-home,                  osm: 'building=house'}
+  place.landmark:       {label: Landmark,           group: Fixed,     icon: tabler-tower,                 osm: 'man_made=tower + tourism=attraction'}
+  place.monument:       {label: Monument,           group: Fixed,     icon: tabler-building-monument,     osm: 'historic=monument'}
+  place.stadium:        {label: Stadium,            group: Fixed,     icon: tabler-building-stadium,      osm: 'leisure=stadium'}
+  place.mosque:         {label: Mosque,             group: Fixed,     icon: tabler-building-mosque,       osm: 'amenity=place_of_worship + religion=muslim'}
+  place.church:         {label: Church,             group: Fixed,     icon: tabler-building-church,       osm: 'amenity=place_of_worship + religion=christian'}
+  place.temple:         {label: Temple or shrine,   group: Fixed,     icon: tabler-torii,                 osm: 'amenity=place_of_worship + religion=buddhist|hindu|shinto'}
+  place.oilfield:       {label: Oil field,          group: Fixed,     icon: tabler-barrel,                osm: 'landuse=oil_field (man_made=petroleum_well)'}
+  place.refinery:       {label: Refinery,           group: Fixed,     icon: tabler-building-factory-2,    osm: 'industrial=oil + man_made=works'}
+  place.mine:           {label: Mine,               group: Fixed,     icon: tabler-pick,                  osm: 'landuse=quarry + man_made=mineshaft'}
+  place.powerplant:     {label: Power plant,        group: Fixed,     icon: tabler-bolt,                  osm: 'power=plant'}
+  place.windfarm:       {label: Wind farm,          group: Fixed,     icon: tabler-building-wind-turbine, osm: 'generator:source=wind'}
+  place.dam:            {label: Dam,                group: Fixed,     icon: tabler-waves-electricity,     osm: 'waterway=dam'}
+  place.factory:        {label: Factory,            group: Fixed,     icon: tabler-building-factory,      osm: 'man_made=works'}
+  place.mast:           {label: Communications mast, group: Fixed,    icon: tabler-building-broadcast-tower, osm: 'man_made=mast'}
+  place.fuel:           {label: Fuel station,       group: Fixed,     icon: tabler-gas-station,           osm: 'amenity=fuel'}
+  place.lighthouse:     {label: Lighthouse,         group: Fixed,     icon: tabler-building-lighthouse,   osm: 'man_made=lighthouse'}
+  place.airport:        {label: Airport,            group: Transport, icon: tabler-building-airport,      osm: 'aeroway=aerodrome'}
+  place.airstrip:       {label: Airstrip,           group: Transport, icon: tabler-windsock,              osm: 'aeroway=airstrip'}
+  place.helipad:        {label: Helipad,            group: Transport, icon: tabler-helicopter-landing,    osm: 'aeroway=helipad'}
+  place.port:           {label: Port or harbour,    group: Transport, icon: tabler-anchor,                osm: 'harbour=yes'}
+  place.ferry:          {label: Ferry terminal,     group: Transport, icon: tabler-ferry,                 osm: 'amenity=ferry_terminal'}
+  place.station:        {label: Railway station,    group: Transport, icon: tabler-train,                 osm: 'railway=station'}
+  place.bus:            {label: Bus station,        group: Transport, icon: tabler-bus,                   osm: 'amenity=bus_station'}
+  place.bridge:         {label: Bridge,             group: Transport, icon: tabler-building-bridge-2,     osm: 'man_made=bridge'}
+  place.tunnel:         {label: Tunnel,             group: Transport, icon: tabler-building-tunnel,       osm: 'tunnel=yes'}
+  place.park:           {label: Park,               group: Areas,     icon: tabler-trees,                 osm: 'leisure=park'}
+  place.reserve:        {label: Protected area,     group: Areas,     icon: tabler-leaf,                  osm: 'boundary=protected_area'}
+  place.desert:         {label: Desert,             group: Areas,     icon: tabler-cactus,                osm: 'natural=desert'}
+  place.mountain:       {label: Mountain,           group: Areas,     icon: tabler-mountain,              osm: 'natural=peak'}
+  place.glacier:        {label: Glacier,            group: Areas,     icon: tabler-iceberg,               osm: 'natural=glacier'}
+  place.restricted:     {label: Restricted area,    group: Areas,     icon: tabler-shield-lock,           osm: 'access=no + military=danger_area'}

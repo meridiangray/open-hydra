@@ -10,17 +10,20 @@ description: >-
 
   | Kind | Key | Value | Meaning |
   |---|---|---|---|
-  | `merge` | `merge-<16 hex>` | `confirmed` or `rejected`, or `{status, basis}` | two records are, or are not, one entity |
-  | `place` | `place-<16 hex>` | as `merge` | a record is, or is not, placed under another |
+  | `mrg` | `mrg-<16 hex>` | `confirmed` or `rejected`, or `{status, basis}` | two records are, or are not, one entity |
+  | `cnt` | `cnt-mrg-<16 hex>` | as `mrg` | a rejected merge the build joined anyway through other links |
+  | `plu` | `plu-<16 hex>`, or `plu-H-<child body>-<parent body>` between two Hs | as `mrg` | a record is, or is not, placed under another |
   | `ref` | `ref-<16 hex>` | a record id, or `none` | what an ambiguous or unresolved reference means |
-  | `cap` | `cap-<record id>` (archive) or `cap-H-<body>` (universe) | one of the entity's names | the caption shown |
-  | `stub` | `stub-<slug>` | a schema name | a name no record has becomes one entity |
+  | `cap` | archive (`.hydra/review/`): `cap-<record id>` or `cap-H-<body>` (written by `answer` when the node has an H); universe (`universe/review/verdicts.yaml`): `cap-<body>`, a bare H body | one of the entity's names | the caption shown |
+  | `stb` | `stb-<slug>` | a schema name | a name no record has becomes one entity |
+  | `dat` | `dat-<record id>.<property>` | `unknown` | a missing date nobody could give, not asked again |
   | `geo` | `geo-H-<body>` | comma list of location ids, or `auto` | the primary geometry a person chose |
   | `loc` | `loc-<id>` | a Place H, a candidate number or `none` | what an unresolved place name means (draft) |
   | `site` | `site-<id>` | `confirmed` or `rejected` | a proposed GeoLink (draft) |
   | `wd` | `wd-H-<body>` | a Wikidata item `Q<digits>` or `none` | which item is this entry (draft) |
-  | `arch` | `arch-H-<body>` | `{<archetype id>: yes or no}` | whether an entry is of an archetype (lives in `universe/review/verdicts.yaml`; format 2 kept it in `universe/review/archetypes.yaml`, which `hydra-ctl upgrade` folds in) |
+  | `arc` | `arc-H-<body>` | `{<archetype id>: yes or no}` | whether an entry is of an archetype (lives in `universe/review/verdicts.yaml`) |
   | `sug` | `sug-<body>.<id>` | `rejected` | a suggestion the person turned down |
+  | `hdn` | `hdn-<body>.<ledger id>` | `rejected` | what an enrichment added, kept off the page (the data stays) |
   | `end` | `end-<relationship record id>` | `{end: YYYY[-MM[-DD]], basis: <kind>:<id>}`, `{state: holds}` or `{state: unknown}` | where an Occupancy, Employment or Membership with a start and no end stopped: a judgement, built as an inferred end, never as a stated `endDate` |
 
 
@@ -29,24 +32,27 @@ description: >-
 type: object
 additionalProperties: false
 propertyNames:
-  pattern: '^(merge|place|ref|cap|stub|geo|loc|site|wd|arch|sug|end)-.+$'
-  x-message: "is not a decision key (merge-, place-, ref-, cap-, stub-, geo-, loc-, site-, wd-, arch-, sug- or end-)"
+  pattern: '^(mrg|plu|cnt|ref|cap|stb|dat|geo|loc|site|wd|arc|sug|hdn|end)-.+$'
+  x-message: "is not a decision key (mrg-, plu-, cnt-, ref-, cap-, stb-, dat-, geo-, loc-, site-, wd-, arc-, sug-, hdn- or end-)"
 patternProperties:
-  '^(merge|place)-[0-9a-f]{16}$': {$ref: "#/$defs/status"}
+  '^(mrg|plu|cnt-mrg)-[0-9a-f]{16}$': {$ref: "#/$defs/status"}
+  '^plu-H-[0-9a-hjkmnp-tv-z]{12}-[0-9a-hjkmnp-tv-z]{12}$': {$ref: "#/$defs/status"}
   '^ref-[0-9a-f]{16}$': {type: string, minLength: 1}
   '^cap-.+$': {type: string, minLength: 1}
-  '^stub-.+$': {type: string, pattern: '^[A-Z][A-Za-z0-9]*$'}
+  '^stb-.+$': {type: string, pattern: '^[A-Z][A-Za-z0-9]*$'}
+  '^dat-.+$': {const: unknown}
   '^geo-H-[0-9a-hjkmnp-tv-z]{12}$': {type: string, minLength: 1}
   '^loc-.+$': {type: string, minLength: 1}
   '^site-.+$': {$ref: "#/$defs/status"}
   '^wd-H-[0-9a-hjkmnp-tv-z]{12}$':
     type: string
     pattern: '^(Q[0-9]+|none)$'
-  '^arch-H-[0-9a-hjkmnp-tv-z]{12}$':
+  '^arc-H-[0-9a-hjkmnp-tv-z]{12}$':
     type: object
     propertyNames: {pattern: '^[a-z0-9][a-z0-9-]*$'}
     additionalProperties: {enum: ["yes", "no"]}
   '^sug-[0-9a-hjkmnp-tv-z]{12}\..+$': {const: rejected}
+  '^hdn-[0-9a-hjkmnp-tv-z]{12}\..+$': {const: rejected}
   '^end-.+$':
     oneOf:
       - type: object

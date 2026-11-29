@@ -21,11 +21,16 @@ def year(value) -> int | None:
 
 
 def bounds(value):
-    """One date string -> (first day, last day) as ISO strings, or None."""
+    """One date string -> (first day, last day) as ISO strings, or None. A string that is no date (a year range
+    `1868-1872`, `1868-72`, an impossible month or day such as `1870-13`) is None, never an error."""
     m = _RE.match(str(value or "").strip())
     if not m:
         return None
     y, mo, d = m.groups()
+    if int(y) < 1 or (mo and not 1 <= int(mo) <= 12):
+        return None
+    if d and not 1 <= int(d) <= calendar.monthrange(int(y), int(mo))[1]:
+        return None
     if d:
         return f"{y}-{mo}-{d}", f"{y}-{mo}-{d}"
     if mo:

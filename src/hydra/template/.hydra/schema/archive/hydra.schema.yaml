@@ -22,7 +22,8 @@ properties:
   format:
     description: >-
       The archive format number: the one authoritative stamp. A hydra refuses an archive whose format is newer than
-      its own. Format 3 stamps it here only (format 2 also wrote it into `collections/manifest.json` and `.hydra/parsed/build.yaml`).
+      its own, and an older one until `hydra-ctl upgrade` moves it to the format this hydra writes (4: short decision keys,
+      media named by their hash, the H change log). Stamped here only.
     type: integer
     minimum: 1
     x-message: "is not an archive format number (a whole number from 1)"
@@ -92,11 +93,14 @@ properties:
       required: [collections]
       properties:
         title: {type: string}
+        description:
+          description: A few lines about the group, shown on the Collections page under its title.
+          type: string
         collections:
           type: array
           items: {type: string}
-      x-message: "a group is {title: text, collections: [collection, ...]} and nothing else"
-    x-message: "must be a mapping of group to {title, collections: [...]}"
+      x-message: "a group is {title: text, description: text, collections: [collection, ...]} and nothing else"
+    x-message: "must be a mapping of group to {title, description, collections: [...]}"
 $defs:
   collection:
     description: One collection's settings.
@@ -113,7 +117,7 @@ $defs:
         x-message: "icon is an icon-library name such as tabler:folder"
       prefix:
         description: >-
-          The id prefix this collection's records get (format 2 kept it in `collections/manifest.json`). Absent: the
+          The id prefix this collection's records get. Absent: the
           archive's `prefix`, else one made from the collection's name. The list of collections the last build read,
           with each one's file, prefix and record count, is `.hydra/parsed/collections.json` (derived).
         type: string

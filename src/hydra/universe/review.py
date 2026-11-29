@@ -20,6 +20,12 @@ def _built(root) -> dict:
     return {r["body"]: r for r in layer.read_parsed(root, "canon.jsonl")}
 
 
+def last_build(root) -> dict | None:
+    """{body: parsed canon row} of the last universe build; None when there is none (records/keeping.py judges by it)."""
+    from pathlib import Path
+    return _built(root) if (Path(root) / layout.UNIVERSE_PARSED / "canon.jsonl").is_file() else None
+
+
 def resolve(built: dict, ref: str) -> str:
     """An H, a bare body or a record ref -> the body of the live H holding it."""
     if hid.is_h(ref):
@@ -54,7 +60,7 @@ def merge(root, a: str, b: str, *, by: str = "", source: str = "") -> str:
     if gone in rows:                     # a promised H is never dropped: it now points at the survivor
         rows[gone]["redirect"] = keep
         rows[gone]["not"] = [x for x in rows[gone].get("not") or [] if x != keep]
-    table.save(root, rows)
+    table.save(root, rows, why={keep: ("merge", gone)})
     return keep
 
 
@@ -67,7 +73,7 @@ def reject(root, a: str, b: str, *, by: str = "", source: str = "") -> tuple[str
         row = table.promote(rows, x, "d", anchor=built[x]["anchor"], members=built[x]["members"],
                             title=built[x].get("title", ""), by=by, source=source)
         row["not"] = sorted(set(row.get("not") or []) | {y})
-    table.save(root, rows)
+    table.save(root, rows, why={ba: ("reject", bb), bb: ("reject", ba)})
     return ba, bb
 
 
@@ -91,7 +97,7 @@ def split(root, h: str, records: list[str], *, by: str = "") -> tuple[str, str]:
     other = table.promote(rows, new, "d", anchor=new_anchor, members=sorted(refs), by=by)
     keep["not"] = sorted(set(keep.get("not") or []) | {new})
     other["not"] = sorted(set(other.get("not") or []) | {body})
-    table.save(root, rows)
+    table.save(root, rows, why={body: ("split", new), new: ("split", body)})
     return body, new
 
 
@@ -151,6 +157,10 @@ def publish_pinned(root, records, *, by: str = "") -> int:
 
 
 def caption(root, h: str, text: str | None) -> str:
+    """A universe caption pin `cap-<body>`, kept as `records/entities.keep` keeps a body (that layer sits above this
+    one): the live H, through the build's redirects, published first when the build only computed it."""
     body = resolve(_built(root), h)
+    if text is not None:
+        body = publish_one(root, body, by="caption")
     layer.set_pin(root, f"cap-{body}", text)
     return body

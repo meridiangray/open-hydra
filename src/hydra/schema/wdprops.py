@@ -2,8 +2,13 @@
 Hydra writes (Labelling, the Wikidata import) carries `_meta.wd` and lines up with Wikidata.
 
     code(field, schema=None, root=None) -> "P27" | None     `GeoLink.seat`, `nationality`, `Membership.organization`...
-    table(root=None)                    -> {key: "P…"}        the inverse of .hydra/rules/wikidata.yaml, plus EXTRA
+    table(root=None)                    -> {key: "P…"}        the Wikidata layer, with the inverse of rules/wikidata.yaml on top
     stamp(rec, field, schema=None, root=None) -> the code    sets rec["_meta"]["wd"][field] and returns it (None: no code)
+
+The table is the Wikidata layer's `properties` as wdlayer.load lays it down (.hydra/schema/wikidata/properties.yaml:
+the one hydra ships, then the archive's own on top), and on top of that the inverse of the import map
+(.hydra/rules/wikidata.yaml, the archive's own else the shipped one): a field the map fills from a property takes that property's code, which may add to the layer or
+override it. A code added to the shipped layer reaches every archive, its own copy made before or not.
 
 `_meta.wd` is a mapping from the record's field to its code, the way `_meta.approx` maps a field to its qualifier:
 a property claim keys it by the property (`{nationality: P27}`), a relationship record by the field that holds the
@@ -11,33 +16,19 @@ other end (`{organization: P463}`), a geo link by `location`. A key is `Schema.f
 """
 from __future__ import annotations
 
+from hydra.archive import yamlcache
+from hydra.schema import wdlayer
 from hydra.wikidata import mapping
-
-# what wikidata.yaml does not read (it maps Wikidata into fields; these are fields Labelling writes that it lacks)
-EXTRA = {
-    "country": "P17", "nationality": "P27", "citizenship": "P27", "jurisdiction": "P1001", "parent": "P749",
-    "subsidiary": "P355", "Membership.organization": "P463", "Employment.employer": "P108", "Occupancy.post": "P39",
-    "GeoLink.seat": "P159", "GeoLink.location": "P131", "GeoLink.residence": "P551", "GeoLink.born": "P19",
-    "GeoLink.died": "P20", "GeoLink.buried": "P119", "GeoLink.jurisdiction": "P1001", "GeoLink.country": "P17",
-    "GeoLink.work": "P937", "GeoLink.detention": "P2632", "mainCountry": "P495",
-    "GeoLink.base": "P504", "GeoLink.event": "P276", "GeoLink.posting": "P131",
-    "Ownership.owner": "P127", "Event.involved": "P710", "Event.organizer": "P664",
-}
-
 
 _TABLES: dict = {}
 
 
 def table(root=None) -> dict[str, str]:
-    """{field or Schema.field: code}: the inverse of the Wikidata map (the archive's own, else the shipped one) plus
-    EXTRA. A field two codes claim in different schemas stays under `Schema.field` only. Built once per version of
-    the map file (its size and time): an entry page asks for it once per property."""
-    f = mapping.path(root)
-    try:
-        st = f.stat()
-        key = (str(f), st.st_size, st.st_mtime_ns)
-    except OSError:
-        return _table(root)
+    """{field or Schema.field: code}: the Wikidata layer with the inverse of the Wikidata map on top. In the map, a field
+    two codes claim in different schemas stays under `Schema.field` only. Built once per version of every file read
+    (each one's size and time, or its absence): an entry page asks for it once per property."""
+    key = tuple((str(f), (st.st_size, st.st_mtime_ns) if st else None)
+                for f in (*wdlayer.files(root, ("properties",)), mapping.path(root)) for st in (yamlcache.stat(f),))
     got = _TABLES.get(key)
     if got is None:
         if len(_TABLES) > 16:
@@ -47,7 +38,11 @@ def table(root=None) -> dict[str, str]:
 
 
 def _table(root=None) -> dict[str, str]:
-    rules = mapping.load(root)
+    return {**wdlayer.load(root, classes=False)["properties"], **inverse(mapping.load(root))}
+
+
+def inverse(rules: dict) -> dict[str, str]:
+    """The Wikidata map read backwards, {field or Schema.field: code} (`mapping.load`'s shape in)."""
     seen: dict[str, set[str]] = {}
     out: dict[str, str] = {}
     for sname, props in {"": rules["common"], **rules["properties"]}.items():
@@ -66,7 +61,7 @@ def _table(root=None) -> dict[str, str]:
             link = next((k for k, v in spec.items() if v == "{value}"), None)
             if link and spec.get("schema") in ("Membership", "Employment"):
                 out.setdefault(f"{spec['schema']}.{link}", pid)
-    return {**EXTRA, **out}
+    return out
 
 
 def code(field: str, schema: str | None = None, root=None) -> str | None:

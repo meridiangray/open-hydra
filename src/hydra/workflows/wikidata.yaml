@@ -1,0 +1,76 @@
+name: wikidata
+title: Match the entities a run created to Wikidata, and answer those questions when the person lets you
+use_when: >-
+  A run has added people, companies or places and you want each one matched to its Wikidata item. The pass searches
+  Wikidata once per entity and puts its candidates to the person as a question. With Answer questions on (the task
+  authorizes wikidata_decide), you answer them yourself from the kept sources: accept the item that fits, reject all
+  when none fits, leave only a split case. Merges and parents are the assemble workflow's.
+guides: [rules, sources, identity, wikidata]
+authorize: [wikidata_sweep, wikidata_decide]
+blocks:
+  A:
+    title: Before you start
+    steps:
+      - code: A1
+        text: Know the run's collections
+        tool: collections
+        do: >-
+          Call collections and note the collections the person named (the run's own). These are the only entities you
+          work on. Do not touch entities outside them.
+        done: The run's collections are listed with their record counts.
+        stop: The person did not name collections. Ask which.
+      - code: A2
+        text: Take the baseline
+        tool: universe_build
+        do: Call universe_build, then open_questions. Note how many questions are open now.
+        done: The count of open questions is in the result.
+  S:
+    title: The Wikidata pass
+    steps:
+      - code: S1
+        text: Preview the pass
+        tool: wikidata_sweep
+        do: >-
+          wikidata_sweep(collections=[the run's collections]) without confirm. It names every person, company and
+          place of those collections with no Wikidata key (no sample). Nothing is asked of Wikidata yet.
+        done: The number of entities to match is in the result.
+      - code: S2
+        text: Run the pass
+        tool: wikidata_sweep
+        do: >-
+          wikidata_sweep(collections=[...], confirm=true): each of those entities is searched on Wikidata once, and
+          its candidates (the one named exactly so first) become one Review question with one-click options. A name
+          is never proof: even the one exact item is a question.
+        done: What was asked, and what Wikidata had no candidate for, are in the result by count and by name.
+      - code: S3
+        text: Count what is left
+        tool: wikidata_sweep
+        verify: links_left
+        do: >-
+          Tick this step with the counts from S2. The task counts the entities of the run that no pass handled yet: it
+          must be 0. If it is not, run wikidata_sweep(confirm=true) again.
+        done: "entities left unhandled = 0"
+  W:
+    title: Answer questions
+    steps:
+      - code: W1
+        text: Answer each Wikidata question
+        tool: wikidata_decide
+        do: >-
+          Only when the task's `authorized` names wikidata_decide (the person turned Answer questions on); otherwise
+          skip this step with the reason "the questions wait for the person". For each question S2 asked, call
+          wikidata_decide(id) to see its candidates and what the archive says, then read the entity's kept sentences
+          with read_source. Accept a candidate when its label, description and facts (dates, places, roles) fit what
+          the source says: wikidata_decide(id, verdict="accept", qid=..., quote=..., source=..., confirm=true). Reject
+          every candidate when none fits: verdict="reject" with the quote that rules them out. Leave it open only
+          when the evidence is split: verdict="leave" with why. guide("wikidata") says how to judge.
+        done: Each question is accepted, rejected or left, with the counts and the left ones by name in the result.
+        stop: A candidate fits but the source names two people of that name. Leave it for the person.
+  Q:
+    title: Close
+    steps:
+      - code: Q1
+        text: Build and look again
+        tool: universe_build
+        do: Call universe_build and open_questions. Compare with the baseline in A2.
+        done: The new count of open questions, and what was matched, rejected and left, are in the result.

@@ -12,15 +12,17 @@ from hydra.wiki.look import assets
 
 def subject(c: dict) -> str | None:
     """The entity (H body) a card is about: an archetype card's entry, an end's or a date's person. Duplicates, Mentions and
-    Places name records, not entities yet."""
-    return (c.get("ent") or {}).get("body") if c.get("type") == "arch" else (c.get("who") or {}).get("h") if c.get("type") in ("end", "date") else None
+    Places name records, not entities yet. A question an agent asked: the first entity among its records."""
+    if c.get("type") in ("arch", "ask"):
+        return (c.get("ent") or {}).get("body")
+    return (c.get("who") or {}).get("h") if c.get("type") in ("end", "date") else None
 
 
 def model(wiki, cards: list[dict]) -> dict:
     """The right column's entities: those the open questions are about, with what its Filter reads (type, collections, groups)."""
     of, names = radial.memberships(wiki)
     for c in cards:                       # BE3: a question belongs to the collections of its entities and records
-        keys = [(c.get(k) or {}).get("id") for k in ("a", "b")] + [c.get("key")]
+        keys = [(c.get(k) or {}).get("id") for k in ("a", "b")] + [c.get("key")] + [r.get("id") for r in c.get("recs") or ()]
         found = [subject(c)] + [wiki.body_of_record(k) for k in keys if k]
         c["col"] = sorted({i for b in found if b in wiki.pages for i in of(b)["c"]})
     bodies = sorted({b for c in cards if (b := subject(c)) and b in wiki.pages})

@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import html
 
-from hydra.schema import dates, vocab
-from hydra.wiki.views import methods as views
+from hydra.schema import dates, loader as hschema, vocab
+from hydra.wiki.views import methods as views, pagectx
 from hydra.wiki.look import icons
 
 e = html.escape
@@ -35,7 +35,7 @@ def when(r) -> str:
     """A holding's period: "1992–2021", "since 1994" or "until 2007" when one end is not recorded, else its date."""
     a, b = r.get("startDate"), r.get("endDate")
     if a and b:
-        return views.span(a, b, r.get("approx"))
+        return pagectx.span(a, b, r.get("approx"))
     ap = (r.get("approx") or {})
     a, b = (dates.show(a, ap.get("startDate") or ap.get("date")) if a else a,
             dates.show(b, ap.get("endDate")) if b else b)
@@ -49,6 +49,14 @@ def _status(w, r) -> dict:
 def _former(w, r) -> bool:
     """Over: the record has an end date, or its status is one the vocabulary marks `ended`."""
     return bool(r.get("endDate")) or bool(_status(w, r).get("ended"))
+
+
+def _current(w, r) -> bool:
+    """Held now: not over, and either undated or said to be current. A start with no end is "since <start>", not
+    current: a later owner may have taken over without a record of the end, unless the status says current."""
+    if _former(w, r):
+        return False
+    return not r.get("startDate") or r.get("status") == "current"
 
 
 def _order(w, r) -> tuple:
@@ -122,7 +130,7 @@ def _table(head: list[str], rows: list[str], cls: str = "wikitable") -> str:
             f"{''.join(f'<tr>{x}</tr>' for x in rows)}</table>")
 
 
-def owners(p, c: views.Ctx) -> str:
+def owners(p, c: pagectx.Ctx) -> str:
     rs = c.rels(p, c.reg.roles.OWNERSHIP, "target")
     if not rs:
         return ""
@@ -133,7 +141,7 @@ def owners(p, c: views.Ctx) -> str:
     return "<h2 id=owners>Owners</h2>" + _table(["Owner", "Share", "Status", "Period", "Deal"], rows)
 
 
-def provenance(p, c: views.Ctx) -> str:
+def provenance(p, c: pagectx.Ctx) -> str:
     """An asset's owners in order, as boxes: who held it, when, and the deal. Ordered by the dates the records give;
     nothing between two owners is filled in."""
     rs = c.rels(p, c.reg.roles.OWNERSHIP, "target")
@@ -142,13 +150,13 @@ def provenance(p, c: views.Ctx) -> str:
     boxes = []
     for r in sorted(rs, key=lambda r: _order(c.wiki, r)):
         w = when(r) or "no date recorded"
-        boxes.append(f"<div class='link{' now' if not _former(c.wiki, r) else ''}'><b>{c.a(r)}</b>{c.sup(r['cites'])}"
+        boxes.append(f"<div class='link{' now' if _current(c.wiki, r) else ''}'><b>{c.a(r)}</b>{c.sup(r['cites'])}"
                      f"<div class=meta>{e(w)}</div>{status_chip(c.wiki, r)}</div>")
     return ("<h2 id=provenance>Chain of ownership</h2><div class=chain>" + "<span class=arrow>→</span>".join(boxes)
             + "</div>")
 
 
-def holdings(p, c: views.Ctx) -> str:
+def holdings(p, c: pagectx.Ctx) -> str:
     rs = c.rels(p, c.reg.roles.OWNERSHIP, "source")
     if not rs:
         return ""
@@ -172,14 +180,14 @@ DETAIL_SHOWN = 2
 CODE_TYPES = {"identifier", "imo", "iban", "checksum"}      # values that are codes: set in a fixed-width face
 
 
-def detail(c: views.Ctx, pg: dict) -> str:
+def detail(c: pagectx.Ctx, pg: dict) -> str:
     """What this kind of asset is known by: its schema's own featured properties that the record has (a vessel's flag and
     IMO number, an airplane's registration and operator, a property's address), up to two. Each is a small label with its
     value beside it; a country is its flag and name, a code (an IMO number, a registration) is set as a code."""
     s = pg.get("schema") or ""
-    if s not in views.hschema.SCHEMA:
+    if s not in hschema.SCHEMA:
         return ""
-    res = views.hschema.resolve(s)
+    res = hschema.resolve(s)
     out = []
     for prop in res.get("featured") or []:
         if prop in DETAIL_SKIP or len(out) >= DETAIL_SHOWN:
@@ -188,10 +196,10 @@ def detail(c: views.Ctx, pg: dict) -> str:
         if not vals:
             continue
         defn = res["props"].get(prop) or {}
-        kind = views.STD.kind_of(s, prop, defn.get("type"))
+        kind = pagectx.STD.kind_of(s, prop, defn.get("type"))
         code = defn.get("type") in CODE_TYPES
-        shown = ", ".join(views.country_html(v["value"]) if kind == "country"
-                          else e(views.coded(kind, v["value"]) if kind else str(v["value"])) for v in vals[:2])
+        shown = ", ".join(pagectx.country_html(v["value"]) if kind == "country"
+                          else e(pagectx.coded(kind, v["value"]) if kind else str(v["value"])) for v in vals[:2])
         if prop == "country":                              # a flag and a name say it: no label
             out.append(f"<dd class=solo>{shown}</dd>")
         else:
@@ -203,7 +211,7 @@ def _event_rows(w, tx: str) -> list:
     return w.tx.get(tx, [])
 
 
-def parties(p, c: views.Ctx) -> str:
+def parties(p, c: pagectx.Ctx) -> str:
     if p["schema"] != c.reg.roles.EVENT:
         return ""
     w, out = c.wiki, []
@@ -233,7 +241,7 @@ def parties(p, c: views.Ctx) -> str:
     return "".join(out)
 
 
-def acted_for(p, c: views.Ctx) -> str:
+def acted_for(p, c: pagectx.Ctx) -> str:
     w, out = c.wiki, []
     mine = c.rels(p, c.reg.roles.REPRESENTATION, "source")
     if mine:
@@ -250,7 +258,7 @@ def acted_for(p, c: views.Ctx) -> str:
     return "".join(out)
 
 
-def deals(p, c: views.Ctx) -> str:
+def deals(p, c: pagectx.Ctx) -> str:
     """Every deal this entry's own records (ownership as owner or asset, representation) name."""
     w, seen = c.wiki, {}
     for r in p["relations"]:
@@ -265,7 +273,7 @@ def deals(p, c: views.Ctx) -> str:
     return "<h2 id=deals>Deals</h2>" + _table(["Deal", "Date", "Price", "This entry's part"], rows)
 
 
-def infobox_rows(p, c: views.Ctx) -> list[tuple[str, str]]:
+def infobox_rows(p, c: pagectx.Ctx) -> list[tuple[str, str]]:
     """Rows the infobox adds for ownership: an asset's or company's owners, a deal's date and price."""
     w, out = c.wiki, []
     s = p["schema"]
@@ -277,16 +285,18 @@ def infobox_rows(p, c: views.Ctx) -> list[tuple[str, str]]:
         if parts:
             out.append(("Parties", "<br>".join(c.a(b) for b in sorted(filter(None, parts), key=w.title)[:8])))
         return out
+    # every holding not over: the ones held now as they are, an open-ended one with its "since <start>" (owner, 2026-11-25)
     cur = [r for r in c.rels(p, c.reg.roles.OWNERSHIP, "target") if not _former(c.wiki, r)]
     if cur:
-        top = sorted(cur, key=lambda r: -(pct(r) or 0))[:4]
+        top = sorted(cur, key=lambda r: (not _current(c.wiki, r), -(pct(r) or 0)))[:4]
         out.append(("Owner" if len(cur) == 1 else "Owners", "<br>".join(
             f"{c.a(r)}{' <span class=meta>' + e(str(r['percentage']).rstrip('%')) + '%</span>' if pct(r) is not None else ''}"
+            f"{'' if _current(c.wiki, r) else ' <span class=meta>' + e(when(r)) + '</span>'}"
             f"{' ' + status_chip(w, r) if _status(w, r).get('caveat') else ''}" for r in top)
             + (f"<br><a href='#owners'>all {len(cur)}</a>" if len(cur) > 4 else "")))
     held = c.rels(p, c.reg.roles.OWNERSHIP, "source")
     if held:
-        out.append(("Holdings", f"<a href='#holdings'>{len(held)} recorded</a>"))
+        out.append(("Holdings", "<br>".join(c.a(r) for r in held[:4]) + (f"<br><a href='#holdings'>all {len(held)}</a>" if len(held) > 4 else "")))
     return out
 
 

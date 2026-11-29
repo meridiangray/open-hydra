@@ -5,8 +5,8 @@ findings) and returns HTML or "". `wiki.yaml` `landing:` lists the ones to show,
 
     domains     a card per kind of entry, with its icon and count          schemas
     featured    one entry, chosen by the day                               pages with the most recorded
-    added       the entries the latest changes brought in                  history.describe
-    recent      the last changes, what each did, a link to review it       history.describe
+    added       the entries the latest changes brought in                  history read.describe
+    recent      the last changes, what each did, a link to review it       history read.describe
     explore     a row of portals: each kind of entry and how many           schemas, groups, the years index
     current     posts whose last term is open, and who holds them          Occupancy
     in_office   the same, the six latest appointments (the main page)      Occupancy
@@ -23,12 +23,12 @@ import re
 from collections import Counter
 from datetime import date
 
-from hydra.archive import history
+from hydra.archive.history import store as history, read
 from hydra.wiki.pages import sourcebrowser, archiveconf
-from hydra.wiki.views import methods as views
+from hydra.wiki.views import methods as views, pagectx
 from hydra.wiki.pages import readiness
 from hydra.wiki.look import icons
-from hydra.wiki.views.methods import year
+from hydra.wiki.views.pagectx import year
 
 e = html.escape
 
@@ -127,13 +127,13 @@ def people(w, L) -> str:
     """Faces: the people with a portrait, the most recorded first."""
     def score(b):
         p = w.pages[b]
-        return (len(views.Ctx(w, L, p).rels(p, w.reg_for(p).roles.TENURE, "source")), len(p["citations"]))
-    faces = sorted((b for b in w.listed if views.image(w.pages[b]) and w.pages[b]["schema"] == w.reg_for(w.pages[b]).roles.PERSON),
+        return (len(pagectx.Ctx(w, L, p).rels(p, w.reg_for(p).roles.TENURE, "source")), len(p["citations"]))
+    faces = sorted((b for b in w.listed if pagectx.image(w.pages[b]) and w.pages[b]["schema"] == w.reg_for(w.pages[b]).roles.PERSON),
                    key=lambda b: (-score(b)[0], -score(b)[1], w.title(b)))
     if len(faces) < 3:
         return ""
-    c = views.Ctx(w, L, None)
-    strip = "".join(f"<a href='{L.page(b)}'><img src='{L.asset(views.image(w.pages[b]))}' alt='' loading=lazy>"
+    c = pagectx.Ctx(w, L, None)
+    strip = "".join(f"<a href='{L.page(b)}'><img src='{L.asset(pagectx.image(w.pages[b]))}' alt='' loading=lazy>"
                     f"<span>{e(w.title(b))}</span><span class=meta>{e(c.life(b))}</span></a>" for b in faces[:12])
     n = sum(1 for b in w.listed if w.pages[b]["schema"] == w.reg_for(w.pages[b]).roles.PERSON)
     return (f"<section class='wide panel people'><h2>People <a class=more href='{L.cat('type', 'Person')}'>See all {n:,} →</a></h2>"
@@ -151,24 +151,24 @@ def domains(w, L) -> str:
 
 def _excerpt(w, L, p) -> str:
     """The lead's first paragraph, without its footnote marks (they point into another page)."""
-    lead = views.lead(p, views.Ctx(w, L, p))
+    lead = views.lead(p, pagectx.Ctx(w, L, p))
     m = re.search(r"<p>(.*?)</p>", lead, re.S)
     return re.sub(r"<sup>.*?</sup>", "", m.group(1)) if m else ""
 
 
 def featured(w, L) -> str:
     def score(p) -> int:
-        c = views.Ctx(w, L, p)
-        return (3 if views.image(p) else 0) + min(len(c.rels(p, c.reg.roles.TENURE, "source")), 4) \
+        c = pagectx.Ctx(w, L, p)
+        return (3 if pagectx.image(p) else 0) + min(len(c.rels(p, c.reg.roles.TENURE, "source")), 4) \
             + (1 if any(ci["docs"] or ci["urls"] for ci in p["citations"]) else 0) + (1 if p["lead"] else 0)
     people = [p for p in w.pages.values() if p["schema"] == w.reg_for(p).roles.PERSON
-              and views.Ctx(w, L, p).rels(p, w.reg_for(p).roles.TENURE, "source")]
+              and pagectx.Ctx(w, L, p).rels(p, w.reg_for(p).roles.TENURE, "source")]
     if not people:
         return ""
     top = sorted(people, key=lambda p: (-score(p), p["title"]))[:30]
     p = top[date.today().toordinal() % len(top)]
-    c = views.Ctx(w, L, p)
-    img = f"<img src='{L.asset(views.image(p))}' alt=''>" if views.image(p) else ""
+    c = pagectx.Ctx(w, L, p)
+    img = f"<img src='{L.asset(pagectx.image(p))}' alt=''>" if pagectx.image(p) else ""
     life = c.life(p["body"])
     return (f"<section class=panel><h2>Featured entity</h2><div class='feat'>{img}<div>"
             f"<h3><a href='{L.page(p['body'])}'>{e(w.title(p['body']))}</a>"
@@ -183,7 +183,7 @@ def current(w, L, limit: int = 12, latest: bool = False) -> str:
     for b, p in w.pages.items():
         if p["schema"] != w.reg_for(p).roles.POST:
             continue
-        c = views.Ctx(w, L, p)
+        c = pagectx.Ctx(w, L, p)
         terms = c.holders(b)
         if terms and c.incumbent(terms[-1]):
             rows.append((w.title(b), b, terms[-1]))
@@ -251,7 +251,7 @@ def _short(text: str, n: int = 90) -> str:
 
 
 def changes(w, limit: int = 8) -> list[dict]:
-    """The archive's latest changes, each as `history.describe` puts it, newest first; those that changed
+    """The archive's latest changes, each as `read.describe` (archive/history/read.py) puts it, newest first; those that changed
     no record, id or decision (a rebuild) are left out. Kept on the wiki: a snapshot never changes."""
     try:
         snaps = history.log(w.root, None, limit * 4) if history.enabled(w.root) else []
@@ -262,7 +262,7 @@ def changes(w, limit: int = 8) -> list[dict]:
     for s in snaps:
         if s["id"] not in cache:
             try:
-                cache[s["id"]] = history.describe(w.root, s["id"])
+                cache[s["id"]] = read.describe(w.root, s["id"])
             except (SystemExit, OSError, ValueError, KeyError):
                 cache[s["id"]] = None
         d = cache[s["id"]]

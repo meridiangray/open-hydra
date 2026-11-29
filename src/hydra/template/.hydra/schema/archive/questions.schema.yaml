@@ -1,0 +1,95 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://meridiangray.github.io/open-hydra-schema/archive/questions.schema.yaml
+title: Questions for the person
+description: >-
+  `.hydra/review/questions.yaml`: the questions an agent asked the person because it could not settle them from the
+  source (a check's finding no fix can make). Written by the `ask_person` and `answer_question` operations. Each open
+  question is a card on the wiki's Review page; once answered or dismissed it leaves the queue and stays in this file
+  with what was said. A question's `id` comes from its text, its records and its quote, so asking it again adds
+  nothing.
+type: object
+additionalProperties: false
+properties:
+  questions:
+    type: array
+    items: {$ref: "#/$defs/question"}
+$defs:
+  question:
+    type: object
+    additionalProperties: false
+    required: [id, question]
+    properties:
+      id:
+        description: "`ask-` and twelve hex characters."
+        type: string
+        pattern: '^ask-[0-9a-f]{12}$'
+      question: {type: string, minLength: 1}
+      suggestion:
+        description: What the asker would do if the person agrees.
+        type: string
+      kind:
+        description: The asker's short word for the kind of question (`schema range`, `same-name` ...).
+        type: string
+      records:
+        description: The ids of the records the question concerns, as the collections write them.
+        type: array
+        items: {type: string, minLength: 1}
+      quote:
+        description: The sentence of the source the question rests on, word for word.
+        type: string
+      source:
+        description: The kept source the quote is from.
+        type: string
+      page:
+        description: The source's page (PDF page, from 1) the quote is on.
+        type: integer
+        minimum: 1
+      options:
+        description: The answers offered; the person may also answer in their own words.
+        type: array
+        maxItems: 9
+        items: {type: string, minLength: 1}
+      asked_by:
+        description: Who asked, from the write's context.
+        type: object
+        additionalProperties: false
+        required: [actor]
+        properties:
+          actor: {type: string, minLength: 1}
+          task: {type: string}
+          run: {type: string}
+      to:
+        description: Who the question is meant for; `ask_person` writes `person`. Engine and sweep questions have none.
+        type: string
+        enum: [person]
+      asked:
+        description: When it was asked (ISO 8601, UTC).
+        type: string
+      actions:
+        description: >-
+          What choosing an option does, by option: `{do, ...}`, run when the person answers (`do` names the action:
+          review/actions.py for a record, geo/bind.py for a place; the other keys are that action's arguments).
+        type: object
+        additionalProperties:
+          type: object
+          properties:
+            do: {type: string, minLength: 1}
+      answer:
+        description: What the person said; at least one of `choice` (one of `options`) and `text`.
+        type: object
+        additionalProperties: false
+        anyOf:
+          - required: [choice]
+          - required: [text]
+        properties:
+          choice: {type: string, minLength: 1}
+          text: {type: string, minLength: 1}
+          by: {type: string}
+          at: {type: string}
+      dismissed:
+        description: The person set the question aside without an answer.
+        type: object
+        additionalProperties: false
+        properties:
+          by: {type: string}
+          at: {type: string}

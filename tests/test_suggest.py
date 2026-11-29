@@ -9,6 +9,7 @@ import socket
 import pytest
 import yaml
 
+from hydra import media
 from hydra.enrich import suggest
 from hydra.archive import layout
 from hydra.cli import init as hinit
@@ -129,7 +130,7 @@ def test_a_bare_name_is_never_cast(case):
 
 def test_resolve_a_stub_name_searches_then_offers_new_last(case):
     s = next(x for x in of(case, "Vale Holdings") if x["rule"] == "resolve")
-    assert s["tab"] == "link" and s["label"] == "Resolve"
+    assert s["tab"] == "enrich" and s["label"] == "Resolve"
     cands = s["preview"]["candidates"]
     assert cands[-1] == {"source": "new", "title": "Gretchen Schwartz", "schema": "LegalEntity"}
     assert suggest.apply(case, body(case, "Vale Holdings"), s["id"], {"candidate": len(cands) - 1})["tool"] == "graduate_stub"
@@ -140,8 +141,8 @@ def test_merge_comes_from_the_review_questions(case):
     pairs = {r["id"]: r for rows in ctx["merges"].values() for r in rows}
     assert pairs, "the fixture asks about the two Dee Parks"
     r = next(iter(pairs.values()))
-    s = next(x for x in suggest.suggestions(case, ctx["by_record"][r["a"]]) if x["id"] == f"merge.{r['id']}")
-    assert s["tab"] == "link" and s["label"] == "Merge"
+    s = next(x for x in suggest.suggestions(case, ctx["by_record"][r["a"]]) if x["id"] == f"mrg.{r['id']}")
+    assert s["tab"] == "enrich" and s["label"] == "Merge"
     assert s["apply"] == {"tool": "answer", "args": {"id": r["id"], "choice": "confirm"}}
 
 
@@ -193,7 +194,7 @@ def test_demo_pollard(demos):
     pages = suggest._ctx(root)["pages"]
     by = {p["title"]: b for b, p in pages.items()}
     got = {s["rule"] for s in suggest.suggestions(root, by["Jonathan Jay Pollard"])}
-    assert "locate" not in got                                                            # sited at birth
+    assert "locate" not in got                                                            # linked at birth
     has_q = any(k.get("ns") == "wikidata" for k in pages[by["Jonathan Jay Pollard"]].get("keys") or ())
     assert ("wikidata" if has_q else "wikidata-find") in got and ("wikidata-find" if has_q else "wikidata") not in got
     assert "wikipedia" in {s["rule"] for s in suggest.suggestions(root, by["Suitland, Maryland"])}
@@ -227,13 +228,13 @@ def test_dismissal_hides_it_and_is_a_decision_line(tmp_path, demos):
     shutil.copytree(demos / "demo-pollard", copy)
     b = next(b for b, p in suggest._ctx(copy)["pages"].items() if p["title"] == "Jonathan Jay Pollard")
     before = [s["id"] for s in suggest.suggestions(copy, b)]
-    assert "wikidata" in before
-    out = suggest.dismiss(copy, b, "wikidata")
-    assert [s["id"] for s in suggest.suggestions(copy, b)] == [i for i in before if i != "wikidata"]
-    assert out["key"] == f"sug-{b}.wikidata" and vd.load(copy)[0][out["key"]] == "rejected"
+    assert "wkd" in before
+    out = suggest.dismiss(copy, b, "wkd")
+    assert [s["id"] for s in suggest.suggestions(copy, b)] == [i for i in before if i != "wkd"]
+    assert out["key"] == f"sug-{b}.wkd" and vd.load(copy)[0][out["key"]] == "rejected"
     assert out["key"] in (copy / layout.VERDICTS).read_text(encoding="utf-8")
     with pytest.raises(SystemExit, match="not a suggestion"):
-        suggest.dismiss(copy, b, "wikidata-find")
+        suggest.dismiss(copy, b, "wkf")
     assert cli(["build", str(copy)]) == 0                                                  # a build accepts the line
     assert "wikidata" not in {s["rule"] for s in suggest.suggestions(copy, b)}
 
@@ -263,17 +264,17 @@ def test_probes_keep_the_raw_answer_and_work_offline(case, monkeypatch):
     assert json.loads(kept.read_text(encoding="utf-8"))["raw"]["qid"] == "Q42" and got["request"]["title"] == "Ann Lee"
     again = suggest.probe(case, ann, "wikidata", fetchers={"wikidata": refuse})              # from the kept answer
     assert again["mapped"] == got["mapped"] and calls == [1]
-    assert suggest.apply(case, ann, "wikidata") == {"tool": "wikidata_import", "args": {"qid": "Q42", "properties": ["birthDate"]}}
-    assert suggest.apply(case, ann, "wikidata", {"rows": []})["args"]["properties"] == []
+    assert suggest.apply(case, ann, "wkd") == {"tool": "wikidata_import", "args": {"qid": "Q42", "properties": ["birthDate"]}}
+    assert suggest.apply(case, ann, "wkd", {"rows": []})["args"]["properties"] == []
     pt = suggest.probe(case, ann, "commons", fetchers=fetchers)["mapped"]
     assert pt["licence"] == "CC BY-SA 4.0" and "Special:FilePath/Ann_Lee.jpg" in pt["download"]
-    plan = suggest.apply(case, ann, "commons")
+    plan = suggest.apply(case, ann, "cmn")
     assert plan["tool"] == "portrait_import" and plan["args"]["body"] == ann and plan["args"]["record"]
     assert "Special:FilePath/Ann_Lee.jpg" in plan["args"]["download"] and plan["args"]["licence"] == "CC BY-SA 4.0"
     lead = suggest.probe(case, ann, "wikipedia", fetchers=fetchers)["mapped"]
     assert lead["lead"].startswith("Ann Lee (born 1952)") and "more" not in lead["lead"]
     assert (lead["title"], lead["rev"], lead["licence"]) == ("Ann Lee", "1234", "CC BY-SA 4.0")
-    assert suggest.apply(case, ann, "wikipedia") == {"tool": "article_import", "args": {
+    assert suggest.apply(case, ann, "wkp") == {"tool": "article_import", "args": {
         "body": ann, "url": WP, "title": "Ann Lee", "rev": "1234", "text": lead["lead"]}}
     with pytest.raises(SystemExit, match="does not meet"):
         suggest.probe(case, body(case, "Bo Grant"), "wikidata", fetchers=fetchers)
@@ -381,8 +382,11 @@ def test_resource_keeps_each_reference_and_swaps_it_in_when_it_states_the_fact(c
     monkeypatch.setitem(ctx, "wiki", {ann: {"wikipedia_only": 3, "citations": 3, "records": recs}})
     monkeypatch.setitem(ctx, "built", {})
     got = suggest.probe(case, ann, "footnotes", fetchers={"wikipedia.footnotes": lambda page, req: {"records": recs}}, refresh=True)
-    assert len(suggest.apply(case, ann, "footnotes")["args"]["swaps"]) == 2                  # the one with no reference is not offered
-    plan = suggest.apply(case, ann, "footnotes", {"rows": [0]})
+    ctx = suggest._ctx(case)                            # the probe published Ann's H: the pages, and the context, are read anew
+    monkeypatch.setitem(ctx, "wiki", {ann: {"wikipedia_only": 3, "citations": 3, "records": recs}})
+    monkeypatch.setitem(ctx, "built", {})
+    assert len(suggest.apply(case, ann, "ftn")["args"]["swaps"]) == 2                  # the one with no reference is not offered
+    plan = suggest.apply(case, ann, "ftn", {"rows": [0]})
     assert plan["tool"] == "swap_wikipedia_refs" and plan["args"]["swaps"] == [
         {"collection": "case", "record": "ann", "url": "https://news.example/a", "quote": "Ann Lee was born in 1952."}]
     texts = {"https://news.example/a": "Ann Lee was born in 1952. The paper says so.", "https://news.example/c": "Nothing here."}
@@ -390,7 +394,7 @@ def test_resource_keeps_each_reference_and_swaps_it_in_when_it_states_the_fact(c
     monkeypatch.setattr(sources, "fetch", lambda root, url: {"source_id": "doc-" + url[-1]})
     swapped = []
     monkeypatch.setattr(agent, "swap_source", lambda root, c, r, src, q, confirm: swapped.append((c, r, src, q, confirm)))
-    out = suggest.run(case, "swap_wikipedia_refs", suggest.apply(case, ann, "footnotes")["args"])
+    out = suggest.run(case, "swap_wikipedia_refs", suggest.apply(case, ann, "ftn")["args"])
     assert swapped == [("case", "ann", "doc-a", "Ann Lee was born in 1952.", True)]
     assert [x["record"] for x in out["swapped"]] == ["ann"] and out["skipped"][0]["record"] == "cy"
     assert got["mapped"]["records"][0]["refs"][0]["title"] == "Born"
@@ -445,10 +449,10 @@ def test_portrait_downloads_once_keeps_the_credit_and_pins_to_the_entry(case, mo
             "commons": "https://commons.wikimedia.org/wiki/File:Ann_Lee.png", "licence": "CC BY 4.0", "artist": "A. Photographer"}
     out = suggest.run(case, "portrait_import", plan)
     suggest.run(case, "portrait_import", plan)                                     # repeat: the kept file, no new download
-    assert seen == [plan["download"]] and out["image"] == "portraits/Ann_Lee.png"
-    res = case / layout.RESOURCES_DIR / "portraits"
-    assert (res / "Ann_Lee.png").read_bytes() == b"PNG fake"
-    assert json.loads((res / "Ann_Lee.png.credit.json").read_text(encoding="utf-8"))["licence"] == "CC BY 4.0"
+    store = media.archive_store(case)
+    (kept,) = store.list()                                                         # one object, by its hash
+    assert seen == [plan["download"]] and out["image"] == f"media/{kept.name}"
+    assert store.get(kept.key) == b"PNG fake" and store.credit(kept.key)["licence"] == "CC BY 4.0"
     hints = (case / layout.HINTS).read_text(encoding="utf-8")
     assert f"{{record: '{plan['record']}'}}" in hints and "titled" not in hints.split("hints:")[-1]
     assert suggest._page(case, ann)[1]["media"][0]["credit"]["artist"] == "A. Photographer"

@@ -1,0 +1,11 @@
+/* Settings > Minirail: the pill's items as round switches in the order the pill shows them (assets/minirailset.js); the switch itself is the Atlas Layers one (.ly-sw, wiki.css) */
+.setting .mri{flex:0 0 auto;width:100%;min-width:0;container-type:inline-size}   /* B128: the two columns follow the cell's own width, not the page's */
+.mri-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;max-width:22rem}
+@container (min-width:20rem){.mri-list{display:grid;grid-auto-flow:column;grid-template-rows:repeat(var(--rows,5),auto);grid-template-columns:repeat(2,minmax(0,1fr));column-gap:.6rem;max-width:none}}
+.mri-row{display:flex;align-items:center;gap:.4rem;padding:.3rem .2rem;border-radius:.6rem}
+.mri-row .ly-sw.line{flex:1;width:auto}
+.mri-more{display:grid;place-items:center;flex:none;color:var(--muted)}
+.mri-grip{display:grid;place-items:center;flex:none;width:1.4rem;height:1.8rem;color:var(--muted);cursor:grab;touch-action:none}
+.mri-row.off .mri-grip{visibility:hidden;cursor:default}
+.mri-row.lifted{background:var(--panel);box-shadow:0 0 0 1px var(--link)}
+.mri-row.lifted .mri-grip{cursor:grabbing}

@@ -11,7 +11,9 @@ Entries are stored as JSON, not pickle: a `.hydra` pack can come from someone
 else, and JSON cannot run code. A file whose parsed content does not survive
 JSON unchanged (a date, a non-string key) is simply parsed each time. The cache
 is derived: deleting `.hydra/cache/` costs one slower build. `pack` leaves it
-out; a cache that cannot be written (a read-only folder) is skipped silently.
+out; a cache that cannot be written (a read-only folder) is skipped silently. Only a writer saves it: what is kept
+while this process holds the archive's write lock (or by a build) reaches the disk; a read keeps it in memory and
+writes nothing, and needs no cache to be there.
 
 `derived(root, name, stamp, make)` keeps a value computed from many files (the
 composed schema, the config hash) under the stamps it was made from."""
@@ -35,7 +37,7 @@ try:                                                  # libyaml's C parser when 
 except ImportError:                                   # pragma: no cover
     from yaml import SafeLoader as _Loader
 
-from hydra.archive import layout
+from hydra.archive import layout, writelock
 
 CACHE_DIR = f"{layout.INTERNAL}/cache"
 _FILE = "yaml.json"
@@ -134,8 +136,16 @@ def _store(root: Path) -> dict:
             pass
         if not isinstance(doc, dict) or doc.get("format") != _FORMAT:
             doc = {}
-        _STORES[k] = {"files": doc.get("files") or {}, "derived": doc.get("derived") or {}, "dirty": False}
+        _STORES[k] = {"files": doc.get("files") or {}, "derived": doc.get("derived") or {}, "dirty": False, "writer": False}
     return _STORES[k]
+
+
+def _mark(root: Path, store: dict) -> None:
+    """Something new is kept. It reaches the disk only if it was kept while this process held the archive's write lock
+    (a build, a save, an amend): a read keeps what it parsed in memory and writes nothing (stability audit F8)."""
+    store["dirty"] = True
+    if not store["writer"]:
+        store["writer"] = writelock.held(root)
 
 
 def _stamp(st) -> list:
@@ -200,7 +210,7 @@ def load(path):
         kept = json.loads(json.dumps(doc, ensure_ascii=False))
         if kept == doc:
             store["files"][rel] = [_stamp(st), kept, hash_bytes(data)]
-            store["dirty"] = True
+            _mark(root, store)
     except (TypeError, ValueError):
         pass                                          # not JSON-shaped: parsed each time
     return doc
@@ -219,7 +229,7 @@ def derived(root, name: str, stamp, make):
         return hit[1]
     value = make()
     store["derived"][name] = [key, value]
-    store["dirty"] = True
+    _mark(root, store)
     return value
 
 
@@ -229,7 +239,7 @@ def remember(root, name: str, value) -> None:
     if root is not None:
         store = _store(root)
         store["derived"][name] = ["", json.loads(json.dumps(value))]      # as it will read back
-        store["dirty"] = True
+        _mark(root, store)
 
 
 def recall(root, name: str):
@@ -251,16 +261,19 @@ def forget(root) -> None:
 _SAVING = threading.Lock()                            # a build on a request thread saves while another may
 
 
-def save() -> None:
-    """Write every changed cache (at exit, and after a build)."""
+def save(force: bool = False) -> None:
+    """Write every changed cache that a writer changed (at exit, and after a build). A cache only a read changed is
+    left unwritten; `force` writes it too (a build asking for its own cache on disk)."""
     with _SAVING:
-        _save()
+        _save(force)
 
 
-def _save() -> None:
+def _save(force: bool = False) -> None:
     for k, store in list(_STORES.items()):
-        if not store["dirty"]:
+        if not store["dirty"] or not (store["writer"] or force):
             continue
+        if not os.path.isfile(Path(k) / layout.MANIFEST):
+            continue                                  # the archive is gone (a temporary copy): never recreate its folder
         target = Path(k) / CACHE_DIR / _FILE
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -269,7 +282,7 @@ def _save() -> None:
             tmp.write_text(json.dumps({"format": _FORMAT, "files": dict(store["files"]), "derived": dict(store["derived"])},
                                       ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             os.replace(tmp, target)
-            store["dirty"] = False
+            store["dirty"] = store["writer"] = False
         except OSError:
             pass
 

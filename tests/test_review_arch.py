@@ -40,36 +40,36 @@ def root(tmp_path, monkeypatch):
 def test_an_entry_fitting_two_archetypes_is_one_card_with_each_option(root):
     cards = {c["ent"]["name"]: c for c in rq.arch_cards(root)}
     c = cards["Naval Intelligence Navy"]
-    assert c["key"] == "arch-n--*" and {o["id"] for o in c["opts"]} == {"spy", "army"}
+    assert c["key"] == "arc-n--*" and {o["id"] for o in c["opts"]} == {"spy", "army"}
     assert all(o["colour"].startswith("#") for o in c["opts"])
     assert c["ent"]["icon"].startswith("<svg")
     assert any("<svg" in o["icon"] for o in c["opts"] if o["id"] == "spy")
 
 
 def test_both_neither_and_one_choice(root):
-    rq.answer(root, "arch-n--*", "both")
+    rq.answer(root, "arc-n--*", "both")
     assert A.decisions(root) == {"n": {"spy": "yes", "army": "yes"}}
 
 
 def test_choosing_one_confirms_it_and_rejects_the_other(root):
-    rq.answer(root, "arch-n--*", "spy")
+    rq.answer(root, "arc-n--*", "spy")
     assert A.decisions(root)["n"] == {"spy": "yes", "army": "no"}
-    rq.answer(root, "arch-n--army", "clear")                     # undo is per archetype
+    rq.answer(root, "arc-n--army", "clear")                     # undo is per archetype
     assert A.decisions(root)["n"] == {"spy": "yes"}
 
 
 def test_neither_rejects_all_listed_and_a_bad_choice_is_refused(root):
     with pytest.raises(ValueError):
-        rq.answer(root, "arch-n--*", "nonsense")
-    rq.answer(root, "arch-n--*", "neither")
+        rq.answer(root, "arc-n--*", "nonsense")
+    rq.answer(root, "arc-n--*", "neither")
     assert A.decisions(root)["n"] == {"spy": "no", "army": "no"}
 
 
 def test_a_single_fit_keeps_yes_no(root, monkeypatch):
-    rq.answer(root, "arch-n--army", "reject")
+    rq.answer(root, "arc-n--army", "reject")
     cards = {c["ent"]["name"]: c for c in rq.arch_cards(root)}
     c = cards["Naval Intelligence Navy"]
-    assert c["key"] == "arch-n--spy" and len(c["opts"]) == 1
+    assert c["key"] == "arc-n--spy" and len(c["opts"]) == 1
 
 
 def test_pair_values_are_shown_the_wiki_way():

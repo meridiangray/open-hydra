@@ -7,8 +7,10 @@ import urllib.request
 import pytest
 
 from hydra.records import articles
-from hydra.archive import history, layout
+from hydra.archive import layout
+from hydra.archive.history import store as history
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.views import articleview
 
 from test_wiki import dynasty
@@ -86,7 +88,7 @@ def test_page_renders_sections_licence_and_footnotes(root):
     articles.add(root, b, "Own", "Test own words.[^nosuch-source p.23] Again.[^nosuch-source p.23] And [^other]")
     w = site.Wiki(root)
     n = max([c["n"] for c in w.pages[b]["citations"]] or [0]) + 1
-    html = w.render_page(site.Links(static=True), b)
+    html = w.render_page(Links(static=True), b)
     assert "class=articles" in html
     assert "Test imported words." in html and "oldid=123456" in html and "CC BY-SA 4.0" in html
     assert "<textarea" not in html and "data-a=edit" not in html           # static: nobody edits
@@ -98,7 +100,7 @@ def test_footnotes_follow_existing_numbering(root):
     w, b = king(root)
     p = w.pages[b]
     n = max([c["n"] for c in p["citations"]] or [0])
-    notes = articleview.Notes(w, site.Links(static=True), p)
+    notes = articleview.Notes(w, Links(static=True), p)
     assert f"#cite-{n + 1}'" in notes.mark("zz-1", "")
     assert notes.first == n + 1
 
@@ -135,3 +137,35 @@ def test_server_routes_and_editor_controls(root):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_markdown_reformat_structure_with_inline_features_inside():
+    """B64: Proofread Reformat's headings, quotes, tables and footnotes; links, source notes, emphasis and escaping work in each."""
+    md = lambda t: articleview.markdown(t, lambda sid, at: f"<N {sid}|{at}>")
+    link = "[ok](https://example.org/a?b=1&c=2)"
+    href = "<a href='https://example.org/a?b=1&amp;c=2' rel=noreferrer>ok</a>"
+    # headings sit under the page's own level (h2): # -> h3, ## -> h4, deep ones stop at h6
+    assert md("# Top\n\n## Next\n\n####### seven") == "<h3>Top</h3><h4>Next</h4><p>####### seven</p>"
+    assert md(f"## **b** {link} x[^s1 p.2] <i>") == f"<h4><strong>b</strong> {href} x<N s1|p.2> &lt;i&gt;</h4>"
+    # quotes hold paragraphs, lists and the same inline features
+    assert md(f"> said *so* {link}\n> again[^s1 p.9]\n>\n> - one") == (
+        f"<blockquote><p>said <em>so</em> {href} again<N s1|p.9></p><ul><li>one</li></ul></blockquote>")
+    # tables: a header row, then body rows; cells take links, notes, emphasis; HTML stays escaped
+    t = md(f"| Name | Note |\n|---|:--:|\n| **A** | {link} |\n| <b> | x[^s2 p.1] |")
+    assert t == (f"<table><thead><tr><th>Name</th><th>Note</th></tr></thead><tbody><tr><td><strong>A</strong></td><td>{href}</td></tr>"
+                 "<tr><td>&lt;b&gt;</td><td>x<N s2|p.1></td></tr></tbody></table>")
+    assert md("a | b\nno table here") == "<p>a | b no table here</p>"
+    # footnotes: numbered in reading order, linked both ways, listed after the block; a mark with no definition stays a source note
+    f = md(f"One[^b] two[^a] one again[^b]. Source[^s3 p.4].\n\n[^a]: Second {link}\n[^b]: First *note*")
+    assert f.count("<sup class=fn>") == 3 and "<N s3|p.4>" in f
+    assert f.index("[1]") < f.index("[2]") and "href='#fn-" in f and "href='#fnr-" in f
+    assert f.count("<li id='fn-") == 2 and "First <em>note</em>" in f and f.index("First") < f.index("Second")
+    assert md("x[^1]") == "<p>x<N 1|></p>"
+
+
+def test_top_bar_and_rail_stay_still_in_view_transitions():
+    """B64: the bar, the menu column and the embedded rail have their own transition names and no fade of their own."""
+    from hydra.wiki import frame
+    for name in ("menu", "hydra-windowbar", "hydra-scroll-fade", "hydra-act"):
+        assert f"::view-transition-group({name}),::view-transition-old({name}),::view-transition-new({name}){{animation:none" in frame.VT
+    assert "view-transition-name:hydra-act" in frame.VT and "prefers-reduced-motion" in frame.VT

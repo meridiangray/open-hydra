@@ -19,7 +19,9 @@ Fields outside FtM (kept, never dropped, in the record's `_meta.extra: {field: {
                                    to the field the archive maps it to, else is kept under its code's label
     extra_fields(root)             every extra field across the archive
     assign_field(root, field, schema, to, wd=None, confirm=False)  move them to `Schema.prop`, to a new archive property
-                                   (`new:<name>`), or drop them; previews first
+                                   (`new:<name>`: the property in .hydra/schema/extensions/archive.yaml, its code in
+                                   the archive's own Wikidata layer, .hydra/schema/wikidata/properties.yaml), or drop
+                                   them; previews first
 """
 from __future__ import annotations
 
@@ -30,10 +32,11 @@ from pathlib import Path
 
 import yaml
 
-from hydra.schema import loader as schema, propgroups, wdprops, dates
+from hydra.schema import loader as schema, propgroups, wdlayer, wdprops, dates
 from hydra.archive import layout
 from hydra.build import run as build
-from hydra.archive import collections_io, history
+from hydra.archive import collections_io
+from hydra.archive.history import store as history
 from hydra.wikidata import catalog
 
 CONFIG = Path(__file__).resolve().parent / "props.yaml"
@@ -112,22 +115,10 @@ def relations_for(schema_name: str, root=None) -> list[dict]:
     return sorted(out, key=lambda r: (not r["edge"], r["label"], r["role"]))
 
 
-def archive_codes(root=None) -> dict[str, str]:
-    """{Schema.prop: P…} the archive marked in its own extension file (.hydra/schema/extensions/archive.yaml)."""
-    out = {}
-    f = Path(root) / ARCHIVE_EXT if root else None
-    if f and f.is_file():
-        for sname, body in (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).items():
-            for p, d in ((body or {}).get("properties") or {}).items():
-                if isinstance(d, dict) and d.get("wikidata"):
-                    out[f"{sname}.{p}"] = str(d["wikidata"])
-    return out
-
-
-def code_of(prop: str, schema_name: str | None = None, root=None, marked: dict | None = None) -> str | None:
-    marked = archive_codes(root) if marked is None else marked
-    return (marked.get(f"{schema_name}.{prop}") if schema_name else None) or wdprops.code(prop, schema_name, root) \
-        or propgroups.code_of(prop, schema_name, root) or None
+def code_of(prop: str, schema_name: str | None = None, root=None) -> str | None:
+    """The field's Wikidata code: the archive's Wikidata layer (its own keys over the shipped ones, wdprops.table), then
+    the New entity panel's reading (propgroups.code_of: a street address)."""
+    return wdprops.code(prop, schema_name, root) or propgroups.code_of(prop, schema_name, root) or None
 
 
 def _required(schema_name: str) -> set[str]:
@@ -156,7 +147,7 @@ def describe(schema_name: str, level: str = "common", theme: str | None = None, 
     if level not in ("common", "all"):
         raise PropsError("level is `common` or `all`")
     want = {t.lower() for t in ([theme] if isinstance(theme, str) else theme or [])}
-    props, fill, req, marked = schema.resolve(name)["props"], common(name), _required(name), archive_codes(root)
+    props, fill, req = schema.resolve(name)["props"], common(name), _required(name)
     fill_set, out = set(fill), []
     for p, d in props.items():
         if d.get("hidden") or p in ("sources", "proof"):
@@ -167,7 +158,7 @@ def describe(schema_name: str, level: str = "common", theme: str | None = None, 
         if want and (t or "").lower() not in want:
             continue
         out.append({"prop": p, "label": d["label"], "type": d["type"], "range": d.get("range") or None, "required": p in req,
-                    "theme": t, "wd": code_of(p, name, root, marked), "common": p in fill_set})
+                    "theme": t, "wd": code_of(p, name, root), "common": p in fill_set})
     order = {p: i for i, p in enumerate(fill)}
     return sorted(out, key=lambda r: (not r["required"], order.get(r["prop"], 10_000), r["prop"]))
 
@@ -188,7 +179,7 @@ def search(query: str, root=None) -> list[dict]:
     q = words(query)
     if not q:
         return []
-    marked, out = archive_codes(root), []
+    out = []
     for sname, s in sorted(schema.SCHEMA.items()):
         if s.get("deprecated"):
             continue
@@ -199,7 +190,7 @@ def search(query: str, root=None) -> list[dict]:
             flat = "".join(hay)
             if all(any(w in h for h in hay) or w in flat for w in q):
                 out.append({"schema": sname, "prop": p, "label": d["label"], "type": d["type"], "theme": theme_of(p, d),
-                            "wd": code_of(p, sname, root, marked)})
+                            "wd": code_of(p, sname, root)})
     return out
 
 
@@ -238,9 +229,8 @@ def candidates(field: str, sname: str | None, values: list[str] | None = None, l
 
 def field_for(sname: str, code: str, root, pdefs: dict) -> str | None:
     """The field of the schema the archive maps the Wikidata code to, if any."""
-    marked = archive_codes(root)
     hits = [p for p, d in pdefs.items() if not d.get("hidden") and p not in ("sources", "proof")
-            and code_of(p, sname, root, marked) == code.upper()]
+            and code_of(p, sname, root) == code.upper()]
     return hits[0] if hits else None
 
 
@@ -323,14 +313,16 @@ _DATATYPE = {"time": "date", "quantity": "number", "url": "url", "external-id": 
 NAME = re.compile(r"^[a-z][A-Za-z0-9]*$")
 
 
-HEAD = "# archive.yaml: properties this archive adds to FtM types (fields outside FtM, each with its Wikidata code).\n\n"
+LAYER = f"{layout.WIKIDATA_LAYER}/properties.yaml"
+HEAD = ("# archive.yaml: properties this archive adds to FtM types (fields outside FtM). Their Wikidata codes are in\n"
+        f"# {LAYER}, the archive's own Wikidata layer.\n\n")
 
 
-def _extension_edit(root, sname: str, name: str, ftype: str, wd: str, label: str) -> None:
-    """Add one property to the archive's own extension file."""
+def _extension_edit(root, sname: str, name: str, ftype: str, label: str) -> None:
+    """Add one property to the archive's own extension file (its code goes to the Wikidata layer, never here)."""
     f = Path(root) / ARCHIVE_EXT
     doc = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}) if f.is_file() else {}
-    doc.setdefault(sname, {}).setdefault("properties", {})[name] = {"label": label, "type": ftype, "wikidata": wd}
+    doc.setdefault(sname, {}).setdefault("properties", {})[name] = {"label": label, "type": ftype}
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(HEAD + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
@@ -371,7 +363,8 @@ def assign_field(root, field: str, schema_name: str, to: str, wd: str | None = N
         ftype = guess_type(values) or _DATATYPE.get(entry.get("datatype", ""), "string")
         label = (entry.get("label") or re.sub(r"(?<!^)(?=[A-Z])", " ", name)).strip()
         label = label[:1].upper() + label[1:]
-        plan["action"] = f"add property {sname}.{name} ({ftype}, {code}) to {ARCHIVE_EXT} and move the values there"
+        plan["action"] = (f"add property {sname}.{name} ({ftype}) to {ARCHIVE_EXT}, its code {code} to {LAYER}, "
+                          "and move the values there")
         ext, target = (name, ftype, code, label), name
     else:
         m = re.fullmatch(r"([A-Za-z]+)\.([A-Za-z0-9]+)", to)
@@ -393,9 +386,10 @@ def assign_field(root, field: str, schema_name: str, to: str, wd: str | None = N
         return {"preview": plan, "confirm": "call again with confirm=true once the person agrees"}
     old = {}
     if ext:
-        f = root / ARCHIVE_EXT
-        old[f] = f.read_bytes() if f.is_file() else None
-        _extension_edit(root, sname, ext[0], ext[1], ext[2], ext[3])
+        for f in (root / ARCHIVE_EXT, root / LAYER):
+            old[f] = f.read_bytes() if f.is_file() else None
+        _extension_edit(root, sname, ext[0], ext[1], ext[3])
+        wdlayer.set_codes(root, {f"{sname}.{ext[0]}": ext[2]})
     for f, recs, lines, mine in held:
         old[f] = f.read_bytes()
         for r in mine:

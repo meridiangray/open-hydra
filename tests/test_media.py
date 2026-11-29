@@ -47,11 +47,11 @@ HINTS = """hints:
   - match: {name: Wallace Wright}                      # 2  a second portrait for the same entity
     set:   {portrait: portraits/wal.webp, thumb: icons/crown.svg}
   - match: {titled: {contains: sentinel}}             # 3  accents set aside
-    set:   {thumb: icons/target.svg, badge: muscle}
+    set:   {thumb: icons/target.svg, badges: [muscle]}
   - match: {titled: [chef]}                          # 4  Person.position counts; the default Member does not
-    set:   {badge: chef}
+    set:   {badges: [chef]}
   - match: {titled: Member}                          # 5  only ever a schema default here: matches nobody
-    set:   {badge: member}
+    set:   {badges: [member]}
   - match: {titled: proprietor}                      # 6  the owner's role is the owner's, not the company's
     set:   {logo: icons/key.svg}
   - match: {any: [{titled: {contains: director}}, {name: Nobody}]}   # 7  titled nested in any:
@@ -59,11 +59,11 @@ HINTS = """hints:
   - match: {titled: [Handler, Cleaner]}               # 8  a post's name and alias, post with no organization
     set:   {thumb: icons/shield.svg}
   - match: {title: Captain}                          # 9  FtM's own `title` property (the honorific)
-    set:   {badge: honorific}
+    set:   {badges: [honorific]}
   - match: {titled: Captain}                         # 10 a stated role: Cal has none
-    set:   {badge: role}
+    set:   {badges: [role]}
   - match: {titled: sentinel}                         # 11 display only: the position is ignored
-    set:   {position: Leader, badge: x}
+    set:   {position: Leader, badges: [x]}
   - match: {name: Ana}                               # 12 outside resources/: refused
     set:   {portrait: ../../secret.jpg}
 """

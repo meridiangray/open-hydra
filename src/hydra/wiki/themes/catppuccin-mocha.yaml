@@ -1,0 +1,28 @@
+# Catppuccin Mocha, as a hydra theme file. Colours are from the Catppuccin palette (catppuccin.com/palette, MIT licence, (c) Catppuccin):
+# base, mantle and crust for the grounds, surface0 for lines, text / subtext0 for ink, blue, lavender, mauve and peach for link and accents.
+label: Catppuccin Mocha
+base: tide
+mode: dark
+radius: 8px
+dark:
+  bg: "#1e1e2e"
+  ink: "#cdd6f4"
+  muted: "#a6adc8"
+  line: "#313244"
+  soft: "#181825"
+  panel: "#181825"
+  head: "#11111b"
+  headink: "#cdd6f4"
+  link: "#89b4fa"
+  visited: "#b4befe"
+  accent: "#cba6f7"
+  accent2: "#fab387"
+  red: "#f38ba8"
+  warn: "#2f2b2e"
+  warnline: "#f9e2af"
+  chip: "#313244"
+  chip_c: "#3a2e34"
+  chip_d: "#233239"
+  input: "#181825"
+  tint: "#313244"
+  th: "#181825"

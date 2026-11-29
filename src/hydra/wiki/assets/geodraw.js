@@ -70,7 +70,7 @@ export async function open(ctx, opts = {}) {
         try { td?.stop(); } catch {}                         /* after a restyle its layers are already gone */
         const st = styles(ctx, S.arch?.colour);
         td = new TerraDraw({
-            adapter: new adapter({map}),
+            adapter: new adapter({map, minPixelDragDistance: 8, minPixelDragDistanceDrawing: 8}),
             modes: [new TerraDrawPointMode({styles: st.point}), new TerraDrawLineStringMode({styles: st.linestring}),
                     new TerraDrawPolygonMode({styles: st.polygon}),
                     new TerraDrawSelectMode({styles: st.select, flags: opts.move ? {          /* Move: the whole shape drags */

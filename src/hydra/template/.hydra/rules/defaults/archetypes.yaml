@@ -26,6 +26,17 @@
 #     osm:      {aeroway: aerodrome}     the OSM tag its drawn Features carry
 #     aspect:   seat                     the GeoLink role the drawing fills (a role of geo.yaml; default seat)
 #   The first schema listed is the one a new entry drawn for it gets.
+#
+#   An archetype may also say what its entries are worth and what to show of them (shape/rarityof.py):
+#     rarity:   1-6        1 Common, 2 Uncommon, 3 Rare, 4 Epic, 5 Legendary, 6 Mythic. An entry that fits takes it when no
+#                          level is set on the entry itself or on a position it holds or held. Its mark is this archetype's
+#                          icon, drawn solid in the level's colour; the hover names the archetype.
+#     rarity_reason: ...   required with `rarity`, one line: why this level ("Heads a state"). The hover on the mark shows it
+#                          after the level.
+#     show:     position   one field, in the entry's portrait and Selected card, as a line in the level's colour; a hydra
+#                          property name, or a Wikidata property code (P39) that the Wikidata layer maps to one. Shown
+#                          by its label, only when the entry has a value.
+#   Neither is set below: a rarity is the owner's call, not the shipped default's.
 
 intelligence-service:
   label: Intelligence or security service
@@ -199,7 +210,7 @@ palace:
   osm: {historic: palace}
   aspect: residence
   signs:
-    - {name: "palace|\\bcastle\\b|chateau|residence|\\bvilla\\b|\\bmanor\\b|royal court", weight: 4}
+    - {name: "palace|\\bcastle\\b|ch[aâ]teau|residence|\\bvilla\\b|\\bmanor\\b|royal court", weight: 4}
     - {wikidata: {P31: [Q16560]}, weight: 3}
     - {prop: country}
 
@@ -245,7 +256,7 @@ pipeline:
   label: Pipeline
   icon: tabler-pipeline
   colour: "#b2452b"
-  schema: [Asset, RealEstate]
+  schema: [RealEstate]                 # not Asset: FtM's Company extends Asset, so every company would be measured
   geometry: line
   multi: true
   osm: {man_made: pipeline}
@@ -258,7 +269,7 @@ road:
   label: Road or route
   icon: tabler-road
   colour: "#6d3c14"
-  schema: [Asset, RealEstate]
+  schema: [RealEstate]                 # not Asset: FtM's Company extends Asset, so every company would be measured
   geometry: line
   multi: true
   osm: {highway: "*"}

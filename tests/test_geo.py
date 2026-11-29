@@ -1,5 +1,6 @@
 """Geo: places, geometries and geolinks (hydra.geo) — the schema in the archive's own machinery, the build's
 located output, writing geolinks and primary choices, and asking where things are."""
+import atexit
 import json
 import math
 import shutil
@@ -32,7 +33,9 @@ def make(tmp_path, records, name="geo", scope=None):
     from pathlib import Path
     key = json.dumps([records, name, scope], sort_keys=True, default=str)
     if key not in _BUILT:
-        src = Path(tempfile.mkdtemp(prefix="geo-built-")) / name
+        holder = tempfile.mkdtemp(prefix="geo-built-")
+        atexit.register(shutil.rmtree, holder, True)
+        src = Path(holder) / name
         hinit.create(src, name=name, prefix="g")
         (src / "collections" / "geo.json").write_text(json.dumps(records), encoding="utf-8")
         if scope is not None:
@@ -163,7 +166,7 @@ def test_located_rows_read_geolinks_and_existing_fields(estate):
 def test_findings_say_what_is_wrong_or_missing(estate):
     codes = {(f["code"], f.get("title")) for f in query.load(estate).findings}
     assert ("geo.role-shape", "Glympton House") in codes                  # a footprint is an area, f2 is a point
-    assert ("geo.no-geometry", "Glympton Park") in codes                  # sited at a village with no geometry
+    assert ("geo.no-geometry", "Glympton Park") in codes                  # linked to a village with no geometry
 
 
 def test_a_geometry_holding_a_qid_is_an_error_and_bad_geometry_is_reported(tmp_path):

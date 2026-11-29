@@ -2,9 +2,11 @@
 
     hydra-ctl upgrade [<dir>] [--confirm]
 
-Says what format 3 changes in this archive (prefixes into hydra.yaml, the stray files, the verdict grammar, one
-name per display field), and changes nothing. With `--confirm` it makes the changes and takes one history step
-(its author is `author:` in hydra.yaml, else "unknown"). A format-2 archive opens read-only until then."""
+Says what the move to format 4 changes in this archive (the decision keys in three letters, pictures into the media
+store, the H change log; a format-2 archive's moves first), and changes nothing. With `--confirm` it makes the
+changes, records them in `.hydra/upgraded.json`, takes one history step (its author is `author:` in hydra.yaml, else
+"unknown") and builds the archive and its universe again. Every other command refuses an older archive until then;
+on a current one it makes the in-format fixes, if any."""
 from __future__ import annotations
 
 import argparse
@@ -18,7 +20,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
     ap.add_argument("dir", nargs="?", help="the archive (default: the active one, or this folder)")
     ap.add_argument("--confirm", action="store_true", help="make the changes (without it, only say what they are)")
     a = ap.parse_args(argv)
-    return upgrade.run(open_archive(a.dir, read_only=True), a.confirm, say)
+    return upgrade.run(open_archive(a.dir, read_only=True, older=True), a.confirm, say)
 
 
 if __name__ == "__main__":

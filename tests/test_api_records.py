@@ -7,8 +7,9 @@ import json
 import pytest
 
 from hydra.schema import loader as schema
-from hydra.archive import history, layout
-from hydra.api import ApiError, Ctx, hooks, records, registry
+from hydra.archive import layout
+from hydra.archive.history import store as history
+from hydra.api import ApiError, Ctx, hooks, recordcheck, records, registry
 from hydra.cli import init as hinit
 
 TEXT = "Ann Lee married Bo Grant in 1990. Ann Lee was born in 1952."
@@ -125,7 +126,7 @@ def test_hydra_mcp_names_are_the_moved_functions():
     from hydra.api import errors, files, mint, sources
     from hydra_mcp import agent, core, files as mfiles, mint as mmint, sources as msources
     assert core.check_records is records.check_records and core.ingest is records.ingest
-    assert core.storable is records.storable and core.IngestError is errors.IngestError
+    assert core.storable is recordcheck.storable and core.IngestError is errors.IngestError
     assert agent.amend_records is records.amend_records
     assert msources.verbatim is sources.verbatim and msources.fetch is sources.fetch
     assert msources.text_of is sources.text_of and msources.page_labels_of is sources.page_labels_of
@@ -190,9 +191,61 @@ def test_a_value_given_again_keeps_its_basis_and_null_removes_it(arch):
     assert "_meta" not in next(r for r in collection(arch) if r["id"] == "ann")
 
 
+def test_an_amend_that_changes_a_value_carries_its_approx_marker_and_null_removes_it(arch):
+    def ann():
+        return next(r for r in collection(arch) if r["id"] == "ann")
+    new = {"id": "ann", "schema": "Person", "properties": {"name": ["Ann Lee"], "birthDate": ["1950"]}}
+    out = records.amend_records(arch, "people", [{**new, "_meta": {"approx": {"birthDate": "circa"}}}])
+    assert out["saved"], out
+    assert ann()["properties"]["birthDate"] == ["1950"] and ann()["_meta"]["approx"] == {"birthDate": "circa"}
+    out = records.amend_records(arch, "people", [new])                          # given again, no marker: it stays
+    assert out["saved"] and ann()["_meta"]["approx"] == {"birthDate": "circa"}
+    out = records.amend_records(arch, "people", [{**new, "properties": {**new["properties"], "birthDate": ["1951"]}}])
+    assert out["saved"] and "approx" not in (ann().get("_meta") or {})        # a changed value without one loses it
+    out = records.amend_records(arch, "people", [{**new, "_meta": {"approx": {"birthDate": "circa"}}}])
+    out = records.amend_records(arch, "people", [{**new, "_meta": {"approx": {"birthDate": None}}}])
+    assert out["saved"] and "approx" not in (ann().get("_meta") or {})        # null removes it
+
+
 def test_null_basis_on_a_new_record_is_no_error():
-    recs = records.normalize([{"schema": "Person", "properties": {"name": ["Cy"]}, "basis": {"birthDate": None}}])
+    recs = recordcheck.normalize([{"schema": "Person", "properties": {"name": ["Cy"]}, "basis": {"birthDate": None}}])
     assert "_meta" not in recs[0]
-    kept = records.normalize([{"schema": "Person", "properties": {"name": ["Cy"], "birthDate": ["1950"]},
+    kept = recordcheck.normalize([{"schema": "Person", "properties": {"name": ["Cy"], "birthDate": ["1950"]},
                                "_meta": {"basis": {"birthDate": "reported", "name": None}}}])
     assert kept[0]["_meta"]["basis"] == {"birthDate": "reported"}
+
+
+def test_an_amend_keeps_the_fields_outside_ftm_unless_it_changes_them(arch):
+    out = records.amend_records(arch, "people", [{"id": "bo", "schema": "Person", "properties": {
+        "name": ["Bo Grant"], "favouriteColour": ["blue"]}}])
+    assert out["saved"], out
+    bo = next(r for r in collection(arch) if r["id"] == "bo")
+    assert bo["_meta"]["extra"]["favouriteColour"]["values"] == ["blue"]
+    out = records.amend_records(arch, "people", [{"id": "bo", "schema": "Person", "properties": {"name": ["Bo W. Grant"]}}])
+    assert out["saved"], out
+    bo = next(r for r in collection(arch) if r["id"] == "bo")
+    assert bo["properties"]["name"] == ["Bo W. Grant"]
+    assert bo["_meta"]["extra"]["favouriteColour"]["values"] == ["blue"]       # the amend did not mention it: it stays
+    out = records.amend_records(arch, "people", [{"id": "bo", "schema": "Person", "properties": {"name": ["Bo W. Grant"]},
+                                                  "_meta": {"extra": {"favouriteColour": None}}}])
+    assert out["saved"], out
+    assert "_meta" not in next(r for r in collection(arch) if r["id"] == "bo")  # null removes it
+
+
+def test_a_quote_that_never_names_the_record_warns_but_never_blocks(arch):
+    """quote-names-it: a record's notes must contain its name or an alias (normalised); ties and unnamed records are exempt."""
+    src = {"text": "The Atlantic and Great Western was a railroad. The railroad agent did not attempt to deny it.",
+           "title": "Rails"}
+    named = {"id": "r1", "schema": "Company", "properties": {"name": ["Atlantic and Great Western"],
+                                                              "notes": ["The railroad agent did not attempt to deny it."]}}
+    rep = records.check_records(arch, [named], "people", source=src)
+    hits = [w for w in rep["warnings"] if recordcheck.QUOTE_NAMES_IT in w]
+    assert rep["ok"] and len(hits) == 1 and hits[0].startswith("r1.notes [quote-names-it]")
+    ok = {**named, "id": "r2", "properties": {"name": ["Atlantic and Great Western"],
+                                              "notes": ["The Atlantic and Great Western was a railroad."]}}
+    alias = {**named, "id": "r3", "properties": {"name": ["A&GW"], "alias": ["Atlantic and Great Western"],
+                                                 "notes": ["The Atlantic and Great Western was a railroad."]}}
+    tie = {"id": "t1", "schema": "Membership", "properties": {"member": ["ann"], "organization": ["bo"],
+                                                              "notes": ["The Atlantic and Great Western was a railroad."]}}
+    rep = records.check_records(arch, [ok, alias, tie], "people", source=src)
+    assert not [w for w in rep["warnings"] if recordcheck.QUOTE_NAMES_IT in w]

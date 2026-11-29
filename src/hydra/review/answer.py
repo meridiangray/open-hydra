@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from hydra.archive import layout, resources
-from hydra.review import cutoffs
+from hydra.review import cutoffs, ids
 from hydra.geo import bind
 from hydra.geo.query import GeoError
 from hydra.universe import bridge
@@ -50,12 +50,12 @@ def value_for(root: Path, key: str, choice: str):
     row = _rows(root).get(key)
     if row is None:
         raise SystemExit(f"hydra: no row '{key}' in the last build (see `todo --list`)")
-    if key.startswith("merge-"):
+    if key.startswith(ids.MERGE):
         if choice not in _STATUS:
             raise SystemExit("hydra: a merge takes confirm, reject or clear")
         return {"status": _STATUS[choice], "basis": row.get("basis")} if row.get("basis") \
             else _STATUS[choice]
-    if key.startswith("place-"):
+    if key.startswith(ids.PLACE):
         if choice not in _STATUS:
             raise SystemExit("hydra: a placement takes confirm, reject or clear")
         return _STATUS[choice]

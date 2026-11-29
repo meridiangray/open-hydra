@@ -155,6 +155,7 @@ def test_export_and_pack(demo, capsys, monkeypatch):
     out += [f"{hashlib.sha256(_lf(p.read_bytes())).hexdigest()[:16]}  {p.relative_to(tmp).as_posix()}"
             for p in files if p.name != "export.yaml"]
     # the pack's size follows its history (snapshot times, line endings): the files above are the check
-    out.append(re.sub(r"\d[\d,]* KB", "<size> KB",
-                      _run(["pack", str(arch), "-o", str(tmp / "out" / "demo.hydra")], tmp, capsys)))
+    # (and the size column's width follows the size, so runs of spaces are folded)
+    out.append(re.sub(r" {2,}", "  ", re.sub(r"\d[\d,]* KB", "<size> KB",
+                      _run(["pack", str(arch), "-o", str(tmp / "out" / "demo.hydra")], tmp, capsys))))
     _check("export-pack", _scrub("\n".join(out), tmp) + "\n")

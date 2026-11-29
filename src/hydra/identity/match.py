@@ -131,7 +131,7 @@ def compare_detail(rec_a: dict, rec_b: dict, prop_classes: dict, resolved: dict)
                         clashes.append({"prop": prop, "a": va, "b": vb})
                 if cmp.signal is types.Signal.MATCH and pc.match:
                     st = types.strength(pc.ftm_type)
-                    match_hows.append(cmp.how if st == "name" else f"{st}-{cmp.how}:{pc.ftm_type}")
+                    match_hows.append(cmp.how if st == "name" else f"{HARD_CODE if st == 'hard' else st}-{cmp.how}:{pc.ftm_type}")
     return conflict, _name_hows(names_a, names_b) + match_hows, clashes
 
 
@@ -190,8 +190,11 @@ def _name_hows(names_a: list, names_b: list) -> list[str]:
     return sorted(out, key=_NAME_RANK.get)
 
 
+HARD_CODE = "hrd"                      # the shown prefix of a hard-identifier match reason (`hrd-exact:identifier`)
+
+
 def is_hard(hows: list[str]) -> bool:
-    return "entity-exact" in hows or any(h.startswith("hard-") for h in hows)
+    return "entity-exact" in hows or any(h.startswith("hrd-") for h in hows)
 
 
 def _soft_exact(hows: list[str]) -> list[str]:
@@ -211,8 +214,9 @@ def decide(rec_a: dict, rec_b: dict, pcs: dict, resolved: dict):
     when a distinct field differs). The rules are the whole of Layer 4's
     decision. Only proof merges on its own: a hard identifier or a resolved
     entity, with no distinct conflict. A name is no proof: an exact name is
-    proposed, unless one side is a stub (a bare name standing in for a record)
-    or the type's `same_name: merge` says its name is its identity. A match
+    proposed, a stub's too (a bare name standing in for a record, even when one
+    entity alone has that name), unless the type's `same_name: merge` (its
+    param file, else hydra.yaml) says its name is its identity. A match
     with a distinct conflict is only proposed; a soft exact match alone
     (address, date) is proposed unless there is nothing else to go on; weaker
     matches are proposed."""
@@ -228,11 +232,11 @@ def decide(rec_a: dict, rec_b: dict, pcs: dict, resolved: dict):
         status, criteria = "proposed", "distinct field conflict"
     elif is_hard(match_hows):
         status, criteria = "auto", "exact match, no conflict"
-    elif "exact" in match_hows and (rec_a.get("_stub") or rec_b.get("_stub")
-                                    or getattr(pcs[sp], "same_name", "review") == "merge"):
+    elif "exact" in match_hows and getattr(pcs[sp], "same_name", "review") == "merge":
         status, criteria = "auto", "exact match, no conflict"
     elif "exact" in match_hows:
-        status, criteria = "proposed", "same name only: a name is no proof"
+        stub = rec_a.get("_stub") or rec_b.get("_stub")
+        status, criteria = "proposed", ("a stub's name only" if stub else "same name only") + ": a name is no proof"
     elif _soft_exact(match_hows) and not (
             _named(rec_a, pcs[rec_a["schema"]]) or _named(rec_b, pcs[rec_b["schema"]])):
         status, criteria = "auto", "exact match, no conflict"   # nothing else to go on
@@ -283,11 +287,12 @@ def chain_ok(schemas) -> bool:
 
 def guard_stubs(rows: list[dict], by_id: dict) -> None:
     """A stub (a bare name standing in for a record) merges on its own only
-    when exactly one entity has its exact name. With two or more namesakes the
-    name is no proof of which one it means, and merging the stub with each
-    would merge the namesakes with one another: every auto row of that stub
-    drops to `proposed`. Namesakes already joined by an auto or confirmed row
-    count as one. A person's `confirmed` row is kept."""
+    under `same_name: merge` (decide), and then only when exactly one entity
+    has its exact name. With two or more namesakes the name is no proof of
+    which one it means, and merging the stub with each would merge the
+    namesakes with one another: every auto row of that stub drops to
+    `proposed`. Namesakes already joined by an auto or confirmed row count as
+    one. A person's `confirmed` row is kept."""
     parent: dict[str, str] = {}
 
     def find(x: str) -> str:

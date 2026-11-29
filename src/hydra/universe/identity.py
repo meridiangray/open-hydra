@@ -97,6 +97,15 @@ class Identity:
         return self.h_of_entity.get(er) if er else None
 
 
+def _held(I: Identity, row: dict):
+    """The entity an H-table row holds now: its anchor's, else the first of its members still loaded, so a rejection
+    (`not`) and an `upstream` pin outlive the anchor record's deletion (audit §7 step 7). None when no member is left."""
+    for r in (row["anchor"], *sorted(row.get("members") or ())):
+        if r in I.ent_of_record:
+            return I.ent_of_record[r]
+    return None
+
+
 def assign(uid: str, members: list, rows: dict, labels=(), keyconf: dict | None = None) -> Identity:
     """Cluster the members' entities and give each cluster its H. `labels`: the names
     this universe answers to in an `upstream` pin (`label:H-...`). `keyconf`: keys.yaml."""
@@ -123,7 +132,7 @@ def assign(uid: str, members: list, rows: dict, labels=(), keyconf: dict | None 
     for body, row in rows.items():
         for other in row.get("not") or []:
             o = rows.get(T.follow(rows, other))
-            a, b = I.ent_of_record.get(row["anchor"]), o and I.ent_of_record.get(o["anchor"])
+            a, b = _held(I, row), o and _held(I, o)
             if a and b:
                 rejected.append((a, b))
     uf = _Union(I.ents, rejected)
@@ -150,10 +159,11 @@ def assign(uid: str, members: list, rows: dict, labels=(), keyconf: dict | None 
                 if label and label not in labels:
                     continue                    # an H of another universe: not ours to resolve
                 target = rows.get(T.follow(rows, body))
-                if not target or target["anchor"] not in I.ent_of_record:
+                held = target and _held(I, target)
+                if not held:
                     I.warnings.append(f"{m.ref(rid)}: upstream {pin} names no published H of this universe")
                     continue
-                uf.union(I.ent_of_record[target["anchor"]], I.ent_of_record[m.ref(rid)], f"upstream {pin}")
+                uf.union(held, I.ent_of_record[m.ref(rid)], f"upstream {pin}")
     # 3. keys: the records holding one `ns:key` are one entity, in a member or across members
     ent_keys = defaultdict(set)
     for m in live:

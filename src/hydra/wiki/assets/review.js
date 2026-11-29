@@ -1,6 +1,7 @@
 /* review.js: the Review page (reviewpage.py draws its frame; wiki.css, the AI-rv block, styles it).
-   The open questions (reviewqueue.py cards) and the decisions already made arrive as JSON in #rv-data; an answer is posted
-   to /review/answer, which rebuilds the archive and sends the queue back; an undo is the answer "clear".
+   The open questions (reviewqueue.py cards) and the decisions already made arrive as JSON in #rv-data; an answer shows at
+   once, is posted to /review/answer (written there, rebuilt behind the reader: reviewjob.py) and the page asks
+   /review/state until the rebuild is done; an undo is the answer "clear".
    Addresses: #<group> and #<group>/<n or card key> (the Timeline's ? caps link to #end/<key>). */
 (() => {
 const FIELD = {name: "Name", wikidata: "Wikidata ID", birthDate: "Born", deathDate: "Died", nationality: "Nationality",
@@ -8,7 +9,7 @@ const FIELD = {name: "Name", wikidata: "Wikidata ID", birthDate: "Born", deathDa
 const SECTIONS = [
   {h: "Queue", items: [
     {id: "merge", label: "Duplicates"}, {id: "ref", label: "Mentions"}, {id: "place", label: "Places"},
-    {id: "arch", label: "Kinds"}, {id: "end", label: "Ends"}, {id: "date", label: "Dates"}]},
+    {id: "arch", label: "Kinds"}, {id: "end", label: "Ends"}, {id: "date", label: "Dates"}, {id: "questions", label: "Questions"}]},
   {h: "Recheck", items: [
     {id: "stale", label: "Changed"}, {id: "contra", label: "Conflicts"}, {id: "broken", label: "Broken"}]},
   {h: "Done", items: [{id: "done", label: "Decided"}]},
@@ -65,26 +66,72 @@ function actions(c) {
     return `<div class=rv-acts>${b("both", "Both", "yes", "B")}${b("neither", "Neither", "no", "N")}${labelLink(c)}</div>`;
   }
   if (c.type === "arch") return `<div class=rv-acts>${b("confirm", "Yes", "yes", "Y")}${b("reject", "No", "no", "N")}${labelLink(c)}</div>`;
-  if (c.type === "ref") return `<div class=rv-acts>${b("none", "None")}</div>`;
+  if (c.type === "ref") return `<div class=rv-acts>${b("none", "Neither", "no", "N")}</div>`;   // a reference pin holds one record: Neither (names none of them); Neither only
   if (c.type === "end" || c.type === "date") return `<div class=rv-acts>${b("unknown", "Unknown", "no", "N")}</div>`;
+  if (c.type === "ask") return `<div class=rv-acts>${b("dismiss", "Dismiss", "no")}</div>`;
   if (c.g === "stale" && (c.was === "confirmed" || c.was === "rejected"))
     return `<div class=rv-acts>${b(c.was === "confirmed" ? "confirm" : "reject", "Keep", "yes", "Y")}${b("clear", "Undo", "no", "U")}</div>`;
   return `<div class=rv-acts>${b("clear", "Remove", "no", "U")}</div>`;
 }
-async function answer(k, choice) {
-  if (BUSY || !CAN) return;
-  BUSY = true; ERR = ""; root.classList.add("busy"); render();
+/* An answer shows at once: the card leaves the queue and joins the decided, while the wiki writes it and rebuilds behind us
+   (`building`). The page asks /review/state until the rebuild is done and then takes the queue as the new build has it.
+   Answers go to the wiki one at a time, in the order given. */
+const SAID = {pair: {confirm: "The same entity", reject: "Different entities"}, place: {confirm: "Yes, placed there", reject: "No, not there"},
+              arch: {confirm: "Yes", reject: "No", both: "Yes", neither: "No"}};
+function saidOf(c, choice) {
+  if (c.type === "ref") return choice === "none" ? "Names nothing here" : (c.cands.find(x => x.id === choice) || {}).name || choice;
+  if (c.type === "ask") return choice === "dismiss" ? "Dismissed" : choice.startsWith("text:") ? choice.slice(5) : c.opts[+choice - 1] || choice;
+  if (c.type === "end" || c.type === "date") return choice === "unknown" ? "Unknown" : choice.startsWith("set:") ? choice.slice(4).split("|")[0] : choice;
+  return (SAID[c.type] || {})[choice] || (c.g === "stale" ? "Kept" : choice);
+}
+function decide(k, choice) {          // the answer, as the page shows it before the wiki has built it
+  const i = CARDS.findIndex(c => c.key === k);
+  if (choice === "clear") { DONE = DONE.filter(c => c.key !== k); return; }
+  if (i < 0) return;
+  const c = CARDS[i];
+  CARDS = CARDS.filter((_, j) => j !== i);
+  DONE = [...DONE, {key: k, g: "done", q: question(c), said: saidOf(c, choice), gone: false, stale: false}];
+}
+let LINE = Promise.resolve(), REBUILD = false, ASKING = 0, PENDING = 0;
+function answer(k, choice) {
+  if (!CAN) return;
+  ERR = ""; decide(k, choice); S.dv = null; S.tv = null; number();
+  const q = queue(S.g);
+  if (S.pos >= q.length) S.pos = Math.max(0, q.length - 1);
+  drawList(); render();
+  PENDING++;
+  LINE = LINE.then(() => send(k, choice)).finally(() => PENDING--);
+}
+async function send(k, choice) {
   try {
     const r = await fetch("/review/answer", {method: "POST", body: JSON.stringify({key: k, choice}),
                                              headers: {"Content-Type": "application/json", "X-Hydra-Review": "1"}});
     const d = await r.json().catch(() => ({error: `The wiki answered ${r.status}`}));
     if (!r.ok || !d.ok) throw new Error(failed(d, r));
-    CARDS = d.cards; DONE = d.done; S.dv = null; number();
-  } catch (e) { ERR = String(e.message || e); }
-  BUSY = false; root.classList.remove("busy"); drawList();
-  const q = queue(S.g);
-  if (S.pos >= q.length) S.pos = Math.max(0, q.length - 1);
-  render();
+    if (d.building) REBUILD = true;
+    watch();                                            // the queue as the wiki has it, once no rebuild runs
+  } catch (e) { ERR = String(e.message || e); REBUILD = true; watch(); }
+}
+function take(d) {                    // the queue as the wiki has it: the card in view stays in view
+  const here = current(), key = here && here.key;
+  CARDS = d.cards; DONE = d.done; number();
+  const q = queue(S.g), at = q.findIndex(c => c.key === key);
+  S.pos = at >= 0 ? at : Math.min(S.pos, Math.max(0, q.length - 1));
+  drawList(); render();
+}
+async function watch() {
+  if (ASKING) return;
+  ASKING = 1; render();
+  try {
+    for (;;) {
+      await LINE;
+      const d = await fetch("/review/state", {cache: "no-store"}).then(r => r.json());
+      if (d.errors && d.errors.length) ERR = d.errors.join(" ");
+      if (!d.building && PENDING === 0) { REBUILD = false; take(d); break; }
+      await new Promise(f => setTimeout(f, 500));
+    }
+  } catch (e) { ERR = String(e.message || e); REBUILD = false; }
+  ASKING = 0; render();
 }
 const COLBY = Object.fromEntries((DATA.cards || []).map(c => [c.key, c.col]));      // an answer sends the queue back without them
 function number() { CARDS.forEach((c, i) => { c.o = i; c.col ??= COLBY[c.key]; }); DONE.forEach((c, i) => { c.g = "done"; c.o = CARDS.length + i; }); }
@@ -94,7 +141,8 @@ const byOrder = o => o < CARDS.length ? CARDS[o] : DONE[o - CARDS.length];
    follows it. Kinds: its entity; Ends and Dates: the person's. Duplicates, Mentions and Places name records, not entities
    yet, so they carry none. Picking an entity in the list narrows the queue to its questions. ── */
 const N = DATA.nodes || {};
-const subj = c => !c ? null : c.type === "arch" ? c.ent.body : (c.type === "end" || c.type === "date") ? c.who.h : null;
+const subj = c => !c ? null : c.type === "arch" ? c.ent.body : c.type === "ask" ? (c.ent || {}).body || null
+  : (c.type === "end" || c.type === "date") ? c.who.h : null;
 let SEL = null, shown = null;
 try { SEL = sessionStorage.getItem("rv:sel"); } catch {}
 if (!N[SEL]) SEL = null;
@@ -185,7 +233,26 @@ function dateBody(c) {
   return `<div class=rv-subject><div class=lab>${esc(fl(c.prop))}</div>
       <div class=nm><a href="${PAGE(c.who.h)}">${esc(c.who.name)}</a></div></div>${dateRow(c.key, "new")}`;
 }
+/* a question an agent asked (reviewqueue.question_cards): its records, the quote it rests on, its options, an answer in words */
+function askBody(c) {
+  const rec = r => r.h ? `<a class="rv-chip plain" href="${PAGE(r.h)}">${esc(r.name)}</a>`
+    : `<span class="rv-chip plain">${r.schema ? `<span class=rv-meta>${esc(r.schema)}</span>` : ""}${esc(r.name)}</span>`;
+  const recs = c.recs.length ? `<div class=rv-carry>${c.recs.map(rec).join("")}</div>` : "";
+  const where = [c.src, c.page ? "p. " + c.page : ""].filter(Boolean).join(" · ");
+  const quote = c.quote ? `<blockquote class=rv-quote>${esc(c.quote)}${where ? `<cite>${esc(where)}</cite>` : ""}</blockquote>` : "";
+  const opts = c.opts.length ? `<div class=rv-opts>${c.opts.map((v, i) => option({v}, i, c.key)).join("")}</div>` : "";
+  const say = CAN ? `<div class="rv-dater rv-say" data-key="${esc(c.key)}"><input id=rv-say type=text maxlength=1500 aria-label=Answer
+      value="${S.tv && S.tv.k === c.key ? esc(S.tv.v) : ""}"><button class=rv-btn data-say data-key="${esc(c.key)}" aria-label="Save the answer">✓</button></div>` : "";
+  return recs + quote + opts + say;
+}
+function putSay(k) {
+  const v = $("rv-say").value.trim();
+  S.tv = {k, v};
+  if (!v) { ERR = "Write an answer, or pick one."; return render(); }
+  answer(k, "text:" + v);
+}
 function body(c) {
+  if (c.type === "ask") return askBody(c);
   if (c.type === "end") return endBody(c);
   if (c.type === "date") return dateBody(c);
   if (c.type === "pair") return pairBody(c);
@@ -249,7 +316,7 @@ function menuHtml() {
 
 function render() {
   const y = window.scrollY;
-  $("rv-prog").innerHTML = (BUSY ? '<i class=rv-spin role=status aria-label="Rebuilding"></i>' : "") + narrowHtml();
+  $("rv-prog").innerHTML = (BUSY || REBUILD ? '<i class=rv-spin role=status aria-label="Rebuilding"></i>' : "") + narrowHtml();
   $("rv-menu").innerHTML = menuHtml();
   $("rv-stage").innerHTML = stageHtml();
   $("rv-vcard").classList.toggle("on", S.view === "card"); $("rv-vlist").classList.toggle("on", S.view === "list");
@@ -279,6 +346,8 @@ root.addEventListener("click", e => {
   if (e.target.closest("[data-unsel]")) return select(SEL);
   const dt = e.target.closest("[data-date]");
   if (dt) return putDate(dt.dataset.key, dt.dataset.date);
+  const sy = e.target.closest("[data-say]");
+  if (sy) return putSay(sy.dataset.key);
   const t = e.target.closest("[data-answer],[data-g],[data-j],[data-nav],[data-fv],[data-goto]");
   if (!t) return;
   const d = t.dataset;
@@ -309,6 +378,7 @@ $("rv-helpbtn").onclick = () => $("rv-help").classList.add("on");
 $("rv-help").onclick = e => { if (e.target === $("rv-help")) $("rv-help").classList.remove("on"); };
 
 document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.closest(".rv-say")) return putSay(e.target.closest(".rv-say").dataset.key);
   if (e.key === "Enter" && e.target.closest(".rv-dater")) { const b = e.target.closest(".rv-dater").querySelector("[data-date]"); return putDate(b.dataset.key, b.dataset.date); }
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
   const help = $("rv-help");
@@ -321,7 +391,7 @@ document.addEventListener("keydown", e => {
     const k = e.key.toLowerCase(), want = {y: "confirm", n: "reject", u: "clear", b: "both"}[k] || k;
     const bs = [...document.querySelectorAll("#rv-stage [data-answer]")];
     const b = bs.find(x => x.dataset.answer === want || x.dataset.n === k) || (k === "y" && bs.find(x => x.classList.contains("yes") || x.dataset.answer === "holds"))
-      || (k === "n" && bs.find(x => x.dataset.answer === "neither" || x.dataset.answer === "unknown"));
+      || (k === "n" && bs.find(x => x.dataset.answer === "neither" || x.dataset.answer === "none" || x.dataset.answer === "unknown"));
     if (b) answer(b.dataset.key, b.dataset.answer);
   }
 });

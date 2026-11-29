@@ -46,6 +46,8 @@ DEFAULT_FLOW = {
     "deals": True,
 }
 DEFAULT_CONTEXT = ["Place", "Feature"]
+READS = {"": ("seeds", "flow", "include", "exclude", "context"), "seeds": ("collections", "entities"),
+         "flow": ("edges", "properties", "deals")}                     # the keys load() reads (archive/rulekeys.py)
 
 
 def path(root) -> Path:
@@ -136,13 +138,13 @@ def compute(pages: list[dict], conf: dict, schemas: dict | None = None) -> dict 
         return False
 
     for c in conf["seeds"]["collections"]:
-        for b in by_coll.get(c, ()):
+        for b in sorted(by_coll.get(c, ())):
             add(b, f"seed: collection {c}")
     for ref in conf["seeds"]["entities"]:
-        for b in names(ref):
-            add(b, f"seed: {ref}", named=True)
+        for b in sorted(names(ref)):                     # sorted: the walk below, and so each page's reason, must not
+            add(b, f"seed: {ref}", named=True)           # depend on the run's hash seed
     for ref in conf["include"]:
-        for b in names(ref):
+        for b in sorted(names(ref)):
             add(b, f"included: {ref}", named=True)
 
     edges = conf["flow"].get("edges") or {}

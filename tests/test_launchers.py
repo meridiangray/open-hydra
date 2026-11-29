@@ -2,6 +2,8 @@
 would run (nothing is run), and the Tasks page with and without tasks, Release unchanged."""
 import json
 import re
+import shlex
+from pathlib import Path
 import threading
 import urllib.error
 import urllib.request
@@ -12,6 +14,7 @@ import yaml
 
 from hydra.agents import launchers, tasks
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.pages import tasksview
 from tests.test_wiki import dynasty
 
@@ -79,7 +82,7 @@ def test_invalid_entries_are_reported_not_fatal(arch, cfg):
     assert "good" in ids and ids[:4] == ["pageflow", "pageflow-smoke", "agentic", "supervisor"]
     assert not any(i.startswith("bad") for i in ids)
     pf = next(r for r in got["recipes"] if r["id"] == "pageflow")
-    assert pf["file"].endswith("defaults/launchers.yaml")
+    assert Path(pf["file"]).as_posix().endswith("defaults/launchers.yaml")
     said = {p["id"]: p["message"] for p in got["problems"]}
     assert "no workflow" in said["pageflow"] and "no context" in said["bad-ctx"] and "no model" in said["bad-model"]
     assert "runner" in said["bad-runner"] and "ask" in said["bad-ask"] and "budgets.calls" in said["bad-budget"]
@@ -109,8 +112,9 @@ def test_pageflow_command_is_the_driver_and_its_config(arch, tmp_path):
     c = launchers.command(r, {"source": {"title": "A Report", "file": "/s/report.pdf"}, "pages": [20, 49], "archive": "new",
                               "model": "claude-sonnet-5-5", "budget": "120"}, now=NOW)
     assert c["run"] == "2026-11-22-pageflow-0930"
-    assert c["command"] == f"~/.venvs/hydra/bin/python {launchers.DRIVER} run {c['folder']}/config.yaml"
-    assert c["files"][0]["name"] == f"{c['folder']}/config.yaml"
+    cfg_path = str(Path(c['folder']) / 'config.yaml')                      # the run folder is the host's: its separators follow the host
+    assert c["command"] == f"~/.venvs/hydra/bin/python {launchers.DRIVER} run {shlex.quote(cfg_path)}"
+    assert c["files"][0]["name"] == cfg_path
     cfg = yaml.safe_load(c["files"][0]["text"])
     assert cfg["source"] == {"file": "/s/report.pdf", "title": "A Report"} and cfg["pages"] == {"from": 20, "to": 49}
     assert cfg["models"] == {"haiku": "claude-sonnet-5-5", "sonnet": "claude-sonnet-5-5"}
@@ -147,7 +151,8 @@ def test_claude_p_command_has_mcp_config_tools_and_model(arch):
     r = next(r for r in launchers.load(arch)["recipes"] if r["id"] == "agentic")
     c = launchers.command(r, {"source": {"title": "A Report"}, "pages": [1, 5], "model": "claude-haiku-5-5"}, now=NOW)
     cmd = c["command"]
-    assert cmd.startswith(f"cd {c['folder']} && claude -p --model claude-haiku-5-5 --mcp-config {c['folder']}/mcp.json --strict-mcp-config")
+    mcp_cfg = str(Path(c['folder']) / 'mcp.json')
+    assert cmd.startswith(f"cd {shlex.quote(c['folder'])} && claude -p --model claude-haiku-5-5 --mcp-config {shlex.quote(mcp_cfg)} --strict-mcp-config")
     assert "--tools ToolSearch Read Glob Grep Write --allowedTools mcp__hydra ToolSearch Read Glob Grep Write" in cmd
     assert cmd.endswith("--output-format stream-json --verbose < prompt.md > transcript.jsonl 2> stderr.txt")
     mcp, prompt = c["files"]
@@ -178,7 +183,7 @@ def _task(arch, title="Check", status=None):
 
 def _page(arch):
     w = site.Wiki(arch)
-    html = tasksview.render(w, site.Links(static=False))
+    html = tasksview.render(w, Links(static=False))
     blob = re.search(r"<script type=application/json id=tl-data>(.*?)</script>", html, re.S).group(1)
     return html, json.loads(blob.replace("<\\/", "</"))
 
@@ -246,8 +251,8 @@ def test_the_page_is_safe_to_embed(arch):
 
 def test_the_nav_no_longer_says_soon_for_tasks(arch):
     w = site.Wiki(arch)
-    html = w.render_page(site.Links(static=False), next(iter(w.pages))) if w.pages else w.frame(site.Links(static=False), "Tasks", "")
-    assert "href='/tasks'" in html and "planned: work tickets" not in html.lower()
+    html = w.render_page(Links(static=False), next(iter(w.pages))) if w.pages else w.frame(Links(static=False), "Tasks", "")
+    assert "href='/tasks'" not in html and "planned: work tickets" not in html.lower()
 
 
 # ---- the routes: Release unchanged, the launch preview and the trace read only

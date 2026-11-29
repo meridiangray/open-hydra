@@ -1,7 +1,7 @@
 """stubs.py — graduating a stub: a name links hold that no record has becomes one bare entity.
 
 Moved down from cli/stubs.py (the `stubs` command keeps its listing and argv) so `hydra.api.stubs` does not import the
-front end. Writes the `stub-<slug>` verdict, then rebuilds unless told not to."""
+front end. Writes the `stb-<slug>` verdict, then rebuilds unless told not to."""
 from __future__ import annotations
 
 import json

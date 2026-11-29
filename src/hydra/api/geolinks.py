@@ -1,4 +1,4 @@
-"""api/geolinks.py — siting entities on the map: `site` writes GeoLink records (preview first, then with `confirm`).
+"""api/geolinks.py — linking entities to places on the map: `site` writes GeoLink records (preview first, then with `confirm`).
 
 Moved from hydra-mcp (plans/imports.md I2c); `hydra_mcp.geo` re-exports `site`. Checks dates and quotes before the
 geo binder runs."""
@@ -62,7 +62,7 @@ def _check_geolink_inputs(root: Path, geolinks: list[dict]) -> list[tuple[int, s
                 note_list = [str(x).strip() for x in (notes if isinstance(notes, list) else [notes]) if str(x).strip()]
                 for n in note_list:
                     if not src.verbatim(n, texts):
-                        bad.append((i, f"notes: '{n[:90]}' is not in the sited source(s) word for word (read_source with `find` locates it)"))
+                        bad.append((i, f"notes: '{n[:90]}' is not in the linked source(s) word for word (read_source with `find` locates it)"))
     return bad
 
 

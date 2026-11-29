@@ -37,6 +37,8 @@ def arch(tmp_path_factory):
         *[rec(f"a{i}", "Associate", person=a, associate=b, relationship="colleague")
           for i, (a, b) in enumerate((("p1", "p4"), ("p2", "p5"), ("p3", "p6"), ("p1", "p5"), ("p2", "p6"), ("p3", "p4")))],
         rec("a9", "Associate", person="p1", associate="p7"),                       # no relationship word
+        rec("pr1", "Person", name="Person Range", birthDate="1868-1872"), rec("pr2", "Person", name="Person Short", birthDate="1868-72"),
+        rec("pr3", "Person", name="Person Month", birthDate="1870-13"),
         rec("pos1", "Position", name="Minister", organization="oa"),
         rec("occ1", "Occupancy", holder="p1", post="pos1", startDate="2010"),      # a start and no end
         rec("occ2", "Occupancy", holder="p2", post="pos1", startDate="2001", endDate="2005-12-31"),
@@ -102,6 +104,20 @@ def test_timeline_open_ends_and_round_dates(arch):
     assert "occ2" not in got and "2005-12-31" in got        # an end on 31 December is the same padding
 
 
+def test_timeline_check_reports_a_year_range_and_an_impossible_month_as_unparsed_dates_and_never_crashes(arch):
+    f, _ = finding(arch, "timeline", "timeline.unparsed-dates")
+    got = " ".join(f["examples"])
+    assert f["count"] == 3 and all(w in got for w in ("'1868-1872'", "'1868-72'", "'1870-13'"))
+
+
+def test_examples_cap_is_eight_unless_the_caller_asks_for_more_or_all(arch):
+    def undated(**kw):
+        return next(f for f in viewcheck.check_view(arch, "timeline", **kw)["findings"] if f["code"] == "timeline.people-undated")
+    assert viewcheck.EXAMPLES == 8 and len(undated()["examples"]) == min(8, undated()["count"])
+    assert len(undated(examples=2)["examples"]) == 2
+    assert len(undated(examples=None)["examples"]) == undated()["count"] >= 6
+
+
 def test_panel_ownership_without_share_and_priced_deals_without_parties(arch):
     f, _ = finding(arch, "panel", "panel.ownership-no-share")
     assert f["count"] == 1 and f["examples"][0] == "Person One -> Desert Holdings"
@@ -135,7 +151,7 @@ def test_map_no_place_is_only_for_types_that_expect_one_and_only_with_no_geolink
     f, rep = finding(arch, "map", "map.no-place")
     assert f["level"] == "warning" and any("Ministry A" in x for x in f["examples"])
     assert not any("Person" in x for x in f["examples"])                   # persons never keep the check failing
-    assert not any("Person 8" in x for x in f["examples"])                 # sited (born), so it is no-primary, not no-place
+    assert not any("Person 8" in x for x in f["examples"])                 # linked (born), so it is no-primary, not no-place
     g, _ = finding(arch, "map", "map.no-place-optional")
     assert g["level"] == "info" and any("(Person)" in x for x in g["examples"])   # examples are capped at 8: any person
     assert not any("Person 8" in x for x in g["examples"])

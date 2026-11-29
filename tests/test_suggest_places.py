@@ -98,3 +98,10 @@ def test_nothing_is_offered_while_the_detection_is_cold(arch, monkeypatch):
 def test_a_plain_walk_of_the_entries_never_reads_the_places(arch, monkeypatch):
     monkeypatch.setattr(labgeo, "leads", lambda *a, **k: pytest.fail("the register was read"))
     assert [s for s in suggest.suggestions(arch, body(arch, "Ann Lee")) if s["rule"] == "places"] == []
+
+
+def test_an_entry_with_no_location_is_offered_no_places(arch, monkeypatch):
+    b = body(arch, "Ann Lee")
+    real = labgeo.detected
+    monkeypatch.setattr(labgeo, "detected", lambda w, bd, wait=False: {**real(w, bd, wait), "filled": {}})
+    assert [s for s in suggest.suggestions(arch, b, True) if s["rule"] == "places"] == []

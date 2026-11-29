@@ -48,7 +48,7 @@ import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
-from hydra.geo import registerdata, shapes, crs, registerpack
+from hydra.geo import atlas, registerdata, shapes, crs, registerpack, relief
 
 LEVELS = ("adm0", "adm1", "adm2", "settlement")      # coarsest first
 ORDER = {lv: i for i, lv in enumerate(LEVELS)}
@@ -56,9 +56,6 @@ MAX_CHAIN = 5
 MAX_MATCHES = 3
 MIN_SCORE = 0.8
 NEAR_KM = 25.0                           # a point just off a coast the layer draws coarsely: the nearest place, with its km
-REFERENCE_ZOOM = {"adm1": 4, "adm2": 6, "settlement": 7}      # the Atlas asks for a fine level only from here, so a request stays small
-REFERENCE_COUNTRIES = 6                  # and for no more countries than this at a time
-REFERENCE_LIMIT = 1500
 SHARDS = 24                              # country files kept loaded at once
 
 
@@ -298,7 +295,7 @@ class Store:
                 d = self.home / spec["dir"]
                 raw = sum((self.home / "raw" / n).stat().st_size for n, _, _ in spec["raw"].values()
                           if (self.home / "raw" / n).is_file())
-                row.update(installed=(d / "index.json.gz").is_file(), packaged=False, kb=round(self._size(d) / 1024),
+                row.update(installed=(d / spec.get("index", "index.json.gz")).is_file(), packaged=False, kb=round(self._size(d) / 1024),
                            raw_kb=round(raw / 1024))
             out[name] = row
         return {"home": str(self.home), "layers": out}
@@ -312,8 +309,11 @@ class Store:
             if "file" in spec:
                 return registerdata.fetch(layer, self.home, raw=self.home / "raw", say=say)
             registerdata.download_raw(layer, self.home / "raw", say=say)
-            say("  packing")
+            say("  packing" if layer != "relief" else "  cutting")
             d = self.home / spec["dir"]
+            if layer == "relief":
+                relief.cut(self.home / "raw" / spec["raw"]["relief"][0], d, say=say)
+                return d
             if layer == "boundaries":
                 where = self._where("adm0")
                 if not where:
@@ -321,6 +321,7 @@ class Store:
                 registerpack.pack_boundaries(self.home / "raw", d, where[0].read_bytes(), say=say)
             else:
                 registerpack.pack_settlements(self.home / "raw", d, say=say)
+            atlas.warm(self, say)                           # the Atlas's basemap is cut now, not on the first views
             return d
         except (OSError, RuntimeError) as e:
             raise RegisterError(f"{layer}: {e}") from None
@@ -355,7 +356,7 @@ class Store:
             return None
         st = where[0].stat()
         tag = hashlib.blake2b(f"{where[0]}|{st.st_size}|{st.st_mtime_ns}|{metres}|{DISPLAY_FORM}".encode(), digest_size=8).hexdigest()
-        return self.home / "cache" / f"display-{layer}-{tag}.json.gz"
+        return self.home / "cache" / f"dsp-{layer}-{tag}.json.gz"
 
     def display(self, layer: str, metres: float = 1000) -> bytes | None:
         """A layer simplified for the map, gzipped. Kept in memory, and on disk (`cache/` beside the layers): drawing
@@ -378,8 +379,9 @@ class Store:
                 return None
             try:
                 kept.parent.mkdir(parents=True, exist_ok=True)
-                for old in kept.parent.glob(f"display-{layer}-*.json.gz"):
-                    old.unlink()
+                for pat in (f"dsp-{layer}-*.json.gz", f"display-{layer}-*.json.gz"):   # the old name goes too
+                    for old in kept.parent.glob(pat):
+                        old.unlink()
                 tmp = kept.with_name(f"{kept.name}.{os.getpid()}.{threading.get_ident()}.part")
                 tmp.write_bytes(got)
                 os.replace(tmp, kept)
@@ -401,7 +403,7 @@ class Store:
         doc = {"type": "FeatureCollection", "attribution": lay.meta.get("attribution"), "features": feats}
         return gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 6, mtime=0)
 
-    # ---- the Atlas's reference layers: what lies in a view, a country's file at a time ------------------
+    # ---- the fine levels the Atlas draws (hydra/geo/atlas.py cuts its tiles from them) ------------------------
     def reference_levels(self) -> list[str]:
         """The fine levels this machine holds, coarsest first: "adm1", "adm2" (boundaries), "settlement"."""
         idx = self._bindex()
@@ -409,57 +411,6 @@ class Store:
         out = [lv for lv in ("adm1", "adm2") if lv in have]
         if (self.home / "settlements" / "index.json.gz").is_file():
             out.append("settlement")
-        return out
-
-    def _in_view(self, box) -> list[str]:
-        """The ISO alpha-2 codes of the countries (adm0 units, not disputed areas) with a part inside [w, s, e, n]: a
-        country is tested by the box of each of its parts, so one with islands far away (the USA, France) is not
-        everywhere."""
-        lay = self.layer("adm0")
-        out = []
-        for e in lay.entries if lay else ():
-            key = e["p"]["key"]
-            if not key.startswith("iso3166:") or e["p"].get("disputed") or not shapes.box_hits(e["box"], box):
-                continue
-            g = e["g"]
-            polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
-            for poly in polys:
-                xs, ys = [p[0] for p in poly[0]], [p[1] for p in poly[0]]
-                if shapes.box_hits([min(xs), min(ys), max(xs), max(ys)], box):
-                    out.append(key.split(":", 1)[1])
-                    break
-        return out
-
-    def reference(self, level: str, box, zoom: float, limit: int = REFERENCE_LIMIT) -> dict | None:
-        """GeoJSON of one fine level inside [w, s, e, n], read from the files of the countries the box touches only:
-        "adm1" and "adm2" are outlines simplified to what `zoom` can show, "settlement" the most populous towns as
-        points. None when the level is not here; an empty collection below the level's least zoom. Raises
-        RegisterError when the box holds more than REFERENCE_COUNTRIES countries (it asks to zoom in)."""
-        if level not in self.reference_levels():
-            return None
-        out = {"type": "FeatureCollection", "features": []}
-        if zoom < REFERENCE_ZOOM[level]:
-            return out
-        codes = self._in_view(box)
-        if len(codes) > REFERENCE_COUNTRIES:
-            raise RegisterError("Zoom in: this view holds too many countries.")
-        idx = self._bindex() if level != "settlement" else None
-        metres = 156543.0 / 2 ** zoom * 1.5
-        found = []
-        for cc in codes:
-            if level == "settlement":
-                doc = self._towns(cc)
-                found += [(r[6], {"type": "Feature", "geometry": {"type": "Point", "coordinates": [r[3], r[4]]},
-                                  "properties": {"n": r[1], "pop": r[6]}})
-                          for r in (doc or {}).get("rows", ()) if box[0] <= r[3] <= box[2] and box[1] <= r[4] <= box[3]]
-                continue
-            doc = self._country((idx or {}).get("iso3", {}).get(cc, ""))
-            for x in (doc or {}).get("features", ()):
-                if x["level"] == level and shapes.box_hits(x["box"], box):
-                    found.append((0, {"type": "Feature", "geometry": shapes.simplify(x["g"], metres),
-                                      "properties": {"n": x["name"], "l": level}}))
-        found.sort(key=lambda t: -t[0])
-        out["features"] = [f for _, f in found[:limit]]
         return out
 
     # ---- finding one place by key ------------------------------------------------------------------

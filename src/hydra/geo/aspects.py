@@ -42,8 +42,9 @@ def roles_for(conf: dict, schema_name: str) -> list[str]:
     return [r for r in dict.fromkeys(roles) if r != "label"]
 
 
-def icon(conf: dict, role: str) -> str:
-    return str((conf["roles"].get(role) or {}).get("icon") or ICONS.get(role) or FALLBACK_ICON)
+def icon(conf: dict, role: str, style: dict | None = None) -> str:
+    """The role's icon: the Atlas style package's (`style` = atlasstyle.role_icons: the chosen style comes first), else geo.yaml's, else ICONS."""
+    return str((style or {}).get(role) or (conf["roles"].get(role) or {}).get("icon") or ICONS.get(role) or FALLBACK_ICON)
 
 
 def _cc(keys) -> str:
@@ -169,8 +170,17 @@ def aspects(root, entity, model=None, candidates: bool = True) -> dict:
             "primary": [{"location": x["location"], "title": m.title(x["location"]), "role": x["role"]}
                         for x in row.get("primary") or ()], "how": row.get("how"), "aspects": out,
             "add": [{"role": r, "label": d["label"]} for r, d in conf["roles"].items() if r not in shown and r != "label"],
+            "kinds": kinds(conf),
             "next": "site {entity, role, location: {register: key}} writes one aspect (preview, then confirm); "
                     "set_primary {entity, locations: [place]} stars one"}
+
+
+def kinds(conf: dict) -> list[dict]:
+    """The GeoLink kinds (geo.yaml `kinds:`): what `site` takes as `kind`, with the roles, shapes, archetype and what it needs."""
+    return [{"kind": k, "label": d["label"], "group": d["group"], "roles": d["roles"], "shapes": d["shapes"],
+             "precision": d["precision"], "form": d["form"],
+             **({"archetype": d["arch"]} if d.get("arch") else {}), **({"schema": d["schema"]} if d.get("schema") else {}),
+             **({"needs": d["require"]} if d["require"] else {})} for k, d in conf["kinds"].items()]
 
 
 def slots(m, row: dict, conf: dict) -> list[dict]:

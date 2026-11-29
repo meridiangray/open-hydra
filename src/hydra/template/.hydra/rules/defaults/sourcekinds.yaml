@@ -1,0 +1,34 @@
+# The kinds a kept source can be: the one short list a document's `sourceKind` takes, and what the Sources page groups
+# an unpublished source under (hydra/sources/kinds.py). A saved `sourceKind` must be one of these keys: the save checks
+# refuse any other word. An archive's own .hydra/rules/sourcekinds.yaml replaces this file.
+#
+#   <key>:
+#     label:     what a person reads
+#     icon:      a Tabler icon name
+#     fallback:  true on the one kind a source with no hint and no saved kind gets
+#     when:      hints, read from the fields hydra already keeps; the first kind (in this order) with a hint that
+#                matches wins. A hint is a list; any item matching counts.
+#       identifier: [isbn, doi]     a `identifiers` value starting with that namespace
+#       host:       [wikipedia.org] the source URL's host ends with it
+#       publisher:  [wikipedia]     the publisher names it as a word (any case)
+#       title:      [report]        the title names it as a word or phrase (any case)
+#       mime:       [video/]        the MIME type starts with it
+#       ext:        [csv]           the file's extension
+#       schema:     [Article]       the record's schema is, or extends, one of these
+#     all:       a kind may instead say `all: {has: [fields], lacks: [fields]}`: every `has` field holds a value and no
+#                `lacks` field does (a book: an author, a publisher and a date, and no URL)
+#
+# The first four (wiki, book, report, document) are the types Apollo's Folios use.
+
+wiki:     {label: Wiki,         icon: brand-wikipedia, when: {host: [wikipedia.org], publisher: [wikipedia]}}
+book:     {label: Book,         icon: book,            when: {identifier: [isbn]}, all: {has: [author, publisher, publishedAt], lacks: [sourceUrl]}}
+report:   {label: Report,       icon: report,          when: {title: [report, assessment, declassified]}}
+article:  {label: Article,      icon: article,         when: {identifier: [doi, issn]}}
+legal:    {label: Legal filing, icon: gavel,           when: {title: [indictment, affidavit, complaint, petition, subpoena]}}
+letter:   {label: Letter,       icon: mail,            when: {title: [letter to, letter from, letters]}}
+dataset:  {label: Dataset,      icon: table,           when: {schema: [Table, Dataset], mime: [text/csv, application/vnd.ms-excel, application/vnd.openxmlformats-officedocument.spreadsheet], ext: [csv, tsv, xls, xlsx, ods]}}
+video:    {label: Video,        icon: video,           when: {schema: [Video], mime: [video/], ext: [mp4, mov, webm, mkv, avi]}}
+audio:    {label: Audio,        icon: headphones,      when: {schema: [Audio], mime: [audio/], ext: [mp3, wav, ogg, flac, m4a]}}
+image:    {label: Image,        icon: photo,           when: {schema: [Image], mime: [image/], ext: [png, jpg, jpeg, gif, webp, tif, tiff]}}
+web:      {label: Web page,     icon: world-www,       when: {schema: [Article, Page, Pages]}}
+document: {label: Document,     icon: file-text,       fallback: true}

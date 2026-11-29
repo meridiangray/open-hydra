@@ -2,6 +2,8 @@
 
     fetch(qids, cache)       -> {Q: item}: the items asked for, then every item their claims point at
     describe(pids, cache)    -> {P: {label, description, datatype, formatter}}
+    search(text, limit)      -> [{qid, label, description}]: items for a name (asks the net)
+    wikipedia(title)         -> {title, description, extract, url}: the article's summary (asks the net)
     label(item)              -> the English label
 
 Answers are kept one file each under `<cache>/items/` and `<cache>/props/`, so a second run asks
@@ -96,3 +98,28 @@ def describe(pids, cache) -> dict[str, dict]:
                         "description": ((e.get("descriptions") or {}).get("en") or {}).get("value", "")}
         return out
     return _cached(Path(cache) / "props", list(pids), ask)
+
+
+def search(text: str, limit: int = 5) -> list[dict]:
+    """[{qid, label, description}]: Wikidata's best items for a name (`wbsearchentities`), best first. Asks the net."""
+    got = _get({"action": "wbsearchentities", "search": text, "language": "en", "format": "json", "limit": limit})
+    return [{"qid": h["id"], "label": h.get("label") or "", "description": h.get("description") or ""}
+            for h in got.get("search") or [] if h.get("id")]
+
+
+def wikipedia(title: str) -> dict:
+    """The English Wikipedia article's own summary, {title, description, extract, url}; {} when there is no such article.
+    Asks the net."""
+    url = "https://en.wikipedia.org/api/rest_v1/page/summary/" + urllib.parse.quote(title.replace(" ", "_"), safe="")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=60) as r:
+            got = json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return {}
+        raise OSError(f"could not reach Wikipedia: {e}") from None
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise OSError(f"could not reach Wikipedia: {getattr(e, 'reason', e)}") from None
+    return {"title": got.get("title") or title, "description": got.get("description") or "",
+            "extract": got.get("extract") or "",
+            "url": ((got.get("content_urls") or {}).get("desktop") or {}).get("page") or ""}

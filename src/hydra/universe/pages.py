@@ -22,6 +22,7 @@ import json
 import re
 from collections import defaultdict
 
+from hydra import media
 from hydra.sources import citations
 from hydra.schema import dates, kinship
 from hydra.archive import layout
@@ -29,7 +30,7 @@ from hydra.schema import keys as hkeys
 from hydra.identity import classify
 from hydra.identity import types as htypes
 from hydra.review import verdicts as vd
-from hydra.review.cutoffs import KINDS as cutoff_kinds
+from hydra.review.verdicts import END_KINDS as cutoff_kinds
 from hydra.shape import captions
 from hydra.universe import hid, identity, layer, table
 from hydra.shape.rules import canonical
@@ -51,6 +52,16 @@ def _rank_depth(positions: dict, name: str | None) -> int | None:
         cur = sorted(positions[cur]["uppers"])[0]
         depth += 1
     return depth
+
+
+def _reading_of(rec: dict | None) -> dict[str, str]:
+    """LC5: {a record's one note as the OCR reads it: its reading} (`_meta.reading`), or {}. The wiki shows the reading
+    with the note on hover, and checks it first (hydra.records.reading)."""
+    rd = ((rec or {}).get("_meta") or {}).get("reading")
+    notes = ((rec or {}).get("properties") or {}).get("notes") or []
+    if not isinstance(rd, dict) or not isinstance(rd.get("notes"), str) or len(notes) != 1:
+        return {}
+    return {str(notes[0]): rd["notes"]}
 
 
 def titles_of(I: identity.Identity, pins: dict) -> tuple[dict, dict]:
@@ -142,15 +153,10 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict, progress=N
                 if d.get("type") == "entity" and p not in (edge["source"], edge["target"]) and p not in SKIP_PROPS]
 
     def context_of(m, value: str) -> dict:
-        """One context link: as an edge's end resolves it, else by a name exactly one entry has
-        anywhere in the universe; a name several have is unresolved, one none has is red."""
-        hit = end(m, value)
-        if hit.get("other") or hit.get("unresolved"):
-            return hit
-        named = names_index.get(htypes.norm_text(value)) or ()
-        if len(named) == 1:
-            return {"other": next(iter(named))}
-        return {"other": None, "name": hit["name"], "unresolved": True} if named else hit
+        """One context link, exactly as an edge's end: the archive build resolved it (ties.py: a
+        pin, then the id, then a name of the property's range), so it is an H, a review question
+        (several candidates) or text. Never matched by name here: that would ignore the type."""
+        return end(m, value)
 
     relations = defaultdict(list)
     for m in live:
@@ -210,6 +216,7 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict, progress=N
 
     pages, media_out = [], []
     credits: dict[str, dict] = {}                     # media path -> the image's credit, from `<image>.credit.json` beside it
+    named: dict = {}                                  # source file -> `media/<sha256>.<ext>`
     for done, (body, h) in enumerate(sorted(I.hs.items())):
         if progress:
             progress(done, len(I.hs))
@@ -244,13 +251,15 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict, progress=N
                         if d["quote"] and d["quote"] not in said:
                             said.append(d["quote"])
                     notes = "\n".join(said)
+                    rd = _reading_of(rrec)
                     cites[key] = len(cites) + 1
                     cite_rows.append({"n": cites[key], "member": member, "record": r,
                                       "schema": (m.raw.get(r) or {}).get("schema", ""),
                                       "collection": (m.raw.get(r) or {}).get("_collection", ""),
                                       "docs": [{k: v for k, v in x.items() if k != "sid"} for x in docs], "quote": notes,
                                       "urls": sorted(set(raw.get("publisherUrl") or []) | set(raw.get("sourceUrl") or [])
-                                                     | set(URL.findall(notes)))})
+                                                     | set(URL.findall(notes))),
+                                      **({"readings": rd} if rd else {})})
                 out.append(cites[key])
             return out
 
@@ -258,6 +267,7 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict, progress=N
         aliases, leads, notes, images, datasets, upstream = set(), [], [], [], set(), set()
         lead_src: dict[str, set] = {}
         badges, badge, rank = [], None, None
+        readings: dict[str, str] = {}                    # LC5: a note as the OCR reads it -> its reading
         for er in sorted(I.clusters[c]):
             m, e = I.ents[er]
             pdefs = m.schemas.get(e["schema"], {}).get("props", {})
@@ -273,6 +283,7 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict, progress=N
             for rid, s in m.records.items():
                 if s == e["id"]:
                     upstream.update((m.raw.get(rid, {}).get("properties") or {}).get("upstream") or [])
+                    readings.update(_reading_of(m.raw.get(rid)))
             node = m.nodes.get(e["id"]) or {}
             badges += [b for b in node.get("badges") or [] if b not in badges]
             badge = badge or node.get("badge")
@@ -284,14 +295,12 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict, progress=N
                     src = next((m.root / d / img["path"] for d in layer.IMAGE_DIRS
                                 if (m.root / d / img["path"]).is_file()), None)
                     if src:
-                        rel = f"media/{m.name}/{img['path']}"
+                        if src not in named:
+                            named[src] = f"media/{media.name_of(src)}"        # by the file's hash: the store's own name for it
+                        rel = named[src]
                         media_out.append((src, rel))
-                        cf = src.with_name(src.name + ".credit.json")
-                        if cf.is_file() and rel not in credits:
-                            try:
-                                credits[rel] = json.loads(cf.read_text(encoding="utf-8"))
-                            except ValueError:
-                                pass
+                        if rel not in credits and media.credit_of(src):
+                            credits[rel] = media.credit_of(src)
                         if (kind, rel) not in [(k, x) for k, x in images]:
                             images.append((kind, rel))
             for p, vals in e["properties"].items():
@@ -381,6 +390,7 @@ def build_pages(root, I: identity.Identity, pins: dict, ucolls: dict, progress=N
             "keys": [hkeys.describe(I.keyconf, k) for k in sorted(
                 I.keys.get(c, ()), key=lambda k: (k != h.get("key"), hkeys.rank(I.keyconf, k.split(":", 1)[0]), k))],
             "collections": sorted(k for k, v in ucolls.items() if body in v["members"]),
+            **({"readings": readings} if readings else {}),
         })
     _qualify(pages, I, by_name, kinship.load(root))
     return pages, media_out, titles, schema_of

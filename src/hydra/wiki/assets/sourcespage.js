@@ -4,12 +4,14 @@
    kept in the address (#s=<kind>). */
 (function () {
 const D = JSON.parse(document.getElementById('sp-data').textContent);
+const NOWP = document.documentElement.getAttribute('data-wikipedia') === 'hide';      /* B98: Settings > Wikipedia > Hide */
+if (NOWP) D.docs = D.docs.filter(d => !d.iswp);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const $ = id => document.getElementById(id);
 const ic = d => `<svg viewBox="0 0 24 24">${d}</svg>`;
 /* a source's four evidence marks: a kept copy, a retrieval date, quotes, places in it (some: a lighter mark) */
 const EV = [
-    ['A kept copy', ic('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'), d => d.file ? 1 : 0],
+    ['A local copy', ic('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'), d => d.file ? 1 : 0],
     ['Retrieved on a date', ic('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 10h18M8 2v4M16 2v4"/>'), d => d.retrieved ? 1 : 0],
     ['Quotes the words', ic('<path d="M10 11h-4a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1h3a1 1 0 0 1 1 1v6c0 2.667 -1.333 4.333 -4 5"/><path d="M19 11h-4a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1h3a1 1 0 0 1 1 1v6c0 2.667 -1.333 4.333 -4 5"/>'), d => !d.n ? 0 : d.quoted === d.n ? 1 : d.quoted ? 2 : 0],   // Tabler quote (MIT), owner 2026-11-20
     ['Says where in it', ic('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>'), d => !d.n ? 0 : d.located === d.n ? 1 : d.located ? 2 : 0],
@@ -54,7 +56,7 @@ const NOTHING = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const DB = D.kinds.find(k => k[0] === 'database')[2];
 $('sp-rail').innerHTML = KINDS.map(([k, l, svg]) => `<button type="button" data-s="${k}" ${n(k) ? '' : 'disabled'}>${svg}${esc(l)} <small>${n(k)}</small></button>`).join('')
     + `<span class="sep"></span><button type="button" class="gap" data-s="nothing" title="Entries citing nothing">${NOTHING}Zero Citations <small>${D.gaps.nothing.length}</small></button>`
-    + `<button type="button" class="gap" data-s="wikipedia" title="Entries citing Wikipedia alone"><span class="w">W</span>Wikipedia <small>${D.gaps.wikipedia.length}</small></button>`
+    + `<button type="button" class="gap" data-s="wikipedia"${NOWP ? ' hidden' : ''} title="Entries citing Wikipedia alone"><span class="w">W</span>Wikipedia <small>${D.gaps.wikipedia.length}</small></button>`
     + `<button type="button" class="gap" data-s="wikidata" title="Entries citing Wikidata alone">${DB}Wikidata <small>${D.gaps.wikidata.length}</small></button>`;
 /* the right rail (viewside.js), as on the charts: the outlet or article picked is its first tab; an entity picked in the list, or
    in the rail's list, shows its Selected card, whose close returns to the outlet or article */

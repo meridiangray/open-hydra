@@ -4,7 +4,8 @@ import zipfile
 import pytest
 
 from hydra.machine import packages as P
-from hydra.archive import history, secretfiles
+from hydra.archive import secretfiles
+from hydra.archive.history import store as history, saves
 from hydra.cli import pack as hpack
 from test_packages import make
 
@@ -16,7 +17,7 @@ def arch(tmp_path, monkeypatch):
     root = tmp_path / "arch"
     (root / ".hydra").mkdir(parents=True)
     (root / "collections").mkdir()
-    (root / "hydra.yaml").write_text("name: Demo\nformat: 3\n", encoding="utf-8")
+    (root / "hydra.yaml").write_text("name: Demo\nformat: 4\n", encoding="utf-8")
     return tmp_path, root
 
 
@@ -76,7 +77,7 @@ def test_history_snapshot_refuses_a_secret_by_name(arch):
         history.snapshot(root, "second")
     assert ".hydra/deploy.pem" in str(e.value)
     with pytest.raises(SystemExit):
-        history.save(root, "a save")
+        saves.save(root, "a save")
     (root / ".hydra" / "deploy.pem").unlink()
     assert history.snapshot(root, "third", force=True)
 

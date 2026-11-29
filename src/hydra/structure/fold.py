@@ -141,6 +141,9 @@ def _fold(records: list[dict], merge_result: dict, schema_names: list[str],
         "pick one of these" vs. "nothing here at all")."""
         if not range_:
             return None
+        if vd.said_none(pins, record_id, prop_name, value):      # a person said: it names nothing here
+            unresolved.append({"record": record_id, "prop": prop_name, "value": value})
+            return None
         pin = vd.pin_target(pins, record_id, prop_name, value, _exists)
         if pin:
             pinned.append({"record": record_id, "prop": prop_name, "value": value, "pinned": pin})

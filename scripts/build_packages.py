@@ -46,8 +46,8 @@ THEME_BLURB = {
 FEATURED = ("hydra/standard-geo", "hydra/theme-nord")
 ICONS = ["crown", "shield", "award", "anchor", "book-open"]
 BADGES = {"hints": [
-    {"match": {"schema": "Vessel"}, "set": {"badge": "anchor"}},
-    {"match": {"schema": "Person", "titled": "(?i)king|queen|emperor"}, "set": {"badge": "crown"}},
+    {"match": {"schema": "Vessel"}, "set": {"badges": ["anchor"]}},
+    {"match": {"schema": "Person", "titled": "(?i)king|queen|emperor"}, "set": {"badges": ["crown"]}},
 ]}
 
 
@@ -99,10 +99,9 @@ def example_symbols(out: Path) -> Path:
 
 def themes(out: Path) -> list[Path]:
     """One package per theme hydra ships: the built-in palettes (written out in full) and the example theme files."""
-    from hydra.wiki import site
     from hydra.wiki.look import themes as T
     built = []
-    for name in list(site.THEMES) + sorted(f.stem for f in T._shipped().glob("*.yaml")):
+    for name in list(T.THEMES) +sorted(f.stem for f in T._shipped().glob("*.yaml")):
         pkg = out / "src" / f"theme-{name}"
         shutil.rmtree(pkg, ignore_errors=True)
         (pkg / "themes").mkdir(parents=True)
@@ -115,11 +114,11 @@ def themes(out: Path) -> list[Path]:
             label = doc["label"]
         else:
             label, lic, attr = name.capitalize(), ["AGPL-3.0-only"], "Hydra"
-            theme = {"label": label, "base": name, "light": dict(site.THEMES[name])}
-            if name in site.DARK:
-                theme["dark"] = dict(site.DARK[name])
+            theme = {"label": label, "base": name, "light": dict(T.THEMES[name])}
+            if name in T.DARK:
+                theme["dark"] = dict(T.DARK[name])
             (pkg / "themes" / f"{name}.yaml").write_text(yaml.safe_dump(theme, sort_keys=False, width=200), encoding="utf-8")
-        has_dark = name in site.DARK or bool(doc.get("dark") if shipped.is_file() else 0)
+        has_dark = name in T.DARK or bool(doc.get("dark") if shipped.is_file() else 0)
         doc = {"name": f"hydra/theme-{name}", "version": "1.0.0", "description": THEME_BLURB[name] + (" With a dark mode." if has_dark and "dark" not in THEME_BLURB[name] else ""),
                "summary": THEME_BLURB[name], "publisher": "Hydra", "category": "theme", "tags": ["colour", "light" if not has_dark else "light and dark"],
                "licence": lic, "attribution": attr, "provides": {"themes": [f"themes/{name}.yaml"]}}

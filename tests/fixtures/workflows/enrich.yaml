@@ -1,0 +1,180 @@
+name: enrich
+title: Add sourced facts about people, bodies, companies and assets
+use_when: You have sources (web pages or files) about entities and want their facts in the archive and on the wiki.
+guides: [rules, sources, identity, fields, enrich]
+authorize: [save, amend_records, apply_suggestion]
+blocks:
+  A:
+    title: Before you start
+    steps:
+      - code: A1
+        text: Read the archive's rules
+        tool: labelling_guidelines
+        do: Call labelling_guidelines and read all of it. Then call vocabularies and keys.
+        done: You can name the fields that hold owners, offices and family here, the status words, and the key namespaces.
+        stop: It errors. Give the person the error text.
+      - code: A2
+        text: Take the baseline
+        tool: wiki_readiness
+        do: Call wiki_readiness. Put the count of every finding in the result; you compare against it in C3.
+        done: Every finding's count is in the result.
+        stop: It says the archive has no universe layer. The person must run `hydra-ctl universe init`.
+      - code: A3
+        text: Know the scope
+        tool: scope
+        do: Call scope() with no arguments.
+        done: 'The result names the seed collections (or "no seeds: everything is in scope").'
+  B:
+    title: "Subject: {subject}"
+    repeat: subject
+    steps:
+      - code: B1
+        text: Read the source to the end
+        tool: read_source
+        do: >-
+          A web page: fetch_source(url), then read_source(source) to the end, or read_source(source, find=[words])
+          for the sentences you will quote. A local file: read_file(path), again with offset until the end.
+          Copy each sentence you will quote, exactly.
+        done: The whole source is read; its id (doc-...) or file is in the result.
+        stop: The page refuses or is paywalled. Skip it; never work around a block. Ask the person for a saved copy if it matters.
+      - code: B2
+        text: Look up every name
+        tool: find_entities
+        do: >-
+          find_entities once for every person, body, company, asset or place you will name. A hit is the
+          same entity only when its dates, parents or posts agree with your source.
+        done: Each name is either a match (its H) or new, listed in the result.
+        stop: Two hits both fit. Ask the person which.
+      - code: B2m
+        text: Match an existing entry to Wikidata
+        tool: suggestions
+        do: >-
+          Only for a subject that B2 found in the archive and that has no Wikidata key. Call suggestions(entity) and
+          read Match; probe(entity, "wikidata-find") lists the candidates. A candidate is the same entry only when its
+          dates, parents, posts or country agree with a source you read; a name alone is never enough. Apply it with
+          apply_suggestion(entity, id, picks={"candidate": n}); preview first.
+        done: The entry has its key, or the step is skipped with reason "new entry", "key already set" or "no candidate agrees".
+        stop: Two candidates fit and the sources do not say which. Ask the person.
+      - code: B2c
+        text: Compare the entry with Wikidata
+        tool: probe
+        do: >-
+          Only once the entry has a Wikidata key. probe(entity, "wikidata") returns one row per field. Keep a row
+          only when the entry's own sources do not contradict it; a Wikidata label is not the entry's title.
+          apply_suggestion(entity, id, picks={"rows": [...]}); preview first.
+        done: The kept rows are written and the rest are listed with why; or skipped with reason "no key".
+      - code: B3
+        text: Write the records
+        tool: describe_schema
+        do: >-
+          One record per entity and per stated relationship (guide("fields") says which type and field;
+          describe_schema(schema) gives the fields). Each record: in "notes" the exact sentence that states it,
+          and "sources": [the doc id] when the page came from fetch_source (a file or pasted text goes to save as `source`
+          instead, and its records carry no `sources`).
+        done: Every fact you planned has a record, a field and a quote.
+      - code: B4
+        text: Check the records
+        tool: check_records
+        do: Call check_records with the records (and `source` if they all come from one file). Fix every error. Read every warning.
+        done: Zero errors; every warning explained in the result.
+        stop: A key already belongs to another entity, or a link is ambiguous and the source does not settle it. Ask the person.
+      - code: B5
+        text: Preview a big batch
+        tool: preview
+        do: Over 20 records, or when you expect merges, call preview and read what it would add, merge and ask.
+        done: The preview matches what you meant; or skipped with reason "small batch".
+        stop: It would merge entities you did not expect. Ask the person.
+      - code: B6
+        text: Save
+        tool: save
+        do: Call save with the same records (and `source` if used in B4). A record that already exists in the collection is changed with amend_records (same id, every property it keeps), never saved again.
+        done: Saved or amended; the collection name and record count are in the result.
+      - code: B7
+        text: Read the records back
+        tool: get_records
+        do: get_records(collection). Compare every property and link with your quotes. Fix a wrong record with amend_records (same id).
+        done: Every property and link matches the source.
+      - code: B8
+        text: Deal with names that link to nothing
+        tool: stubs
+        do: 'Call stubs(). For each name: write its record if the source describes it (back to B3), or leave it a red link on purpose.'
+        done: Each stub is recorded or listed in the result as left on purpose.
+      - code: B9
+        text: Check what you saved
+        tool: check_values
+        do: >-
+          Turn on the checks set with toolset_enable("checks"). Run check_values, then check_rules, then check_graph
+          on the records this task saved, in that order. Fix a finding the quote supports with amend_records (preview,
+          then confirm). Leave the rest as a question for the person. A graph shape alone is never a finding; it needs
+          a tie the source states that is not recorded. Look at source_page_image only when the text cannot settle a
+          finding; an image is never a quote.
+        done: Each finding is fixed or stated as a question in the result.
+        stop: A fix would need text the source does not have. Leave the record and ask the person.
+  C:
+    title: Build and check the pages
+    steps:
+      - code: C1
+        text: Build
+        tool: universe_build
+        do: Call universe_build.
+        done: It built; the counts are in the result.
+      - code: C2
+        text: Answer the open questions with the person
+        tool: open_questions
+        do: >-
+          Call open_questions. For each: explain_entity both sides, propose an answer with your reasons,
+          and call answer (preview, then confirm=true) only after the person says yes. Then universe_build again.
+        done: Each question is answered or handed to the person (listed in the result).
+      - code: C3
+        text: Compare with the baseline
+        tool: wiki_readiness
+        do: Call wiki_readiness and compare every count with A2.
+        done: Every change is explained in the result.
+        stop: A red link, a raw status word, a code ISO lacks, or a jump you cannot explain. Fix it before going on.
+      - code: C4
+        text: Check the subjects are in scope
+        tool: scope
+        do: scope(entity=...) for each entity you researched.
+        done: Each is in scope, with the reason you expect.
+        stop: 'One is out of scope. A relationship is missing: record it if a source states it. set_scope only with the person''s agreement.'
+      - code: C5
+        text: Read the new pages
+        tool: read_page
+        do: read_page for every new entry. Does the lead say what it is? Is each fact in its section? Do the references quote the source?
+        done: Every new page passes; anything wrong went back to B3.
+      - code: C6
+        text: Serve the wiki
+        tool: wiki_serve
+        do: Call wiki_serve.
+        done: It returns ok true.
+        stop: Another server holds the port. Ask before replace_other.
+  D:
+    title: Finish
+    steps:
+      - code: D1
+        text: Pin outside ids the sources give
+        tool: pin_upstream
+        do: >-
+          Only an id a source states for this exact entity (a Wikidata QID, an LEI). Check the id's own page
+          with fetch_source first. Preview, then confirm with the person's agreement.
+        done: Pinned ids listed, or skipped with reason "none given".
+      - code: D2
+        text: Link images the person supplied
+        tool: link_image
+        do: Only image files the person gave you. Preview, then confirm with the person's agreement.
+        done: Linked, or skipped with reason "none given".
+      - code: D2b
+        text: Look at what the wiki suggests
+        tool: suggestions
+        do: >-
+          Call suggestions(entity) for each entity you saved. Read each Locate, Appoint, Merge, Lead and Portrait;
+          apply one with apply_suggestion only when your source states it, and dismiss_suggestion for the rest.
+          Preview first. Whatever Enrich added is listed by enrichments(entity); enrichment_hide or
+          enrichment_delete only with the person's yes.
+        done: Each suggestion is applied, dismissed, or left with a reason in the result.
+        stop: A suggestion rests on a name alone, or one fits two entries. Leave it; a name is never proof.
+      - code: D3
+        text: Publish
+        tool: publish
+        do: publish(collections=[the collection]). Show the person the preview; confirm only after they agree.
+        done: The published count is in the result; or skipped with reason "the person will publish later".

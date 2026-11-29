@@ -34,307 +34,28 @@ import urllib.parse
 from collections import defaultdict
 
 from hydra.sources import citations as hcitations
-from hydra.schema import dates, kinship, standards, keys as hkeys
-from hydra.text import a as article
+from hydra.records import reading as hreading
+from hydra.schema import dates, kinship, keys as hkeys
+from hydra.text import a as article, norm_text
 from hydra.schema import loader as hschema
 from hydra.wiki import roles
-from hydra.wiki.pages import archiveconf, sourcebrowser as sb
-from hydra.wiki.look import assets, icons, flags
+from hydra.wiki.pages import sourcebrowser as sb
+from hydra.wiki.look import assets, icons
 from hydra.wiki.reg import Roles
-from hydra.wiki.look import badges as dbadges
+from hydra.wiki.look import badges as dbadges, rarity
+from hydra.wiki.views import cardcfg, pagectx
+from hydra.wiki.views.pagectx import (BADGES, Ctx, _offices, coded, country, country_html, cycle, image, info, span,
+                                      type_label, year)
 
 e = html.escape
 
-STD = standards.load()        # the archive's code lists (ISO names, demonyms): Wiki sets its own on load
 NOTE_LINE = re.compile(r"^([A-Z][A-Za-z ]{1,30}):\s*(.+)$")
 URL = re.compile(r"\[?(https?://[^\s\]\)>,]+)\]?")
-# A badge token is an icon's file name. The build gives every node one for its schema (the domain
-# chip shows those) and one flag-xx per country; any other token comes from hints.yaml. A label here
-# words a hint token; None hides it. (chips.BADGES is this same dict.)
-BADGES = {"crown": "Crown", "star-2": "Deputy"}
-
 DERIVED = re.compile(r"derived from (the |office )?title", re.I)      # the importer's remark on a record it made
 AS_RECORDED = re.compile(r"^(?:as recorded|recorded as|roles? as recorded)\s*:\s*", re.I)  # a note's label, already shown under "As recorded"
 
 
-TYPES = {"Person": ("Person", "People"), "PublicBody": ("Public body", "Public bodies"),
-         "Organization": ("Organization", "Organizations"), "Company": ("Company", "Companies"),
-         "LegalEntity": ("Legal entity", "Legal entities"), "Position": ("Office", "Offices"),
-         "Document": ("Document", "Documents"), "Address": ("Address", "Addresses"),
-         "Event": ("Event", "Events"), "Vehicle": ("Vehicle", "Vehicles"), "Asset": ("Asset", "Assets"),
-         "RealEstate": ("Real estate", "Real estate"), "Vessel": ("Vessel", "Vessels")}
-
-
-def type_label(schema: str, plural: bool = False) -> str:
-    """An FtM type as a reader says it: `PublicBody` -> "Public body" / "Public bodies"."""
-    if schema in TYPES:
-        return TYPES[schema][1 if plural else 0]
-    words = re.sub(r"(?<!^)(?=[A-Z])", " ", schema or "").capitalize()
-    return (words + "s") if plural and words else words
-
-
-def country(code: str) -> str:
-    """A country code as a reader says it: ISO 3166 (current or former), or standards.yaml's name."""
-    return STD.label("country", code)
-
-
-def country_html(code: str) -> str:
-    """A country as a reader sees it: its flag, when there is one to draw, then its name."""
-    return flags.img(code) + e(country(code))
-
-
-def coded(kind: str, code: str) -> str:
-    """A code of any standard (currency, language, script...) as a reader says it."""
-    return STD.label(kind, code)
-
-
-year = dates.year
-
-MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-          "November", "December")
-
-
-def long_date(iso: str) -> str:
-    """'2026-11-05' -> '5 November 2026'; anything else as it is."""
-    m = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)", iso or "")
-    return f"{int(m[3])} {MONTHS[int(m[2]) - 1]} {m[1]}" if m and 1 <= int(m[2]) <= 12 else (iso or "")
-
-
-def span(a, b, approx=None) -> str:
-    """"2008–2014", with a record's `_meta.approx` qualifiers when given: ("c. 1748", None)."""
-    ap = approx or {}
-    a = dates.show(a, ap.get("startDate") or ap.get("date")) if a else a
-    b = dates.show(b, ap.get("endDate")) if b else b
-    return "–".join(str(x) for x in (a, b) if x) if (a or b) else ""
-
-
-# Which kind of image a place wants, best first. A person's page leads with the portrait, a body's with its logo;
-# a small picture beside a name (a table row, a card) takes a thumb before a full portrait.
-PERSON_FIRST = ("portrait", "thumb", "logo")
-BODY_FIRST = ("logo", "portrait", "thumb")
-SMALL = ("thumb", "portrait", "logo")
-
-
-def media(p) -> list[dict]:
-    """[{kind, path}] of a page's images; pages built before `media` existed give their `images` with no kind."""
-    return p.get("media") or [{"kind": "", "path": i} for i in p.get("images") or []]
-
-
-def images(p, small: bool = False) -> list[dict]:
-    """The page's images, the kind this place wants first (the order of one kind is the order the rules gave)."""
-    want = SMALL if small else PERSON_FIRST if p.get("schema") == roles.PERSON else BODY_FIRST
-    rank = lambda m: want.index(m["kind"]) if m["kind"] in want else len(want)
-    return sorted(media(p), key=rank)
-
-
-def image(p, small: bool = False) -> str | None:
-    """The one image to show for a page, or None."""
-    got = images(p, small)
-    return got[0]["path"] if got else None
-
-
-class Ctx:
-    def __init__(self, wiki, L, page):
-        self.wiki, self.L, self.p = wiki, L, page
-        self.reg = wiki.reg_for(page)                  # the compiled lookups for this page's collection
-
-    # -- reading other pages
-    def page(self, b):
-        return self.wiki.pages.get(b)
-
-    def a(self, b) -> str:
-        return self.wiki.a(self.L, b)
-
-    def values(self, b_or_page, prop) -> list[dict]:
-        p = b_or_page if isinstance(b_or_page, dict) else self.page(b_or_page)
-        for box in (p or {}).get("infobox") or []:
-            if box["prop"] == prop:
-                return box["values"]
-        return []
-
-    def first(self, b, prop):
-        v = self.values(b, prop)
-        return (v[0].get("value") or v[0].get("h")) if v else None
-
-    def life(self, b) -> str:
-        if not b:
-            return ""
-        born, died = year(self.first(b, "birthDate")), year(self.first(b, "deathDate"))
-        if born and died:
-            return f"{born}–{died}"
-        return f"b. {born}" if born else (f"d. {died}" if died else "")
-
-    def rels(self, p, edge, side=None, verbs=None) -> list[dict]:
-        return [r for r in p["relations"] if r.get("edge") == edge and (side is None or r.get("side") == side)
-                and (verbs is None or r["verb"] in verbs)]
-
-    def sup(self, ns) -> str:
-        return self.wiki.sup(ns)
-
-    def year_link(self, y) -> str:
-        return f"<a href='{self.L.year(y)}'>{y}</a>" if y in self.wiki.years else str(y)
-
-    def kin(self, p, kind) -> str:
-        """How a page words a relative by their recorded gender (kinship.yaml `names`): kind
-        "child" (or "son") -> son / daughter / child, "sibling" -> brother / sister / sibling."""
-        g = self.first(p["body"] if isinstance(p, dict) else p, "gender")
-        return self.wiki.kin.name({"son": "child"}.get(kind, kind), g)
-
-    # -- derived
-    def holders(self, post) -> list[dict]:
-        """A post's terms, earliest first; terms without any year last."""
-        p = self.page(post)
-        if not p:
-            return []
-        terms = self.rels(p, self.reg.roles.TENURE, "target")
-        key = lambda r: (year(r.get("startDate") or r.get("date") or r.get("endDate")) or 99999, self.wiki.title(r))
-        return sorted(terms, key=key)
-
-    def parents(self, p) -> dict:
-        """{"father": r, "mother": r} ("parent" when no gender is known), read both ways a Family
-        record can be written: a parent word on the child's record ("father"), or a child word on
-        the parent's ("son"). The words are kinship.yaml's."""
-        k, out = self.wiki.kin, {}
-        for r in p["relations"]:
-            if r.get("edge") != self.reg.roles.KIN:
-                continue
-            v = r["verb"]
-            if r.get("side") == "source" and k.is_(v, "parent"):          # the relative is p's parent
-                g = k.gender(v) or self.first(r.get("other"), "gender")
-            elif r.get("side") == "target" and str(v).endswith(" of") and k.is_(v, "child"):   # p is the record's child
-                g = self.first(r.get("other"), "gender")
-            else:
-                continue
-            out.setdefault(k.name("parent", g), r)
-        return out
-
-    def children(self, p) -> list[dict]:
-        k = self.wiki.kin
-        kids = [r for r in p["relations"] if r.get("edge") == self.reg.roles.KIN and (
-                (r.get("side") == "target" and str(r["verb"]).endswith(" of") and k.is_(r["verb"], "parent"))
-                or (r.get("side") == "source" and k.is_(r["verb"], "child")))]
-        return sorted({r.get("other") or ("name", r.get("name")): r for r in kids}.values(),
-                      key=lambda r: (year(self.first(r.get("other"), "birthDate")) or 99999, self.wiki.title(r)))
-
-    def other_parent(self, p, kid) -> str | None:
-        kp = self.page(kid.get("other")) or {"relations": []}
-        return next((x["other"] for x in self.parents(kp).values() if x.get("other") and x["other"] != p["body"]), None)
-
-    def stated_spouses(self, p) -> list[dict]:
-        """The explicit spouse edges the records state (a Family record saying spouse), as relations."""
-        k = self.wiki.kin
-        return [r for r in p["relations"] if r.get("edge") == self.reg.roles.KIN and r.get("other")
-                and r["other"] != p["body"] and k.is_(r["verb"], "spouse")]
-
-    def spouses(self, p) -> list[tuple[str | None, list[dict]]]:
-        """[(other parent or stated spouse, their children)] in order of the first child's birth.
-        A spouse comes from an explicit Family edge, or is read from shared children (marked
-        as such by the caller when no explicit record exists). None: other parent unknown."""
-        groups = {}
-        for r in self.children(p):
-            groups.setdefault(self.other_parent(p, r), []).append(r)
-        out = sorted(groups.items(), key=lambda kv: kv[0] is None)
-        known = {g[0] for g in out}
-        return out + [(r["other"], []) for r in self.stated_spouses(p) if r["other"] not in known]
-
-    def siblings(self, p) -> list[tuple[str, list[dict]]]:
-        """[(label, rels)]: the children of either recorded parent — full when they share every
-        recorded parent (both recorded: "Full siblings"), half by the one they share — plus the
-        explicit sibling edges ("Siblings")."""
-        par = self.parents(p)
-        known = {kk: r["other"] for kk, r in par.items() if r.get("other")}
-        kids: dict[str, dict] = {}
-        for b in known.values():
-            for r in self.children(self.page(b) or {"relations": []}):
-                if r.get("other") and r["other"] != p["body"]:
-                    kids.setdefault(r["other"], r)
-        stated = [r for r in p["relations"] if r.get("edge") == self.reg.roles.KIN and r.get("other")
-                  and r["other"] != p["body"] and self.wiki.kin.is_(r["verb"], "sibling")]
-        for r in stated:
-            kids.setdefault(r["other"], r)
-        full, paternal, maternal, plain = [], [], [], []
-        for b, r in sorted(kids.items(), key=lambda kv: (year(self.first(kv[0], "birthDate")) or 99999,
-                                                       self.wiki.title(kv[1]))):
-            theirs = {x["other"] for x in self.parents(self.page(b) or {"relations": []}).values() if x.get("other")}
-            shared = set(known.values()) & theirs
-            if shared and shared == set(known.values()) and len(known) == 2:
-                full.append(r)
-            elif shared:
-                (paternal if known.get("father") in shared else maternal).append(r) \
-                    if len(known) == 2 else plain.append(r)
-            else:
-                plain.append(r)
-        return [x for x in (("Full siblings", full), ("Siblings", plain),
-                            ("Paternal half-siblings", paternal), ("Maternal half-siblings", maternal)) if x[1]]
-
-    def is_latest(self, who: str, term) -> bool:
-        """Is `term` (read from person `who`'s page) the last term of its post? The post's own
-        page holds the same term as another dict, so it is matched by holder and dates."""
-        last = (self.holders(term["other"]) or [None])[-1]
-        return bool(last) and (last["other"], last.get("startDate"), last.get("endDate")) \
-            == (who, term.get("startDate"), term.get("endDate"))
-
-    def incumbent(self, term) -> bool:
-        """The last term of a post, begun, with no end and no death recorded."""
-        return bool(year(term.get("startDate") or term.get("date")) and not term.get("endDate")
-                    and term.get("other") and not self.first(term["other"], "deathDate"))
-
-
-def _photo_slot(c: "Ctx", p, has: bool) -> str:
-    """D7: in Editor view, an empty infobox shows a dashed square to drop a picture on; a picture shows a replace button.
-    Either says what the picture is to the entry, Photo or Logo (a body starts on Logo), so a logo is kept as its logo."""
-    ic = icons.svg(c.wiki.root, "image", 22 if not has else 14)
-    start = archiveconf.upload_kind(p["schema"])
-    kinds = "".join(f"<button type=button data-k={k} aria-pressed={'true' if k == start else 'false'}>{e(t)}</button>"
-                    for k, t in archiveconf.UPLOAD_KINDS.items())
-    zone = (f"<div class='photo{' has' if has else ''} m-only' data-body='{e(p['body'])}' data-kind={start} role=button tabindex=0 "
-            f"aria-label='{'Add or replace a picture' if has else 'Add a picture'}'>{ic}"
-            f"<span class=ph-kind role=group aria-label='What the picture is'>{kinds}</span>"
-            f"<input type=file accept='image/*' hidden>{assets.tag('photo.js')}</div>")
-    return zone if has else f"<tr class=m-only><td colspan=2 class=img>{zone}</td></tr>"
-
-
-def credit_line(cr: dict | None) -> str:
-    """An image's credit under it: the author, linked to the file's page, and the licence (from `<image>.credit.json`)."""
-    if not cr:
-        return ""
-    who = e(cr.get("artist") or "")
-    if who and cr.get("commons"):
-        who = f"<a href='{e(cr['commons'])}' rel=noopener>{who}</a>"
-    lic = e(cr.get("licence") or "")
-    if lic and cr.get("licence_url"):
-        lic = f"<a href='{e(cr['licence_url'])}' rel=noopener>{lic}</a>"
-    text = ", ".join(x for x in (who, lic) if x)
-    return f"<figcaption class=credit>{text}</figcaption>" if text else ""
-
-
-def cycle(c: "Ctx", p) -> str:
-    """The infobox's picture: the best image, and when the page has more, buttons to step through them (all are
-    shown one under another when scripts are off). The kind is the caption: portrait, logo, thumb."""
-    got = images(p)
-    can = not c.L.static and getattr(c.wiki, "writable", False)                 # D7: the live server, writable
-    if not got:
-        return _photo_slot(c, p, False) if can else ""
-    several = len(got) > 1
-    def cap(m):
-        kind = f"<figcaption>{e(m['kind'])}</figcaption>" if several and m["kind"] else ""
-        return kind + credit_line(m.get("credit"))
-    imgs = "".join(f"<figure><img src='{c.L.asset(m['path'])}' alt='' loading=lazy>{cap(m)}</figure>" for m in got)
-    if len(got) < 2:
-        return f"<tr><td colspan=2 class=img>{imgs}{_photo_slot(c, p, True) if can else ''}</td></tr>"
-    return (f"<tr><td colspan=2 class=img><div class=cycle data-n={len(got)}>{imgs}"
-            "<div class=cyclebar><button type=button class=prev aria-label='Previous image'>‹</button>"
-            f"<span class=pos>1 / {len(got)}</span>"
-            "<button type=button class=next aria-label='Next image'>›</button></div>"
-            f"{assets.tag('cycle.js')}</div>{_photo_slot(c, p, True) if can else ''}</td></tr>")
-
-
 # --------------------------------------------------------------------- methods
-
-def info(text: str) -> str:
-    """A small "i" beside a heading: the standing explanation of a section, as a tooltip rather than a paragraph."""
-    return f" <span class=info tabindex=0 role=note title='{e(text)}' aria-label='{e(text)}'>i</span>"
-
 
 def hatnote(p, c: Ctx) -> str:
     out = []
@@ -347,11 +68,6 @@ def hatnote(p, c: Ctx) -> str:
         out.append(f"<div class=hatnote>For other entries named {e(p['title'])}, see "
                    f"<a href='{c.L.name(key)}'>{e(p['title'])} (disambiguation)</a>.</div>")
     return "".join(out)
-
-
-def _offices(p, c: Ctx) -> list[dict]:
-    terms = c.rels(p, c.reg.roles.TENURE, "source")
-    return sorted(terms, key=lambda r: (year(r.get("startDate") or r.get("date")) or 99999, c.wiki.title(r)))
 
 
 LEAD: dict = {}                                     # wiki.yaml `lead:`: {schema: template, or False for none}
@@ -436,7 +152,7 @@ def lead(p, c: Ctx) -> str:
             bits.append(e(dates.show(died[0]['value'], died[0].get('approx'))))
         lifespan = f" ({' – '.join(bits)})" if bits else ""
         nat = c.first(p["body"], "nationality") or c.first(p["body"], "citizenship")
-        demonym = STD.demonym(nat) if nat else ""
+        demonym = pagectx.STD.demonym(nat) if nat else ""
         offices = _offices(p, c)
         tense = "was" if died else "is"
         what = more = ps = ""
@@ -499,7 +215,9 @@ def lead(p, c: Ctx) -> str:
             paras.append(fill(tpl, {"name": name, "kind": "a public body" if s == "PublicBody" else "an organization",
                                     "country": e(country(ctry)) if ctry else "", "posts": str(len(posts) or "")}))
     derived = [d for d in p["lead"] if DERIVED.search(d)]
-    paras += [e(d) for d in p["lead"] if d not in derived and d not in p.get("lead_wd", ())]
+    said = norm_text(" ".join(p.get("notes") or ()))           # a lead that is only a stretch of the record's own quoted
+    paras += [e(d) for d in p["lead"]                          # note adds nothing and reads as a fragment: not a paragraph
+              if d not in derived and d not in p.get("lead_wd", ()) and norm_text(d) not in said]
     return "".join(f"<p>{x}</p>" for x in paras)
 
 
@@ -507,10 +225,14 @@ def _marked(c: Ctx, pairs: list) -> str:
     """D19: a row's values (html, cites) one per line, with one footnote marker per run of values that rest on the same
     sources, after the run's last value: a row from one source carries one marker at its end."""
     out = []
+    wd = [pagectx.from_wikidata(getattr(c, "p", None), cites) for _, cites in pairs]
     for i, (html_, cites) in enumerate(pairs):
         last = i + 1 == len(pairs) or tuple(pairs[i + 1][1]) != tuple(cites)
         out.append(html_ + (c.sup(cites) if last else ""))
-    return "<br>".join(out)
+    if not any(wd):
+        return "<br>".join(out)
+    # B98: a row with a Wikidata value: each value is a block, marked, so Settings > Wikidata enrichments can leave it off (wiki.css)
+    return "".join(f"<span class=wdv{' data-wd' if w else ''}>{o}</span>" for o, w in zip(out, wd))
 
 
 def infobox(p, c: Ctx) -> str:
@@ -611,7 +333,7 @@ def infobox(p, c: Ctx) -> str:
     featured = list((hschema.resolve(s).get("featured") or [])) if s in hschema.SCHEMA else []
     rank_of = lambda b: featured.index(b["prop"]) if b["prop"] in featured else len(featured)
     def typed(b, v):                                   # a coded value (country, currency, language...) by its standard's name
-        kind = STD.kind_of(s, b["prop"], (pdefs.get(b["prop"]) or {}).get("type"))
+        kind = pagectx.STD.kind_of(s, b["prop"], (pdefs.get(b["prop"]) or {}).get("type"))
         if not kind or v.get("h"):
             return pair(v)
         label, code = coded(kind, v["value"]), str(v["value"])
@@ -633,8 +355,8 @@ def infobox(p, c: Ctx) -> str:
     if p["aliases"]:
         row("Also known as", "<br>".join(e(a) for a in p["aliases"]))
     img = cycle(c, p) + dbadges.circles(c.wiki, p, c)
-    return (f"<table class=infobox><caption>{e(p['title'])}</caption>{img}"
-            f"<tr><td colspan=2 class=type>{e(type_label(s))}</td></tr>{''.join(rows)}</table>")
+    return (f"<table class=infobox><caption>{e(p['title'])}{cardcfg.button(c.wiki.root)}</caption>{img}"
+            f"<tr><td colspan=2 class=type>{e(type_label(s))}</td></tr>{rarity.rows(c.wiki, p)}{''.join(rows)}</table>")
 
 
 def _length(start, end) -> str:
@@ -864,11 +586,26 @@ def _url_label(u: str) -> str:
     return parts.netloc or u
 
 
+def _readings(*holders) -> dict[str, str]:
+    """LC5: {a note as the OCR text reads it, spacing folded: its reading (`_meta.reading`)} of these pages or
+    citations. A reading that changes more than OCR damage (a hand edit the save never checked) is not shown."""
+    return {" ".join(ocr.split()): rd for x in holders for ocr, rd in (x.get("readings") or {}).items()
+            if hreading.reading_ok(ocr, rd)}
+
+
+def _read(text: str, rd: dict) -> tuple[str, str]:
+    """(attributes, html) of a quoted line: its reading with the OCR form on hover when it has one, else the line."""
+    r = rd.get(" ".join(text.split()))
+    return ("", _linkify(text)) if r is None else (f" class=rd title='{e(text)}'", _linkify(r))
+
+
 def recorded(p, c: Ctx) -> str:
     rec = _recorded(p)
     if not rec:
         return ""
-    rows = "".join(f"<dt>{e(k or 'Note')}</dt>" + "".join(f"<dd>{_linkify(v)}</dd>" for v in vs) for k, vs in rec.items())
+    rd = _readings(p, *(p.get("citations") or ()))
+    rows = "".join(f"<dt>{e(k or 'Note')}</dt>" + "".join("<dd{}>{}</dd>".format(*_read(v, rd)) for v in vs)
+                   for k, vs in rec.items())
     return f"<h2>As recorded</h2><dl class=recorded>{rows}</dl>"
 
 
@@ -938,7 +675,8 @@ def references(p, c: Ctx) -> str:
         if not groups:
             continue
         present += [g for g in groups if g not in present]
-        said = f"<span class=rq>{''.join(f'<q>{_linkify(q)}</q>' for q in quotes)}</span>" if quotes else ""
+        rd = _readings(ci)
+        said = f"<span class=rq>{''.join('<q{}>{}</q>'.format(*_read(q, rd)) for q in quotes)}</span>" if quotes else ""
         if srcs:
             cites = "".join(f"<span class=rc>{sb.cite_html(c.wiki, c.L, f, at)}</span>" for f, at in srcs)
         else:                                                # a relationship no source backs: what it says

@@ -126,15 +126,15 @@ def content_digest(files: dict, stats: dict | None = None) -> str:
     return h.hexdigest()
 
 
-NOT_BUILD = ("wiki", "desktop")                  # top folders of the package a build never runs: the live wiki's code and assets, the desktop window and its proxy
+NOT_BUILD = ("wiki",)                             # top folders of the package a build never runs: the live wiki's code and assets
 NOT_BUILD_FILES = ()                              # top files likewise (none now)
 
 
 def _code_stamp() -> list:
     """The hydra version and the stamps of the files a build runs or reads (code and template), so a new install or an
-    edited working tree builds again. The wiki (hydra/wiki/: its Python, scripts, styles, fonts) and the desktop window
-    are left out: a build imports none of them (it writes pages.jsonl; the wiki draws pages from it on each request), so
-    an edit there needs no rebuild of any archive."""
+    edited working tree builds again. The wiki (hydra/wiki/: its Python, scripts, styles, fonts) is left out: a build
+    imports none of it (it writes pages.jsonl; the wiki draws pages from it on each request), so an edit there needs no
+    rebuild of any archive. The desktop window is its own project (hydra-desktop), outside this package."""
     if not _CODE:
         _CODE.append([__version__, _stamps(_code_files())])
     return _CODE[0]

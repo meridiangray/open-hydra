@@ -18,15 +18,15 @@ from __future__ import annotations
 import html
 from dataclasses import dataclass
 
-from hydra.wiki.views import methods as views
+from hydra.wiki.views import pagectx
 from hydra.wiki.pages import readiness
-from hydra.wiki.look import flags as flagimg, icons
+from hydra.wiki.look import badges as dbadges, flags as flagimg, icons
 
 e = html.escape
 
 CHIPS = ("state", "domain", "flags", "incumbent", "badges", "gaps")      # + "derived": the derived badges, here instead of the rail under the title
 
-BADGES = views.BADGES          # how a hint token is worded (defined in views, which reads it; re-exported here)
+BADGES = pagectx.BADGES          # how a hint token is worded (defined in pagectx, which reads it; re-exported here)
 
 
 @dataclass
@@ -83,7 +83,7 @@ def badges(wiki, L, p, c):
             continue
         if token.startswith("flag-"):
             code = token[5:]
-            out.append(Chip("country", code.upper(), views.country(code), icon=flagimg.img(code)))
+            out.append(Chip("country", code.upper(), pagectx.country(code), icon=flagimg.img(code)))
         elif token in labels:
             if labels[token]:
                 out.append(Chip("hint", str(labels[token]), f"hint badge: {token}", icon=icons.svg(wiki.root, token)))
@@ -93,13 +93,9 @@ def badges(wiki, L, p, c):
 
 
 def derived(wiki, L, p, c):
-    """Badges worked out from the page's posts and occupations (badges.py; wiki.yaml `badge_rules:`)."""
-    limit = (wiki.conf_for(p).get("derived_badges") or {}).get("max", 8) if isinstance(wiki.conf_for(p).get("derived_badges"), dict) else 8
-    out = []
-    for key in c.reg.badges.derive(wiki, p, c)[:limit]:
-        r = c.reg.badges.rules[key]
-        out.append(Chip("hint", r.get("label") or key, r.get("tip") or "", tone=c.reg.badges.tone(key), icon=icons.svg(wiki.root, r.get("icon") or "")))
-    return out
+    """The page's badges (badges.shown: worked out from its posts and occupations, then its hint badges; wiki.yaml `badge_rules:`)."""
+    return [Chip("hint", b["label"] or b["key"], b["tip"], tone=c.reg.badges.tone(b["key"]) if b["group"] != "hint" else "",
+                 icon=icons.svg(wiki.root, b["icon"])) for b in dbadges.shown(wiki, p, c)]
 
 
 def gaps(wiki, L, p, c):

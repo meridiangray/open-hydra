@@ -7,7 +7,8 @@ import pytest
 
 from hydra.enrich import labels, suggest
 from hydra.build import freshness
-from hydra.archive import history, layout, yamlcache
+from hydra.archive import layout, yamlcache
+from hydra.archive.history import store as history
 from hydra.cli import init as hinit
 from hydra.cli import main as cli
 from hydra.universe import build as ubuild

@@ -1,0 +1,98 @@
+name: timeline
+title: Date the events and ties a run created, as the kept sources state them, ready for the Timeline view
+use_when: >-
+  A run has added events and ties (posts, jobs, memberships, stakes, family) and you want them on the Timeline: each
+  with the dates its kept sentence states, at the precision written (year, month or day), each event tied to who took
+  part, the undated ones listed, and two dates for the same thing put to the person. Nothing is guessed. Create the
+  task with views=[] : the steps here already end with the Timeline view's check.
+guides: [rules, sources, fields, views/timeline]
+authorize: [run_check, amend_records, ask_person]
+blocks:
+  A:
+    title: Before you start
+    steps:
+      - code: A1
+        text: Know the run's collections
+        tool: collections
+        do: >-
+          Call collections and note the collections the person named (the run's own). These are the only records you
+          work on. Do not touch records outside them.
+        done: The run's collections are listed with their record counts.
+        stop: The person did not name collections. Ask which.
+      - code: A2
+        text: Take the baseline
+        tool: universe_build
+        do: Call universe_build, then run_check(collections=[the run's collections], kind="dates").
+        done: The counts of date findings and of undated records are in the result.
+  D:
+    title: Dates
+    steps:
+      - code: D1
+        text: Date every event and tie
+        tool: amend_records
+        do: >-
+          For each Event and each tie of the run's collections (Occupancy, Employment, Membership, Ownership, Family,
+          Representation and the rest), read its kept sentence (its notes, or read_source). Write `date` for an event
+          on one day or month, `startDate` and `endDate` for what lasts, exactly at the precision the sentence gives:
+          "1872", "1872-02", "1872-02-26". "About 1870", "the 1870s", "before 1872": as guide("views/shaping", "2")
+          says. Never take a date from another record or work one out. People: birthDate and deathDate the same way.
+          check_records, then amend_records with the sentence kept.
+        done: Every date a kept sentence states is on its record; the result lists how many were added.
+        stop: The sentence dates the telling, not the act ("in 1904 he recalled the meeting"). Leave it undated.
+      - code: D2
+        text: Tie each event to who took part
+        tool: amend_records
+        do: >-
+          For each Event, `involved` holds every person and body its sentence names as taking part, `organizer` the
+          one that called or ran it, `location` the place it names. Find each with find_entities first; create no
+          entity the source does not name.
+        done: Each event's participants are on it, or the result lists the events whose sentence names none.
+      - code: D3
+        text: List the order the source gives
+        tool: run_check
+        do: >-
+          Where the source orders undated events ("after the meeting", "a week later", "then"), put each pair in the
+          result with the sentence. Do not turn an order into a date.
+        done: Each ordered pair with its sentence is in the result, or "none stated".
+      - code: D4
+        text: Ends of posts and ties
+        tool: open_ends
+        do: >-
+          Call open_ends for the run's collections. For each post or tie with a start and no end, add the end a kept
+          sentence states; otherwise propose the person's answer with its candidates (answer, previewed). Never choose
+          an end for the person.
+        done: Each open end has a stated end, an offered answer, or is listed as unanswered.
+      - code: D5
+        text: Ask about dates that disagree
+        tool: ask_person
+        do: >-
+          For each date finding run_check lists that the sentence does not settle (two dates for one event or post,
+          a start after its end, an act before a birth or after a death), ask_person once, with both sentences and the
+          records. Fix a date only when the record says something its own sentence does not.
+        done: Each finding is fixed from its sentence or asked, with the question ids in the result.
+      - code: D6
+        text: Count what is left
+        tool: run_check
+        verify: run_left:dates
+        do: >-
+          run_check(collections=[...], kind="dates", confirm=true), then tick this step with its counts. The task counts
+          the date findings of the run's records that are neither fixed nor asked: it must be 0. The undated records
+          it lists are not counted: they stay as the source has them.
+        done: "date findings left = 0; the undated ones listed by name"
+  V:
+    title: Timeline view
+    steps:
+      - code: V1
+        text: Timeline check passes
+        tool: view_check
+        verify: view_check:timeline
+        do: Call universe_build, then view_check("timeline", collection) for each of the run's collections.
+        done: The check passes, or `reason` explains each remaining warning.
+  Q:
+    title: Close
+    steps:
+      - code: Q1
+        text: Build and look again
+        tool: universe_build
+        do: Call universe_build and open_questions. Compare with the baseline in A2.
+        done: Dates added, events tied, questions asked and records left undated, by count, are in the result.

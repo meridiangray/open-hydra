@@ -24,6 +24,7 @@ How to get a source's text, what to quote, and what to do when sources disagree.
 
 - Records saved with a batch `source` (a file, pasted text or a kept id) need no `sources`; the evidence is added for you. A batch drawn from several fetched pages gives no `source`, and each record lists the kept sources it rests on: `"sources": ["doc-..."]`.
 - Its `notes` hold the exact sentences that state its facts.
+- When the source's text has OCR errors ("rn" for "m", "1" for "l", a `~` for a lost letter, a word broken at a line), keep `notes` exactly as the text reads and give the corrected sentence as `_meta.reading: {"notes": "..."}` on the same record (`save`, `amend_records`). `check_records` refuses a reading that changes anything but that damage and the spacing. A misspelt name goes in `name` corrected, with the OCR form as a `weakAlias`.
 - A printed source with pages: `cite([{record, source, pages, pdfPages, quote}])` adds the page to the footnote: `pages` as printed, `pdfPages` as the PDF counts it.
 
 ## 4. Rank sources

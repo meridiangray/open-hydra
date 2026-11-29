@@ -4,6 +4,7 @@
     set_header       wiki.yaml `title: {text, sub}`                            (the left rail's heading)
     set_title_style  wiki.yaml `title_style: {font, size, weight, tracking, case, align}`   (the rail title's type)
     set_logo         .hydra/resources/brand/logo.png + logo-original.<ext>      (the rail's square)
+    set_rail_shade   wiki.yaml `rail_image: {shade}`, set_rail_art .hydra/resources/brand/rail-art.svg + `{art}`   (the rail's header, wiki/look/bookmark.py)
     set_card         .hydra/resources/brand/header-card.<ext> + `header_card:`  (the front page's header box)
     add_photo        .hydra/resources/media/<hash>.<ext>, linked to an entity   (the infobox's picture)
 
@@ -13,24 +14,25 @@ Nothing here rebuilds: the caller does (`rebuild`), once, after the write.
 """
 from __future__ import annotations
 
-import hashlib
 import re
 from pathlib import Path
 
 import yaml
 
+from hydra import media
 from hydra.build import run as build
 from hydra.schema import loader as hschema
-from hydra.archive import history, layout, manifest
+from hydra.archive import layout, manifest
+from hydra.archive.history import store as history
 from hydra.shape import hints
 from hydra.shape.rules import flow
 from hydra.universe import build as ubuild
-from hydra.wiki.look import themes
+from hydra.wiki.look import bookmark, themes
 
 MAX_BYTES = 10 * 1024 * 1024
 BRAND = f"{layout.RESOURCES_DIR}/brand"
-MEDIA = f"{layout.RESOURCES_DIR}/media"
-UPLOADS = f"{MEDIA}/uploads.yaml"             # which hash came from where: {sha: {source, entity}}
+MEDIA = layout.MEDIA_DIR
+UPLOADS = layout.MEDIA_UPLOADS                  # which hash came from where: {sha256: {source, entity, kind}}
 SOURCE = "owner upload"
 
 
@@ -115,10 +117,24 @@ def read(root) -> dict:
             "description": str((man or {}).get("description") or ""),
             "theme": str(th.get("base") or ""), "view": str(conf.get("view") or ""),
             "rail_shape": "circle" if isinstance(conf.get("rail_image"), dict) and conf["rail_image"].get("shape") == "circle" else "square",
+            "rail_shade": _shade(conf.get("rail_image")),
+            "rail_art": bool(_art(root, conf.get("rail_image"))),
             "title_style": title_diff(conf.get("title_style")) if _style_ok(conf.get("title_style")) else {},
             "logo": (root / BRAND / "logo.png").is_file(),
             "original": next((p.name for p in sorted((root / BRAND).glob("logo-original.*"))), "") if (root / BRAND).is_dir() else "",
             "card": card}
+
+
+def _shade(ri) -> str:
+    """The bookmark's shade in a stored `rail_image:`, the default when none (or an unknown one) is there."""
+    s = ri.get("shade") if isinstance(ri, dict) else None
+    return s if s in bookmark.SHADES else bookmark.DEFAULT
+
+
+def _art(root, ri) -> str:
+    """The file name of the bookmark's graphic when `rail_image:` names one that is there, else ""."""
+    a = ri.get("art") if isinstance(ri, dict) else None
+    return a if a == bookmark.ART and (Path(root) / BRAND / a).is_file() else ""
 
 
 # ------------------------------------------------------------------ the rail title's type
@@ -362,14 +378,52 @@ def set_view(root, view: str, step: bool = True) -> None:
         history.auto(root, "Archive view")
 
 
+def _put_rail(root, **keys) -> None:
+    """wiki.yaml `rail_image:` with these keys changed (a None or default value drops its key), the others kept."""
+    conf = yaml.safe_load(wiki_yaml(root).read_text(encoding="utf-8")) if wiki_yaml(root).is_file() else {}
+    cur = dict((conf or {}).get("rail_image") or {}) if isinstance((conf or {}).get("rail_image"), dict) else {}
+    cur.update(keys)
+    drop = {"shape": "square", "shade": bookmark.DEFAULT}
+    _put_wiki(root, "rail_image", {k: v for k, v in cur.items() if v not in (None, "") and drop.get(k) != v} or None)
+
+
 def set_rail_shape(root, shape: str, step: bool = True) -> None:
     """wiki.yaml `rail_image: {shape: square|circle}`; square is the default and is not written."""
     shape = str(shape or "square").strip()
     if shape not in ("square", "circle"):
         raise Refused("The rail image is a square or a circle.")
-    _put_wiki(root, "rail_image", {"shape": "circle"} if shape == "circle" else None)
+    _put_rail(root, shape=shape)
     if step:
         history.auto(root, "Rail image shape")
+
+
+def set_rail_shade(root, shade: str, step: bool = True) -> None:
+    """wiki.yaml `rail_image: {shade}`: the bookmark's shade, one of bookmark.SHADES; the default is not written."""
+    shade = str(shade or bookmark.DEFAULT).strip()
+    if shade not in bookmark.SHADES:
+        raise Refused("That is not a shade the rail header has.")
+    _put_rail(root, shade=shade)
+    if step:
+        history.auto(root, "Rail header shade")
+
+
+def set_rail_art(root, svg: bytes | None, step: bool = True) -> None:
+    """The bookmark's vector graphic: the cleaned SVG kept as .hydra/resources/brand/rail-art.svg and named in
+    `rail_image: {art}`; None takes it away."""
+    d = Path(root) / BRAND
+    if svg is None:
+        (d / bookmark.ART).unlink(missing_ok=True)
+        _put_rail(root, art=None)
+    else:
+        try:
+            clean = bookmark.clean(svg)
+        except bookmark.Refused as exc:
+            raise Refused(str(exc)) from None
+        d.mkdir(parents=True, exist_ok=True)
+        (d / bookmark.ART).write_bytes(clean)
+        _put_rail(root, art=bookmark.ART)
+    if step:
+        history.auto(root, "Rail header graphic" if svg is not None else "Rail header graphic removed")
 
 
 def set_title_style(root, style, step: bool = True) -> None:
@@ -402,6 +456,9 @@ def check(root, fields: dict) -> list[str]:
             elif k == "rail_shape":
                 if str(v or "square").strip() not in ("square", "circle"):
                     raise Refused("The rail image is a square or a circle.")
+            elif k == "rail_shade":
+                if str(v or bookmark.DEFAULT).strip() not in bookmark.SHADES:
+                    raise Refused("That is not a shade the rail header has.")
             elif k == "title_style":
                 title_style(v)
             else:
@@ -411,9 +468,10 @@ def check(root, fields: dict) -> list[str]:
     return bad
 
 
-def save(root, fields: dict | None = None, logo=None, card=None, who: str | None = None) -> bool:
+def save(root, fields: dict | None = None, logo=None, card=None, who: str | None = None, art=None) -> bool:
     """Everything the Archive page holds, as one history step. `fields`: any of name, title, sub, about, description, author, theme,
-    view, rail_shape, title_style (a mapping). `logo`: None (leave), "clear", or (png, original). `card`: None, "clear", or {image, focus, title_over}.
+    view, rail_shape, rail_shade, title_style (a mapping). `logo`: None (leave), "clear", or (png, original). `card`: None, "clear", or {image, focus, title_over}.
+    `art`: None (leave), "clear", or the SVG bytes of the rail header's graphic.
     Returns whether the archive must be built again (a name or header changed)."""
     f = {k: v for k, v in (fields or {}).items() if v is not None}
     bad = check(root, f)                                     # refuse everything before writing anything
@@ -432,8 +490,15 @@ def save(root, fields: dict | None = None, logo=None, card=None, who: str | None
         elif not (read(root).get("card") or {}).get("file"):
             raise Refused("Choose an image first.")
         _focus(card.get("focus") or (50, 50))
+    if art and art != "clear":
+        try:
+            bookmark.clean(art)
+        except bookmark.Refused as exc:
+            raise Refused(str(exc)) from None
     with history.hold(root, "Archive settings", who=who):    # one step: all of it, or (on an error) none is taken
         again = _save_writes(root, f, logo, card)
+        if art:
+            set_rail_art(root, None if art == "clear" else art, step=False)
     return again
 
 
@@ -448,7 +513,7 @@ def _save_writes(root, f: dict, logo, card) -> bool:
         if (_clean(t), _clean(sb)) != (cur["title"], cur["sub"]):
             set_header(root, t, sb, step=False)
             again = True
-    for key, fn in (("about", set_about), ("description", set_description), ("author", set_author), ("theme", set_theme), ("view", set_view), ("rail_shape", set_rail_shape)):
+    for key, fn in (("about", set_about), ("description", set_description), ("author", set_author), ("theme", set_theme), ("view", set_view), ("rail_shape", set_rail_shape), ("rail_shade", set_rail_shade)):
         if key in f and str(f[key]).strip() != cur[key].strip():
             fn(root, f[key], step=False)
     if "title_style" in f and title_diff(f["title_style"]) != cur["title_style"]:
@@ -490,12 +555,8 @@ def add_photo(root, schema: str, name: str, data: bytes, kind: str = "portrait",
     if not records and (not name or not schema):
         raise Refused("Say which entity.")
     root = Path(root)
-    sha = hashlib.sha256(data).hexdigest()[:16]
-    rel = f"media/{sha}.{ext}"
-    dest = root / layout.RESOURCES_DIR / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if not dest.exists():
-        dest.write_bytes(data)
+    meta = media.archive_store(root).put(data, name=f"x.{ext}")
+    sha, rel = meta.key, media.resource_path(meta)
     legacy = {"schema": schema, "name": name} if schema and name else None
     match = {"record": records} if records else legacy
     _unlink_photos(root, match, kind)                 # a replacement stands where the last upload of this kind stood

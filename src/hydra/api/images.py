@@ -2,14 +2,14 @@
 Moved from hydra-mcp (plans/imports.md I2c); `hydra_mcp.core` re-exports these names. Image folders and the rule writer are
 `hydra.shape.hints`."""
 
-import json
 import re
 from pathlib import Path
 
-from hydra.archive import history, layout
+from hydra.archive import layout
+from hydra.archive.history import store as history
 from hydra.api import hooks
 from hydra.api.errors import IngestError
-from hydra.api.records import _built
+from hydra.api.recordread import _built
 from hydra.api.sources import AGENT
 from hydra.shape import hints
 
@@ -66,13 +66,11 @@ def link_image(root: Path, image: str, kind: str, match: dict, confirm: bool = F
         except OSError as e:
             raise IngestError(str(e)) from None
         return {**out, "next": "confirm with the person, then call again with confirm=true"}
-    if sidecar:                                            # beside the image, before the build that reads it into the pages
+    if sidecar:                                            # the credit goes in the store with the image, before the build that reads it
         try:
-            rel = hints.place_image(root, path, kind)
+            path = root / layout.RESOURCES_DIR / hints.place_image(root, path, kind, credit=sidecar)
         except SystemExit as e:
             raise IngestError(str(e.code).removeprefix("hydra: ")) from None
-        side = root / layout.RESOURCES_DIR / f"{rel}.credit.json"
-        side.write_text(json.dumps({**_read_credit(side), **sidecar}, ensure_ascii=False, indent=1), encoding="utf-8")
     lines: list[str] = []
     try:
         hints.set_rule(root, kind, path, {**match, **({"titled": {"contains": match["titled"]}} if "titled" in match else {})},
@@ -82,12 +80,3 @@ def link_image(root: Path, image: str, kind: str, match: dict, confirm: bool = F
     hooks.emit("log", root, f"link_image {kind}: {match}")
     snap = history.auto(root, f"hydra-mcp link_image {kind}", who=AGENT) if step else None
     return {**out, "added": True, "result": [ANSI.sub("", l) for l in lines], **({"snapshot": snap} if snap else {})}
-
-
-def _read_credit(f: Path) -> dict:
-    try:
-        d = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
-        return d if isinstance(d, dict) else {}
-    except ValueError:
-        return {}
-

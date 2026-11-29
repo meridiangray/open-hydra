@@ -2,13 +2,14 @@
 import re
 
 from hydra.wiki import site
+from hydra.wiki.links import Links
 from hydra.wiki.pages import collectionpage
 from tests.test_wiki import dynasty, text  # noqa: F401
 
 
 def _wiki(tmp_path):
     root = dynasty(tmp_path)
-    return root, site.Wiki(root), site.Links(static=False)
+    return root, site.Wiki(root), Links(static=False)
 
 
 def test_model_counts_types_and_coverage(tmp_path):
@@ -93,7 +94,8 @@ def test_every_page_carries_the_zoom_script(tmp_path):
 
 
 def test_a_collection_has_the_folder_until_an_icon_is_set_and_it_is_kept(tmp_path):
-    from hydra.archive import collmeta, history
+    from hydra.archive import collmeta
+    from hydra.archive.history import store as history
     from hydra.wiki.pages import collectionact as A
     root, w, L = _wiki(tmp_path)
     assert next(c for c in collectionpage.model(w, L) if c["name"] == "dyn")["icon"] == "tabler:folder"
@@ -118,3 +120,18 @@ def test_an_unknown_icon_name_is_refused(tmp_path):
         with pytest.raises(A.Refused):
             A.act(root, {"op": "icon", "collection": "dyn", "value": bad})
     assert collmeta.collection_icon(root, "dyn") == "tabler:folder"
+
+
+def test_a_group_shows_its_description_under_its_title(tmp_path):
+    from hydra.archive import layout, manifest
+    root, w, L = _wiki(tmp_path)
+    manifest.set_top(root / layout.MANIFEST, "collection_groups",
+                     {"g": {"title": "Two houses", "description": "Both houses, read side by side.", "collections": ["dyn"]}})
+    html = site.Wiki(root).render_collections(L)
+    assert re.search(r"<h3>Two houses</h3><p class=cl-desc>Both houses, read side by side\.</p>", html)
+    assert "cl-desc" not in dynasty_html_without_description(tmp_path / "b")
+
+
+def dynasty_html_without_description(path):
+    root = dynasty(path)
+    return site.Wiki(root).render_collections(Links(static=False))

@@ -1,6 +1,6 @@
 """assets.py — the wiki's stylesheet and scripts, read from `assets/` next to this file.
 
-    wiki.css    the stylesheet; every colour, font and radius is a variable, set by the theme (site.css)
+    wiki.css    the stylesheet; every colour, font and radius is a variable, set by the theme (themes.sheet)
     mode.js     light or dark: inlined in <head>, so a page never flashes the other mode
     panel.js    an entry's one-at-a-time views
     search.js   the static site's search page
@@ -49,20 +49,31 @@ def digest(data: bytes) -> str:
     return hashlib.sha1(data).hexdigest()[:8]
 
 
+_REF = re.compile(re.escape(TOKEN) + r"([A-Za-z0-9_.-]+)")
+
+
+def _digest_of(name: str) -> str:
+    """The hash of an asset's served bytes. A script that imports another names it `hydra-asset:<name>` (served as that file's
+    hashed address), so the other file's hash is part of this one's: a change down the chain gives every importer a new address."""
+    src = text(name)
+    refs = "".join(_digest_of(n) for n in _REF.findall(src))
+    return digest((src + refs).encode("utf-8"))
+
+
 @lru_cache(maxsize=None)
 def _hash_of(name: str) -> str:
-    return digest(text(name).encode("utf-8"))
+    return _digest_of(name)
 
 
 def stamp(name: str) -> str:
     """The content hash of an asset: kept for the process, but re-read each time under HYDRA_DEV (an edit gets a new address)."""
-    return digest(text(name).encode("utf-8")) if dev() else _hash_of(name)
+    return _digest_of(name) if dev() else _hash_of(name)
 
 
-def tag(name: str) -> str:
+def tag(name: str, module: bool = False) -> str:
     """`<script src>` for a shared script, where its inline copy used to sit (same place, so the same running order)."""
     USED.add(name)
-    return f"<script src='{TOKEN}{name}'></script>"
+    return f"<script{' type=module' if module else ''} src='{TOKEN}{name}'></script>"
 
 
 def sheet(name: str) -> str:
@@ -81,7 +92,7 @@ def link(html: str, static: bool, sheet: str = "") -> str:
             return "a/" + name
         stem, dot, ext = name.rpartition(".")
         return f"/a/{stem}.{stamp(name)}.{ext}"
-    return re.sub(re.escape(TOKEN) + r"([A-Za-z0-9_.-]+)", one, html)
+    return _REF.sub(one, html)
 
 
 _NAME = re.compile(r"^([A-Za-z0-9_-]+)\.([0-9a-f]{8})\.(js|css)$")
@@ -99,4 +110,4 @@ def resolve(path: str) -> tuple[bytes, str] | None:
     f = DIR / f"{stem}.{ext}"
     if stem == "wiki" or not f.is_file():
         return None
-    return text(f.name).encode("utf-8"), "text/javascript" if ext == "js" else "text/css"
+    return link(text(f.name), False).encode("utf-8"), "text/javascript" if ext == "js" else "text/css"      # a module's imports of other assets are linked too

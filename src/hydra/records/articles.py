@@ -25,8 +25,10 @@ from urllib.parse import quote
 
 import yaml
 
-from hydra.archive import history, layout
-from hydra.universe import hid, review
+from hydra.archive import layout
+from hydra.archive.history import store as history
+from hydra.records import keeping
+from hydra.universe import hid, redirects
 
 LICENCE = "CC BY-SA 4.0"
 MAX_TEXT = 200_000
@@ -45,8 +47,28 @@ def path(root, body: str) -> Path:
 
 
 def load(root, body: str) -> list[dict]:
-    """The entry's sections in order: id, heading, text, and from/licence/forked when set."""
-    f = path(root, body)
+    """The entry's sections in order: id, heading, text, and from/licence/forked when set. A merged entry's: its live
+    body's sections, then those kept under the bodies redirected to it (`joined`), until `entities.rekey` moves them."""
+    out: list[dict] = []
+    for b in redirects.gathered(root, path(root, body).stem):
+        out = joined(out, read(path(root, b)))
+    return out
+
+
+def joined(mine: list[dict], other: list[dict]) -> list[dict]:
+    """`mine`, then each section of `other` it does not hold already (the same id with the same text); a section
+    whose id `mine` uses for other text comes under a new id."""
+    out = list(mine)
+    for s in other:
+        same = next((m for m in out if m["id"] == s["id"]), None)
+        if same is not None and (same["heading"], same["text"]) == (s["heading"], s["text"]):
+            continue
+        out.append({**s, "id": _next_id(out)} if same is not None else s)
+    return out
+
+
+def read(f: Path) -> list[dict]:
+    """The sections one article file holds."""
     if not f.is_file():
         return []
     raw = f.read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -65,20 +87,32 @@ def load(root, body: str) -> list[dict]:
 
 
 def save(root, body: str, sections: list[dict], message: str) -> None:
+    """The entry's whole article, as `load` read it, under its live body (kept by `entities.keep`); the files of the
+    bodies redirected to it go, since `load` joined their sections into these. One history step."""
+    path(root, body)
+    olds = redirects.gathered(root, body)
+    body = keeping.keep(root, body, by="article") if sections else olds[0]   # kept: it outlives a new key or record
+    gone = [path(root, b) for b in olds if b != body and path(root, b).is_file()]
+    if not sections and not path(root, body).is_file() and not gone:
+        return
+    write(root, body, sections)
+    for f in gone:
+        f.unlink()
+    history.auto(root, message)
+
+
+def write(root, body: str, sections: list[dict]) -> None:
+    """One article file, written whole (deleted when there are no sections); no history step (the caller takes it)."""
     f = path(root, body)
-    if sections:
-        review.publish_one(root, body, by="article")     # the body must outlive the entry gaining a key or record
     if not sections:
         if f.is_file():
             f.unlink()
-            history.auto(root, message)
         return
     meta = [{k: s[k] for k in ("id", "heading", "from", "licence", "forked") if s.get(k)} for s in sections]
     head = yaml.safe_dump({"sections": meta}, sort_keys=False, allow_unicode=True, default_flow_style=False)
     text = "".join("<!-- section %s -->\n%s\n" % (s["id"], s["text"].strip("\n")) for s in sections)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(f"---\n{head}---\n{text}", encoding="utf-8", newline="\n")
-    history.auto(root, message)
 
 
 def is_imported(s: dict) -> bool:

@@ -20,13 +20,15 @@ from hydra.machine import userdirs
 from hydra.archive import layout
 
 # exact keys, and prefixes ending in ":" or "-" that stand for a family of keys
-ARCHIVE = ("hydra-review", "hydra-view", "hydra-lb-fold", "lb:tab", "hydra-sym-view", "hydra-org-view", "hydra-map-base",
-           "hydra-map-layers", "hydra-graph-mode", "hydra-list", "hydra-favs", "hydra-feat-as", "hydra-hits-h",
-           "hydra-refs", "hydra-tl", "hydra-timeline-pins", "hydra-timeline-bands", "dm:filter",
-           "hydra-notify-seen", "hydra-notify-rebuild")       # notifications.py: what the reader has seen, the last rebuild behind them
-MACHINE = ("hydra-minirail", "hydra-rail", "hydra-rail:*", "hydra-theme", "hydra-theme-mode", "hydra-mode",
-           "hydra-flag", "hydra-menu", "hydra-density", "hydra-suggestions", "hydra-side-left", "hydra-side-shut",
-           "hydra-act-side", "hydra-act-pos", "hydra-chat-pos", "hydra-chat-btn", "hydra-chat-attached", "hydra-barline", "hydra-scrollline")
+ARCHIVE = ("hydra-review", "hydra-view", "hydra-lb-fold", "lb:tab", "hydra-sym-view", "hydra-sym-size", "hydra-org-view", "hydra-map-base",
+           "hydra-map-layers", "hydra-graph-mode", "hydra-org-layout", "hydra-org-by", "hydra-list", "hydra-favs", "hydra-feat-as", "hydra-hits-h",
+           "hydra-refs", "hydra-tl", "hydra-timeline-pins", "hydra-timeline-bands", "hydra-timeline-band", "dm:filter",
+           "hydra-notify-seen", "hydra-notify-rebuild", "hydra-wpcard")       # notifications.py: what the reader has seen, the last rebuild behind them; wpcard.js: the Documents card switch
+MACHINE = ("hydra-bazaar-lanes", "hydra-map-basemap", "hydra-map-shade", "hydra-map-relief", "hydra-minirail", "hydra-minirail-items", "hydra-pill-folded", "hydra-pal-open","hydra-rail", "hydra-rail:*", "hydra-theme", "hydra-theme-mode", "hydra-mode",   # hydra-mode: the retired light / dark switch, read once by mode.js (B134) and cleared
+           "hydra-flag", "hydra-menu", "hydra-bar", "hydra-pins", "hydra-side-shut-d", "hydra-suggestions", "hydra-side-left", "hydra-side-shut",
+           "hydra-act-side", "hydra-act-pos", "hydra-chat-pos", "hydra-chat-btn", "hydra-chat-attached", "hydra-barline", "hydra-scrollline",
+           "hydra-doc-hl", "hydra-doc-link", "hydra-doc-list", "hydra-doc-view", "hydra-chart-palette", "hydra-card-rows",
+           "hydra-links", "hydra-wikipedia", "hydra-wikidata")      # B98: the reader's Hyperlinks, Wikipedia and Wikidata-enrichment views
 MAX_VALUE = 65536
 MAX_BODY = 262144
 _LOCK = threading.Lock()

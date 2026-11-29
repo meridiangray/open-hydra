@@ -15,7 +15,7 @@ const q = v => /\s/.test(v) ? `"${v}"` : v;
 const flag = cc => cc && /^[a-z]{2}$/.test(cc) ? Object.assign(mk('img', {class: 'flag', 'data-cc': cc, src: `/flag/circle/${cc}.svg`, alt: '', loading: 'lazy', decoding: 'async'}), {onerror() { this.remove(); }}) : null;
 const ccOf = (key, lead) => (/^iso3166:([A-Z]{2})$/.exec(key || '') || [, ''])[1].toLowerCase() || (lead && lead.cc) || '';
 
-let J = null, BODY = null, SEQ = 0, TIMER = 0, LOADING = null;
+let J = null, BODY = null, SEQ = 0, TIMER = 0, LOADING = null, MISS = {};
 const ADDED = {};                      // body -> [field keys the person added empty]
 let chose = false, active = '', list = '', menu = false, mq = '', drilled = '';
 const PICK = {};                       // lead name -> the level chosen
@@ -34,7 +34,7 @@ const card = sec('geo', 'Geography', wrap);
 const defs = () => (J ? J.catalog : []);
 const byKey = k => defs().find(f => f.k === k);
 const shownKeys = () => {
-    const have = new Set([...(J ? J.fields.map(f => f.k) : []), ...(ADDED[BODY] || [])]);
+    const have = new Set([...(J ? J.fields.map(f => f.k) : []), ...(ADDED[BODY] || []), ...stagedList().map(x => x.k)]);
     return defs().filter(f => have.has(f.k)).map(f => f.k);
 };
 const valuesOf = k => (J && J.fields.find(f => f.k === k) || {values: []}).values;
@@ -144,8 +144,10 @@ function fieldMenu() {
     const w = mq.trim().toLowerCase();
     const hit = f => !w || f.label.toLowerCase().includes(w) || (f.code || '').toLowerCase() === w || (f.code || '').toLowerCase().startsWith(w);
     const shown = new Set(shownKeys());
+    const roleLabels = new Set(defs().filter(f => f.kind === 'role').map(f => f.label.toLowerCase()));
+    const twin = f => f.kind === 'prop' && roleLabels.has(f.label.toLowerCase()) && !shown.has(f.k);      // one label, one entry: the place role says it all
     const groups = ['Suggested', 'Places', 'Schema', 'Wikidata'].map(g => {
-        const fs = defs().filter(f => f.group === g && hit(f));
+        const fs = defs().filter(f => f.group === g && hit(f) && !twin(f));
         return fs.length ? [mk('div', {class: 'cb-g'}, g), ...fs.map(f => {
             const b = mk('button', {type: 'button', class: 'cb-o', disabled: shown.has(f.k) ? '' : null}, mk('span', {}, ui(f.icon), ' ', f.label));
             b.title = `${f.label}: ${takes(f)}${f.code ? ' · ' + f.code : ''}`;
@@ -158,7 +160,7 @@ function fieldMenu() {
             return b;
         })] : [];
     }).flat();
-    const input = mk('input', {class: 'cb-q', type: 'search', placeholder: 'Field or P-number…', 'aria-label': 'Field or P-number', autocomplete: 'off', value: mq});
+    const input = mk('input', {class: 'cb-q', type: 'search', placeholder: 'Field…', 'aria-label': 'Field', autocomplete: 'off', value: mq});
     input.oninput = () => { mq = input.value; const pos = input.selectionStart; paint(); const n = wrap.querySelector('.cb-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } };
     input.onclick = ev => ev.stopPropagation();
     input.onkeydown = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); menu = false; paint(); } };
@@ -374,6 +376,7 @@ function applyCard() {
     const st = stagedIn(f.k);
     let tr = rowOf();
     if (!tr) {
+        if (!st.length) return;                  // only filled fields show: the row appears once a value is staged into it
         tr = mk('tr', {class: 'lg-ins'}, mk('th', {}, f.label), mk('td', {}, mk('span', {class: 'lg-nil'}, '—')));
         tb.append(tr);
         marks.push(() => tr.remove());
@@ -398,32 +401,31 @@ function paint() {
     if (!J) { fieldsEl.replaceChildren(); tabsEl.replaceChildren(); listEl.replaceChildren(); return; }
     claimDraws();
     const ks = shownKeys();
-    if (!ks.length && defs().length) {                              // nothing filled yet: its first suggested field, empty
-        const first = defs().find(f => f.group === 'Suggested') || defs()[0];
-        ADDED[BODY] = [...(ADDED[BODY] || []), first.k];
-        ks.push(first.k);
-    }
-    if (!ks.includes(active)) active = ks[0] || '';
+    if (!ks.includes(active)) active = ks[0] || (defs().find(f => f.group === 'Suggested') || defs()[0] || {k: ''}).k;      // nothing filled: the first suggested field takes the picks, with no empty row
     drawFields();
     lists();
     applyCard();
 }
 async function load() {
     const b = LB.FOCUS;
-    if (!b) { J = null; BODY = null; paint(); return; }
+    if (!b) { J = null; BODY = null; LOADING = null; ++SEQ; clearTimeout(TIMER); menu = false; paint(); return; }   // nothing in hand: an answer still coming is dropped, and the next entry asks afresh
     if (b !== BODY) { BODY = b; J = null; active = ''; list = ''; chose = false; menu = false; alt = ''; browse = null; browseKey = ''; bscoped = ''; bf = ''; bfIn.value = ''; bres = null; bextra = []; bshow = PAGE; paint(); }
     if (LOADING === b) return;
     LOADING = b;
     const t = ++SEQ;
     clearTimeout(TIMER);
     const j = await fetchJ(`/labelling/geo/${encodeURIComponent(b)}.json`);
-    LOADING = null;
+    if (LOADING === b) LOADING = null;
     if (t !== SEQ || b !== LB.FOCUS) return;
     J = j && j.catalog ? j : null;
     paint();
+    if (!J && (MISS[b] = (MISS[b] || 0) + 1) < 4) TIMER = setTimeout(() => { if (LB.FOCUS === b && !J) load(); }, 1200 * MISS[b]);      // a failed ask is asked again, not left blank
+    if (J) delete MISS[b];
     if (J && J.pending) TIMER = setTimeout(() => { if (LB.FOCUS === b) load(); }, 1500);
 }
 document.addEventListener('click', ev => { if (menu && !ev.target.closest('.cb')) { menu = false; paint(); } });
+/* Esc closes the open "+ Field" menu first, wherever the focus sits; the entry is put down only when nothing here is open */
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && menu && !ev.defaultPrevented) { ev.preventDefault(); menu = false; paint(); wrap.querySelector('.fd-plus')?.focus(); } });
 new MutationObserver(() => { if (J) paint(); }).observe(document.getElementById('lb-prev'), {childList: true});
 
 card.redraw = () => { if (LB.FOCUS !== BODY || !J) load(); else paint(); };
@@ -435,4 +437,51 @@ card.tool = m => {
 };
 card.redraw();
 return card;
+};
+
+/* PL1: where a post is held. The register picked from as Geography's Browse picks it (the same /geo/within and /geo/find, the same
+   rows: name, level tag, what holds it, a + to take it), shown in the Post and Organization tabs under a line that says what the pick
+   writes. window.LBTabs.placePick(LB).open(host, {head, onpick(place), onclose}) puts the picker in `host`; Esc or the x closes it. */
+window.LBTabs.placePick = LB => {
+    const {mk, ui, fetchJ, debounce} = LB;
+    const LV = {adm0: 'Country', adm1: 'Adm1', adm2: 'Adm2', adm3: 'Adm3', settlement: 'City', site: 'Site'};
+    const DEEP = ['adm0', 'adm1', 'adm2'];
+    return {open(host, {head, onpick, onclose}) {
+        let key = '', n = 0;
+        const find = mk('input', {type: 'search', class: 'bf-in', placeholder: 'Filter', 'aria-label': 'Filter', autocomplete: 'off', spellcheck: 'false'});
+        const close = mk('button', {type: 'button', class: 'lb-x', title: 'Close', 'aria-label': 'Close'}, ui('x'));
+        const crumb = mk('nav', {class: 'pp-crumb', 'aria-label': 'Where you are'});
+        const list = mk('ul', {class: 'pp-list'});
+        const el = mk('div', {class: 'pp'}, mk('div', {class: 'pp-h'}, mk('span', {}, head), close), find, crumb, list);
+        const shut = () => { el.remove(); onclose && onclose(); };
+        close.onclick = shut;
+        el.onkeydown = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); shut(); } };
+        const row = p => {
+            const level = p.level || '';
+            const add = Object.assign(mk('button', {type: 'button', class: 'pr-add', title: `Take ${p.name}`, 'aria-label': `Take ${p.name}`}, ui('plus')),
+                                      {onclick: ev => { ev.stopPropagation(); onpick({key: p.key, name: p.name, level}); el.remove(); }});
+            const li = mk('li', {class: 'pp-r'}, mk('span', {class: 'pp-n'}, p.name), mk('span', {class: 'lv'}, LV[level] || level),
+                          mk('span', {class: 'pp-d'}, p.in || p.via || ''), add);
+            li.onclick = DEEP.includes(level) ? () => go(p.key) : () => add.click();
+            return li;
+        };
+        async function load() {
+            const t = ++n, w = find.value.trim();
+            const j = await fetchJ(w.length >= 2 ? `/geo/find?key=${encodeURIComponent(key)}&q=${encodeURIComponent(w)}` : `/geo/within?key=${encodeURIComponent(key)}`);
+            if (t !== n) return;
+            if (!j) { list.replaceChildren(); return; }
+            if (w.length < 2) {
+                const up = [{key: '', name: 'World'}, ...(j.up || []), ...(j.key ? [{key: j.key, name: j.name, here: true}] : [])];
+                crumb.replaceChildren(...up.flatMap((c, i) => [i ? mk('span', {}, '›') : null,
+                    c.here ? mk('b', {}, c.name) : Object.assign(mk('button', {type: 'button'}, c.name), {onclick: () => go(c.key)})]));
+            } else crumb.replaceChildren();
+            list.replaceChildren(...(j.places || []).map(p => row({...p, level: p.level || j.child || ''})));
+        }
+        const go = k => { key = k; find.value = ''; load(); };
+        find.oninput = debounce(load, 180);
+        host.append(el);
+        load();
+        find.focus({preventScroll: true});
+        return el;
+    }};
 };

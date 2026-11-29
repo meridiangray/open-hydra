@@ -3,8 +3,8 @@
 Read from the pages only, as the Radial does (radial.model), so the two views hold the same entries and
 links. Every link keeps its FollowTheMoney direction: the edge's source entity to its target (a member to
 the organization, an employee to the employer, a person to a relative, an owner to the asset), with the
-label each end's page gives the other. `assets/graph.js` lays it out with d3 (vendored: mapvendor.py), so
-this view is live only, like the Atlas.
+label each end's page gives the other. `assets/graph.js` lays it out with d3 and moves it between its layouts with
+GSAP (both vendored: mapvendor.py), so this view is live only, like the Atlas.
 
     nodes   {body: {t, s, k, img, former, c, g}}   (the Radial's; c and g index into sets)
     edges   [[source, target, schema, label at the source's page, label at the target's page]]
@@ -26,11 +26,12 @@ CAP = 300          # entries drawn when no entry is in focus: the largest connec
 DEPTH = 2
 
 
-def model(wiki, L) -> dict:
-    """The graph of a wiki's listed pages: radial.model's entries and links, without the tree."""
-    m = radial.model(wiki, L)
+def model(wiki, L, rad: dict | None = None) -> dict:
+    """The graph of a wiki's listed pages: radial.model's entries and links, without the tree. `rad` is radial.model's,
+    when the caller has it already (the Org Chart reads it twice)."""
+    m = rad or radial.model(wiki, L)
     nodes = {b: {k: v for k, v in n.items() if k != "pid"} for b, n in m["nodes"].items()}
-    return {"nodes": nodes, "edges": m["edges"], "colours": m["colours"], "sets": m["sets"], "conf": m["conf"],
+    return {"nodes": nodes, "edges": m["edges"], "colours": m["colours"], "order": m["order"], "sets": m["sets"], "conf": m["conf"],
             "page": m["page"]}
 
 
@@ -114,7 +115,7 @@ def render(wiki, L, query: dict | None = None) -> str:
     body = ("<h1>Graph</h1>" + missing +
             "<div class='vs-own rp-chips graph-chips' id=graph-chips data-key=graph-links data-label=Links data-icon=link hidden></div>"
             "<div class='radial vwrap'>"
-            + viewside.tools(viewside.graph_modes(wiki, "directed")
+            + viewside.chart_tools(wiki, viewside.graph_modes(wiki, "directed")
                              + "<div class='rad-modes graph-layout' id=graph-layout role=group aria-label=Layout></div>"
                              "<span id=graph-focus></span>"
                              "<label hidden>Depth <select id=graph-depth><option>1</option><option>2</option><option>3</option></select></label>"
@@ -122,7 +123,8 @@ def render(wiki, L, query: dict | None = None) -> str:
             + "<div class='radial-stage vstage graph-stage' id=graph-stage></div>"
             + viewside.html() + "</div>"
             + viewside.script(wiki, L, sorted(m["nodes"]), "graph") +
-            "<script src='/geo/vendor/d3.min.js'></script>"
+            "<script src='/geo/vendor/d3.min.js'></script><script src='/geo/vendor/gsap.min.js'></script>"
+            f"{assets.tag('motion.js')}"
             f"<script type=application/json id=graph-data>{data}</script>"
             f"{assets.tag('graphmode.js')}"
             f"{assets.tag('graph.js')}")

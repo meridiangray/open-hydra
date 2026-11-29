@@ -1,0 +1,21 @@
+# atlas-style.yaml — the Atlas's own map style: what the basemap draws, light and dark. The one definition (geo/atlasstyle.py
+# reads it, wiki/assets/geomap.js draws from it); a Bazaar package may carry the same shape in `provides.symbology.atlas`
+# and take over the classes it names. The Atlas is one standard style: themes never restyle it.
+#
+# lines   {label, light, dark: a #rrggbb colour, width: a number or [[zoom, px], ...], dash?: [on, off], opacity?,
+#          casing?: {light, dark, flavour?}, atlas?: the Atlas layer it paints, flavour?: the Streets (Protomaps) colour it sets}
+# areas   {label, light: {fill, outline?}, dark: {fill, outline?}, atlas?, flavour?}
+#
+# The Atlas layers a class may paint (atlasstyle.ATLAS_LINES, ATLAS_AREAS): the others (flavour only) reach the Streets basemap.
+lines:
+  road-a:     {label: Major highway, atlas: road-a, light: '#74675f', dark: '#8a9196', opacity: .75, width: [[3, .5], [8, 1.1], [12, 2.2]]}
+  road-b:     {label: Other road,    atlas: road-b, light: '#74675f', dark: '#8a9196', opacity: .5,  width: [[6, .4], [10, 1.1]]}
+  river-a:    {label: Great river,   atlas: river-a, light: '#79a4a9', dark: '#3a6672', width: [[3, 1.6], [8, 2.6], [12, 3.8]]}
+  river-b:    {label: River,         atlas: river-b, light: '#79a4a9', dark: '#3a6672', width: [[5, 1], [8, 1.5], [12, 2.4]]}
+  border:     {label: Country border, atlas: adm0, flavour: boundaries, light: '#8f7f73', dark: '#4a5257', width: 1.2}
+  region:     {label: Region border,  atlas: adm1, flavour: region,     light: '#b8a597', dark: '#3b4246', width: 1.1, dash: [3, 2]}
+  district:   {label: District border, atlas: adm2, flavour: district,   light: '#d6c6b9', dark: '#2a3033', width: .8}
+  maritime:   {label: Maritime border, atlas: eez,  light: '#79a4a9', dark: '#3a6672', width: 1.2, dash: [6, 2, 1, 2]}
+areas:
+  land:       {label: Land,  atlas: land,  flavour: earth, light: {fill: '#f3ece4'}, dark: {fill: '#16191b'}}
+  water:      {label: Water, atlas: water, flavour: water, light: {fill: '#b9cfcf', outline: '#b8a597'}, dark: {fill: '#0e1416', outline: '#3b4246'}}

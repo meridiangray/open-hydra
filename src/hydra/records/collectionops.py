@@ -18,7 +18,6 @@ Every function previews (writes nothing) unless `confirm=True`; a confirmed one 
 """
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
@@ -26,8 +25,10 @@ import yaml
 
 from hydra.agents import tasks, tasks as T
 from hydra.build import gencache, run as build
-from hydra.archive import collections_io, collmeta, history, layout, manifest, resources, archivespec, yamlcache
+from hydra.archive import collections_io, collmeta, layout, manifest, resources, archivespec, yamlcache
+from hydra.archive.history import store as history
 from hydra.schema.prefixes import resolve_prefixes
+from hydra.records import entities
 from hydra.records.recparse import parse_records
 from hydra.universe import layer, review, build as ubuild
 
@@ -52,9 +53,9 @@ def _doc(root) -> dict:
 
 def _check_format(root) -> None:
     fmt = _doc(root).get("format")
-    if isinstance(fmt, int) and fmt < 3:
-        raise OpError("old archive format", "this archive keeps its id prefixes in collections/manifest.json, so a "
-                      "collection change could change record ids", "run `hydra-ctl upgrade` first")
+    if isinstance(fmt, int) and fmt < layout.FORMAT_VERSION:
+        raise OpError("old archive format", f"this archive is format {fmt}, and this hydra reads format "
+                      f"{layout.FORMAT_VERSION}", "run `hydra-ctl upgrade` first")
 
 
 def _need(root, name: str) -> list:
@@ -96,7 +97,7 @@ def _full(root, name: str, rec: dict) -> str:
 
 def _bodies(root, ids: set[str]) -> list[str]:
     """The H bodies of the records `ids` (as built: `<prefix>:<id>`), from the last universe build."""
-    rows = layer.read_parsed(root, "canon.jsonl", missing=[])
+    rows = entities.built(root).rows
     return sorted({r["body"] for r in rows if any(m.split("/", 1)[-1] in ids for m in r.get("members") or ())})
 
 
@@ -361,7 +362,8 @@ def set_group(root, group: str, collections: list[str], title: str | None = None
     allg = _groups(root)
     before = allg.get(group)
     if names:
-        allg[group] = {"title": title or (before or {}).get("title") or group, "collections": list(dict.fromkeys(names))}
+        allg[group] = {"title": title or (before or {}).get("title") or group, **({"description": before["description"]} if (before or {}).get("description") else {}),
+                       "collections": list(dict.fromkeys(names))}
     else:
         allg.pop(group, None)
     out = {"group": group, "collections": list(dict.fromkeys(names)), "title": allg.get(group, {}).get("title"),
@@ -370,6 +372,23 @@ def set_group(root, group: str, collections: list[str], title: str | None = None
         return _result("set_collection_group", False, out)
     snap = _apply(root, f"collection group {group}", [], lambda: _set_groups(root, allg), who)
     return _result("set_collection_group", True, out, snap)
+
+
+def set_group_description(root, group: str, text: str, step: bool = True) -> None:
+    """`collection_groups.<group>.description` in hydra.yaml, a few lines shown on the Collections page under the group's title
+    (a Complex Collection's own text, as `archiveconf.set_description` is the archive's). Line breaks stay; empty drops the key."""
+    root = Path(root)
+    allg = _groups(root)
+    if group not in allg:
+        raise OpError("no such group", f"'{group}' is not a collection group (they are: {', '.join(sorted(allg)) or 'none'})", "name an existing group")
+    text = "\n".join(ln.rstrip() for ln in str(text or "").splitlines()).strip()
+    if len(text) > 4000:
+        raise OpError("too long", f"{len(text)} characters", "keep the description under 4000 characters")
+    entry = {k: v for k, v in allg[group].items() if k != "description"}
+    allg[group] = {**entry, **({"description": text} if text else {})}
+    _set_groups(root, allg)
+    if step:
+        history.auto(root, f"Group {group} description")
 
 
 def delete(root, name: str, confirm: bool = False, who: str | None = None) -> dict:
@@ -478,13 +497,9 @@ def collections_overview(root) -> list[dict]:
 
 def _resolve_focus(root, views: dict) -> dict:
     """A spec's `focus` given as a record id or an exact title becomes the entity's H (several entities: refused)."""
-    pf = Path(root) / layout.UNIVERSE_PARSED / "pages.jsonl"
-    if not pf.is_file():
+    pages = list(entities.catalog(root).pages.values())
+    if not pages:
         return views
-    pages = []
-    for line in pf.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            pages.append(json.loads(line))
 
     def one(f):
         if not isinstance(f, str) or f.startswith("H-"):

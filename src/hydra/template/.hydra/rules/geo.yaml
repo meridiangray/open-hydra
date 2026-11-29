@@ -1,6 +1,9 @@
 # .hydra/rules/geo.yaml — what a geo link role means, what each kind of entity is drawn by first, and
 # what the build reads from fields an archive already has. An archive's own file replaces this one.
 #
+# home      (optional) the country this archive deals in, as a two-letter code (home: us). A weak hint when a name
+#           fits places in several countries (+0.5 to a place there); never a filter. A universe's own
+#           universe/geo.yaml may give the default for the archives in it.
 # roles     the words GeoLink.role takes. `shapes` says which geometry makes sense for it (point, line,
 #           area); a geo link whose geometry is another shape is reported (geo.role-shape).
 # schemas   per entity type: `primary` lists the roles that may be its primary geometry, first wins
@@ -26,6 +29,7 @@ roles:
   access:       {label: Access,        shapes: [line],              why: "a drive, private road or airstrip"}
   location:     {label: Location,      shapes: [point, area]}
   seat:         {label: Seat,          shapes: [point, area],       why: "registered office or headquarters"}
+  site:         {label: Site,          shapes: [point],             why: "a place a company works from: an office, plant, branch or depot"}
   jurisdiction: {label: Jurisdiction,  shapes: [area]}
   base:         {label: Base,          shapes: [point, area],       why: "home port, airfield, depot"}
   route:        {label: Route,         shapes: [line]}
@@ -39,6 +43,14 @@ roles:
   home:         {label: Home,          shapes: [area],              why: "the state or body whose post it is"}
   posting:      {label: Posting,       shapes: [point, area],       why: "where a post is held or serves: an embassy's host country"}
   label:        {label: Label point,   shapes: [point],             why: "where the name goes (OSM type=site role)"}
+  takeoff:      {label: Take-off,      shapes: [point],             icon: tabler-plane-departure, why: "an aircraft left the ground here"}
+  landing:      {label: Landing,       shapes: [point],             icon: tabler-plane-arrival, why: "an aircraft touched down here"}
+  stopover:     {label: Stopover,      shapes: [point],             why: "a stop between two legs of a journey"}
+  departure:    {label: Departure,     shapes: [point],             why: "a vessel set out from here"}
+  portcall:     {label: Port call,     shapes: [point],             why: "a vessel called at this port"}
+  arrival:      {label: Arrival,       shapes: [point],             why: "a vessel or a traveller arrived here"}
+  anchorage:    {label: Anchorage,     shapes: [point],             why: "a vessel lay at anchor here"}
+  aboard:       {label: Aboard,        shapes: [point],             why: "an entity was on the vehicle, which is not itself a place"}
 
 schemas:
   RealEstate:   {primary: [footprint, boundary, location], expect: area}
@@ -59,7 +71,7 @@ schemas:
 aspects:
   Position:     [home, posting, seat, jurisdiction]
   PublicBody:   [seat, jurisdiction]
-  Company:      [seat, location]
+  Company:      [site]
   Organization: [seat, location]
   Person:       [born, residence, died]
   RealEstate:   [footprint, location]
@@ -74,3 +86,41 @@ reach:
   Occupancy:    {to: holder,   role: post}
   Directorship: {to: director, role: directs}
   Employment:   {to: employee, role: works}
+
+# kinds     the GeoLink kinds the Atlas's Tools tab offers (geo-functions.md §6), one tile each, in this order within a group.
+#             label      the one word under the tile and on the card ("GeoLink · Office" on hover; `tip` is the longer name)
+#             icon       a file under resources/icons/
+#             group      admin, fixed, transport, mobile or areas; `more: true` keeps the tile behind "More" in its group
+#             form       how it is placed: unit (a register level, `level`), town, point, near (a ring round a place),
+#                        circle, polygon, line, vehicle (a dated point of a vessel or an aircraft)
+#             roles      the roles it may be saved with (the first is the default): each one a role above
+#             shapes     the geometry it takes (point, line, area); a GeoLink saved with the kind is checked against it
+#             precision  exact, approximate, area or drawn: how the place is known; `radius` (metres) when approximate
+#             arch       an archetype (archetypes.yaml) it is drawn as: its geometry, OSM tag and schema come from there
+#             schema     the type of entry the kind is about (vessel, plane)
+#             draw       the Draw tools' shapes it can be saved from (point, line, area, circle)
+#             require    fields a save needs beyond the entry, the role and the place: dates. A save always needs a kept
+#                        source with a quote it states, unless the shape is drawn.
+kinds:
+  adm0:     {label: ADM0,     tip: Country,     icon: tabler-square-number-0, group: admin, form: unit, level: adm0, roles: [location], shapes: [area], precision: area}
+  adm1:     {label: ADM1,     tip: Region,      icon: tabler-square-number-1, group: admin, form: unit, level: adm1, roles: [jurisdiction, location], shapes: [area], precision: area}
+  adm2:     {label: ADM2,     tip: District,    icon: tabler-square-number-2, group: admin, form: unit, level: adm2, roles: [jurisdiction, location], shapes: [area], precision: area}
+  city:     {label: City,                       icon: tabler-buildings, group: admin, form: town, roles: [location, born, died, residence, seat], shapes: [point], precision: approximate}
+  building: {label: Building,                   icon: tabler-building, group: fixed, form: point, draw: [point, area], roles: [location, building, footprint], shapes: [point, area], precision: drawn}
+  office:   {label: Office,                     icon: tabler-briefcase-2, group: fixed, form: point, roles: [seat, work, site], shapes: [point], precision: approximate, radius: 100}
+  site:     {label: Site,                       icon: tabler-building-factory-2, group: fixed, form: point, roles: [site], shapes: [point], precision: approximate, radius: 500}
+  home:     {label: Home,                       icon: tabler-home-2, group: fixed, form: point, roles: [residence], shapes: [point], precision: approximate, radius: 500}
+  local:    {label: Local,                      icon: tabler-focus-2, group: fixed, form: point, roles: [location, residence], shapes: [point], precision: approximate, radius: 1000}
+  estate:   {label: Estate,                     icon: tabler-building-estate, group: fixed, more: true, form: polygon, draw: [area], arch: palace, roles: [footprint, residence, boundary], shapes: [area], precision: drawn}
+  embassy:  {label: Embassy,                    icon: tabler-flag-3, group: fixed, more: true, form: point, arch: embassy, roles: [seat, posting], shapes: [point], precision: drawn}
+  address:  {label: Address,                    icon: tabler-mailbox, group: fixed, more: true, form: point, roles: [location], shapes: [point], precision: exact}
+  airport:  {label: Airport,                    icon: tabler-building-airport, group: transport, form: point, arch: airfield, roles: [base, location], shapes: [point], precision: drawn}
+  airstrip: {label: Airstrip,                   icon: tabler-windsock, group: transport, form: point, arch: airfield, roles: [base, location], shapes: [point], precision: drawn}
+  helipad:  {label: Helipad,                    icon: tabler-helicopter-landing, group: transport, form: point, roles: [base, location], shapes: [point], precision: drawn}
+  port:     {label: Port,                       icon: tabler-building-lighthouse, group: transport, form: point, arch: port, roles: [base, location], shapes: [point], precision: drawn}
+  route:    {label: Route,                      icon: tabler-route, group: transport, form: line, draw: [line], roles: [route], shapes: [line], precision: drawn}
+  vessel:   {label: Vessel,                     icon: tabler-ship, group: mobile, form: vehicle, schema: Vessel, roles: [departure, portcall, arrival, anchorage, aboard], shapes: [point], precision: approximate, radius: 1000, require: [dates]}
+  plane:    {label: Plane,                      icon: tabler-plane, group: mobile, form: vehicle, schema: Airplane, roles: [takeoff, landing, stopover, aboard], shapes: [point], precision: approximate, radius: 1000, require: [dates]}
+  nearby:   {label: Nearby,                     icon: tabler-map-search, group: areas, form: near, roles: [location, site], shapes: [point], precision: approximate}
+  radius:   {label: Radius,                     icon: tabler-circle-dashed, group: areas, form: circle, draw: [circle], roles: [location], shapes: [point], precision: approximate}
+  selection: {label: Selection,                 icon: tabler-lasso, group: areas, form: polygon, draw: [area], roles: [location, boundary], shapes: [area], precision: drawn}

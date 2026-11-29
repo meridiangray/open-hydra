@@ -31,6 +31,9 @@ from pathlib import Path
 from hydra.archive import layout, resources, yamlcache
 from hydra.universe import hid
 
+# the keys this file's readers take (archive/rulekeys.py); `unique` and `case` are read by universe/ and norm()
+READS = {"": ("primary", "namespaces"), "namespaces.*": ("label", "url", "property", "unique", "case")}
+
 
 def path(root) -> Path:
     own = Path(root) / layout.KEYS if root else None

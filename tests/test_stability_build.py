@@ -44,6 +44,8 @@ def _drop_record(root, rid: str) -> None:
     local = rid.split(":", 1)[1]
     for f in (root / layout.COLLECTIONS_DIR).glob("*.json"):
         recs = json.loads(f.read_text(encoding="utf-8"))
+        if not isinstance(recs, list):                      # a manifest or index, not a collection (glob order differs by OS)
+            continue
         keep = [r for r in recs if r["id"] != local]
         if len(keep) != len(recs):
             f.write_text(json.dumps(keep, indent=1), encoding="utf-8")

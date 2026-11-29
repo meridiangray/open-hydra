@@ -14,10 +14,32 @@
      HydraMini.show(w, {anchor, keep, free, onclose})  a window in the layer (replacing the one shown); anchor() an element
                                                        to place it by instead of the rail; free() true: leave it where it is
      HydraMini.hide(w), shown(), place()               slide one away; the windows shown; place again
-     HydraMini.pill(x), unpill(x), layer(), root(), side(), close(), mode() (the Settings choice read again) */
+     HydraMini.pill(x), unpill(x), layer(), root(), side(), close(), mode() (the Settings choice read again)
+     HydraMini.menu(w, {side: 'l' | 'r', btn, kb, onclose}), menuClose(back), menuOf()   a hinge panel (B90): ‹ Waiting, › More */
 window.HydraMini = (() => {
-    const EDGE = 8, GAP = 10, POSK = 'hydra-act-pos', MK = 'hydra-minirail';
-    const readMode = () => { try { return hydraPrefs.get(MK) === 'embedded' ? 'embedded' : ''; } catch { return ''; } };
+    const EDGE = 8, GAP = 10, POSK = 'hydra-act-pos', MK = 'hydra-minirail', IK = 'hydra-minirail-items';
+    /* B64: the stored choices must agree before anything reads them: the rail's mode, its spot, and the chat's attach flag and
+       bubble spot. One that is not a known value or a pair of numbers (a half-written or old setting) resets all of them to
+       Floating with the chat docked in the rail. */
+    const CHAT_KEYS = ['hydra-chat-attached', 'hydra-chat-btn', 'hydra-chat-pos'];
+    const pair = v => { try { const a = JSON.parse(v); return Array.isArray(a) && a.length === 2 && a.every(n => Number.isFinite(n) && Math.abs(n) < 20000); } catch { return false; } };
+    function selfHeal() {
+        try {
+            const m = hydraPrefs.get(MK), a = hydraPrefs.get('hydra-chat-attached');
+            const bad = (m != null && m !== '' && m !== 'embedded') || (a != null && a !== '0' && a !== '1')
+                || [POSK, 'hydra-chat-btn', 'hydra-chat-pos'].some(k => { const v = hydraPrefs.get(k); return v != null && v !== '' && !pair(v); });
+            if (bad) for (const k of [MK, POSK, ...CHAT_KEYS]) hydraPrefs.remove(k);
+            const it = hydraPrefs.get(IK);                                           // B69: the pill's items, a JSON list of ids; anything else resets to the default (act.js drops an id it does not know)
+            if (it != null) { let v = null; try { v = JSON.parse(it); } catch {} if (!Array.isArray(v) || !v.every(x => typeof x === 'string')) hydraPrefs.remove(IK); }
+        } catch {}
+    }
+    selfHeal();
+    /* B113: Settings > Bar. Bottom: the window bar is at the foot and the rail is embedded in it (panels open upward); Desktop: the taskbar's tray stands
+       in for the rail (windows and panels open above it, the rail itself is hidden). Only while a bar is mounted (data-hydra-desktop). */
+    const barMode = () => { const r = document.documentElement; return r.hasAttribute('data-hydra-desktop') ? (r.getAttribute('data-bar') || '') : ''; };
+    const barEl = () => document.getElementById('hydra-taskbar') || document.getElementById('hydra-windowbar');
+    const lowBar = () => { const b = barMode(); return (b === 'bottom' || b === 'desktop') && !!barEl(); };
+    const readMode = () => { if (barMode() === 'bottom') return 'embedded'; try { return hydraPrefs.get(MK) === 'embedded' ? 'embedded' : ''; } catch { return ''; } };
     let MODE = readMode();
     const USER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>';
     const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg>';
@@ -25,6 +47,7 @@ window.HydraMini = (() => {
     try { if (hydraPrefs.get('hydra-act-side') === 'right') side = 'right'; } catch {}
     let POS = null;
     try { const v = JSON.parse(hydraPrefs.get(POSK) || 'null'); if (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)) POS = v; } catch {}
+    let DR = null;                                                                    // the drag under way: {x, y, ox, oy, moved, pos, id}
     let el = null, open = false, hover = '', model = {}, cur = null;
     const opts = new WeakMap();
     const mk = (tag, attrs = {}, ...kids) => {
@@ -41,9 +64,11 @@ window.HydraMini = (() => {
     };
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
     /* the desktop's window bar lies over the page's top: nothing is placed under it */
-    const topEdge = () => (document.getElementById('hydra-windowbar')?.getBoundingClientRect().bottom || 0) + EDGE;
+    const topEdge = () => lowBar() ? EDGE : (document.getElementById('hydra-windowbar')?.getBoundingClientRect().bottom || 0) + EDGE;
+    const botEdge = () => lowBar() ? barEl().getBoundingClientRect().top - EDGE : innerHeight - EDGE;       // B113: nothing is placed over a bar at the foot
+    const zoneBottom = () => lowBar() ? 0 : (document.getElementById('hydra-windowbar')?.getBoundingClientRect().bottom || 0) + 64;   // the top bar's drop zone ends here
     const size = () => el?.btn.offsetWidth || 56;
-    /* Embedded: the window bar's profile circle (desktop/chrome.js), which the rail stands in for while it holds it */
+    /* Embedded: the window bar's profile circle (hydra-desktop: hydra_desktop/chrome.js), which the rail stands in for while it holds it */
     const profile = () => document.querySelector('#hydra-windowbar .window-profile');
     const profileLink = () => profile()?.querySelector('a[href]') || null;
     function profileFace() {
@@ -99,6 +124,7 @@ window.HydraMini = (() => {
 
     function build() {
         if (el) return el;
+        MODE = readMode();
         el = {root: mk('div', {id: 'hydra-act'}),
               btn: mk('button', {type: 'button', class: 'act-btn', 'aria-expanded': 'false', 'aria-haspopup': 'menu', 'aria-label': 'Actions'}),
               ring: mk('div', {class: 'act-ring', role: 'menu'}), tools: mk('div', {class: 'act-rail', role: 'toolbar'}),
@@ -107,32 +133,53 @@ window.HydraMini = (() => {
         el.btn.append(ic(PLUS));
         el.root.append(el.tools, el.ring, el.cap, el.btn);
         document.body.append(el.root, el.layer);
-        let drag = null, dragged = false;
+        let dragged = false;
+        /* B54: a drag carries the circle anywhere; over the top bar (the zone lit while it is carried) it lets go into the top bar,
+           the Settings > Minirail choice set to Top bar; dragged out of the bar it floats again where it is dropped; Esc cancels */
+        el.zone = mk('div', {class: 'mr-zone', 'aria-hidden': 'true'});
+        document.body.append(el.zone);
+        const inZone = ev => ev.clientY < zoneBottom();
+        const endDrag = () => { DR = null; el.root.classList.remove('dragging'); el.zone.classList.remove('show', 'over'); };
         el.btn.addEventListener('pointerdown', ev => {
-            if (ev.button !== 0 || MODE) return;
+            if (ev.button !== 0 || barMode()) return;                                  // B113: under Bar: Bottom / Desktop the rail has its place
+            dragged = false;
             const r = el.root.getBoundingClientRect();
-            drag = {x: ev.clientX, y: ev.clientY, ox: r.left, oy: r.top, moved: false};
+            DR = {x: ev.clientX, y: ev.clientY, ox: r.left, oy: r.top, moved: false, pos: null, id: ev.pointerId};
             try { el.btn.setPointerCapture(ev.pointerId); } catch {}
         });
         el.btn.addEventListener('pointermove', ev => {
-            if (!drag) return;
-            if (!drag.moved && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 6) return;
-            if (!drag.moved) { drag.moved = true; toggle(false); el.root.classList.add('dragging'); }
-            POS = [drag.ox + ev.clientX - drag.x, drag.oy + ev.clientY - drag.y];
+            if (!DR) return;
+            if (!DR.moved && Math.hypot(ev.clientX - DR.x, ev.clientY - DR.y) < 6) return;
+            if (!DR.moved) { DR.moved = true; toggle(false); menuClose(); el.root.classList.add('dragging'); el.zone.style.top = (zoneBottom() - 60) + 'px'; el.zone.classList.add('show'); }
+            DR.pos = [DR.ox + ev.clientX - DR.x, DR.oy + ev.clientY - DR.y];
+            el.zone.classList.toggle('over', inZone(ev));
             place();
         });
-        const drop = () => {
-            if (!drag) return;
-            const moved = drag.moved;
-            drag = null;
-            el.root.classList.remove('dragging');
-            if (!moved) return;
-            dragged = true;
-            setTimeout(() => { dragged = false; }, 0);
-            try { hydraPrefs.set(POSK, JSON.stringify(POS)); } catch {}
+        const drop = ev => {
+            if (!DR) return;
+            const d = DR, over = ev.type === 'pointerup' && inZone(ev);
+            if (d.moved && ev.type === 'pointerup') dragged = true;
+            endDrag();
+            if (!d.moved) return;
+            if (ev.type === 'pointercancel') { place(); return; }
+            try {
+                if (over && !MODE) hydraPrefs.set(MK, 'embedded');                       // into the top bar; the floating spot it left is kept
+                else if (!over && MODE) { hydraPrefs.remove(MK); POS = d.pos; hydraPrefs.set(POSK, JSON.stringify(POS)); }   // out of it: floating where dropped
+                else if (!MODE) { POS = d.pos; hydraPrefs.set(POSK, JSON.stringify(POS)); }
+            } catch {}
+            if (!MODE && !over) { place(); return; }
+            api.mode();
         };
         el.btn.addEventListener('pointerup', drop);
         el.btn.addEventListener('pointercancel', drop);
+        addEventListener('keydown', ev => {
+            if (ev.key !== 'Escape' || !DR?.moved) return;
+            ev.stopImmediatePropagation();
+            try { el.btn.releasePointerCapture(DR.id); } catch {}
+            endDrag();
+            dragged = true;                                                               // the release that follows presses nothing
+            place();
+        }, true);
         el.btn.addEventListener('click', () => {
             if (dragged) { dragged = false; return; }
             if (model.fold) { unroll(!pinned, true); return; }                      // nothing carried: the press unrolls the pill's tools
@@ -143,9 +190,14 @@ window.HydraMini = (() => {
         el.root.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse' && !pinned) { clearTimeout(rollT); rollT = setTimeout(() => fold(false), 280); } });
         el.root.addEventListener('pointerenter', () => clearTimeout(rollT));
         el.root.addEventListener('click', ev => { if (pinned && ev.target.closest('.mr-fold .si')) unroll(false); });
-        document.addEventListener('pointerdown', ev => { if (open && !el.root.contains(ev.target)) toggle(false); if (pinned && !el.root.contains(ev.target)) unroll(false); });
+        document.addEventListener('pointerdown', ev => {
+            if (open && !el.root.contains(ev.target)) toggle(false);
+            if (pinned && !el.root.contains(ev.target)) unroll(false);
+            if (pan && !pan.w.contains(ev.target) && !ev.target.closest('[data-panel]')) menuClose();      // B90: a click away closes the panel (its own buttons toggle it)
+        });
         document.addEventListener('keydown', ev => {
             if (ev.key !== 'Escape') return;
+            if (pan) { menuClose(true); return; }
             if (open) { toggle(false); el.btn.focus(); }
             else if (pinned || el.root.classList.contains('unrolled')) { unroll(false); el.btn.focus(); }
         });
@@ -153,7 +205,7 @@ window.HydraMini = (() => {
         const nav = document.querySelector('header.site');
         if (window.ResizeObserver) {
             if (nav) new ResizeObserver(() => place()).observe(nav);
-            el.watch = new ResizeObserver(() => placeWin());
+            el.watch = new ResizeObserver(() => { placeWin(); menuPlace(); });
             el.watch.observe(el.root);
         }
         el.root.classList.toggle('embedded', !!MODE);
@@ -180,32 +232,117 @@ window.HydraMini = (() => {
     function place() {
         if (!el) return;
         const S = size();
-        if (MODE) {
+        const live = DR?.moved ? DR.pos : null;
+        if (MODE && !live) {
             const [x, y] = embeddedAt();
             el.root.style.left = Math.round(x) + 'px';
             el.root.style.top = Math.round(y) + 'px';
-            el.root.classList.add('right', 'below');
-            placeWin();
+            el.root.classList.add('right');
+            el.root.classList.toggle('below', !lowBar());                              // B113: a bar at the foot: the ring opens upward
+            placeWin(); menuPlace();
             return;
         }
-        let [x, y] = POS || home();
+        let [x, y] = live || POS || home();
         x = Math.round(clamp(x, EDGE, innerWidth - S - EDGE));
         y = Math.round(clamp(y, topEdge(), innerHeight - S - EDGE));
-        if (POS) POS = [x, y];
+        const nb = document.querySelector('header.site')?.getBoundingClientRect();      // a kept spot never rests on the rail's column (its footer buttons): beside it, as the default does
+        if (!live && nb && nb.width && nb.right < innerWidth * .4 && nb.height > innerHeight * .5 && x < nb.right + 16 && x + S > nb.left && y + S > nb.top && y < nb.bottom) x = Math.round(Math.min(nb.right + 16, innerWidth - S - EDGE));
+        if (live) DR.pos = [x, y]; else if (POS) POS = [x, y];
         el.root.style.left = x + 'px';
         el.root.style.top = y + 'px';
         /* the pill and the ring open toward the middle of the window; the ring and tools below the button near the top */
         const cx = x + S / 2, cy = y + S / 2;
         el.root.classList.toggle('right', cx > innerWidth / 2);
         el.root.classList.toggle('below', cy < 480 && innerHeight - cy > cy);
-        placeWin();
+        placeWin(); menuPlace();
+    }
+
+    /* B90: the two panels of the pill's hinge, ‹ Waiting and › More (one at a time, over the layer; the ring and the windows give
+       way to them). They sit by the rail: ‹ above the pill, its edge at the chevron; › beside the bar, past the chat, its foot level
+       with the pill's. In Top (and near the window's top) both open downward from the pill, below the window bar; inside the
+       window always, and never over the circle (the ring's place). Esc or a click away closes; Esc returns to the button. */
+    let pan = null;
+    function menuClose(back) {
+        if (!pan) return;
+        const p = pan;
+        pan = null;
+        p.w.remove();
+        for (const b of document.querySelectorAll('[data-panel]')) b.setAttribute('aria-expanded', 'false');
+        p.onclose?.();
+        if (back && p.btn?.isConnected) p.btn.focus({preventScroll: true});
+    }
+    function menu(w, o = {}) {
+        build();
+        toggle(false);
+        menuClose();
+        if (cur) hide(cur);
+        w.classList.add('mr-panel');
+        w.dataset.side = o.side;
+        el.layer.append(w);
+        pan = {w, side: o.side, key: o.key || o.side, btn: o.btn, onclose: o.onclose};
+        for (const b of document.querySelectorAll('[data-panel]')) b.setAttribute('aria-expanded', String(b.dataset.panel === (o.key || o.side)));
+        w.addEventListener('keydown', ev => {
+            if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+            ev.preventDefault();
+            const all = [...w.querySelectorAll('.mi:not([aria-disabled=true])')], i = all.indexOf(document.activeElement);
+            all[(i + (ev.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
+        });
+        menuPlace();
+        if (o.kb) w.querySelector('.mi:not([aria-disabled=true])')?.focus({preventScroll: true});
+        return w;
+    }
+    function menuPlace() {
+        if (!pan || !el) return;
+        const {w, side} = pan;
+        if (barMode() === 'desktop' && pan.btn?.isConnected) {                          // B113: the tray's panels: right-aligned over their button, above the taskbar
+            const A = pan.btn.getBoundingClientRect(), bt = barEl().getBoundingClientRect().top, W0 = w.offsetWidth;
+            w.style.maxHeight = '';
+            const room = bt - EDGE - GAP - topEdge();
+            if (w.offsetHeight > room) w.style.maxHeight = Math.max(80, room) + 'px';
+            w.dataset.from = '';
+            w.style.left = Math.round(clamp(A.right - W0, EDGE, innerWidth - EDGE - W0)) + 'px';
+            w.style.top = Math.round(Math.max(topEdge(), bt - GAP - w.offsetHeight)) + 'px';
+            return;
+        }
+        const pill = el.root.querySelector(':scope>.act-pill'), h = el.root.querySelector(side === 'l' ? '.mr-l' : '.mr-r');
+        if (!pill || !h) { menuClose(); return; }
+        const P = pill.getBoundingClientRect(), B = el.btn.getBoundingClientRect(), H0 = h.getBoundingClientRect();
+        const W = w.offsetWidth, top = topEdge(), bot = botEdge(), lft = EDGE, rgt = innerWidth - EDGE;
+        w.style.maxHeight = '';
+        let H = w.offsetHeight, x, y;
+        const beside = P.right + GAP;
+        w.dataset.from = lowBar() ? 'up' : MODE ? 'right' : '';
+        if (MODE && !lowBar()) {
+            x = P.left - GAP - W;                                                    // B105: Top bar: out to the left of the rail, growing leftward from its edge, level with the pill
+            y = P.top;
+            if (y + H > bot) { w.style.maxHeight = Math.max(80, bot - y) + 'px'; H = w.offsetHeight; }
+        } else if (side === 'r' && !el.root.classList.contains('right') && beside + W <= rgt && H <= bot - top) {
+            x = beside;                                                              // to the right of the bar, past the chat, its foot level with the pill's
+            y = P.bottom - H;
+        } else {
+            x = side === 'l' ? H0.right + 2 - W : H0.left - 2;
+            if (B.right <= P.left + 1) x = Math.max(x, B.right + 8);                 // never over the circle
+            else if (B.left >= P.right - 1) x = Math.min(x, B.left - 8 - W);
+            const barB = document.getElementById('hydra-windowbar')?.getBoundingClientRect().bottom || 0;
+            const yUp = (lowBar() ? Math.min(P.top, barEl().getBoundingClientRect().top) : P.top) - GAP - H, yDown = Math.max(P.bottom + GAP, barB + 6);
+            const fitUp = yUp >= top, fitDown = yDown + H <= bot;
+            const down = el.root.classList.contains('below') ? fitDown || !fitUp : !fitUp && fitDown;
+            y = down ? yDown : yUp;
+            if (!fitUp && !fitDown) { w.style.maxHeight = Math.max(80, bot - yDown) + 'px'; H = w.offsetHeight; }
+        }
+        w.style.left = Math.round(clamp(x, lft, rgt - W)) + 'px';
+        w.style.top = Math.round(clamp(y, top, bot - H)) + 'px';
     }
 
     /* the rail's own rect: the button and its pill */
     function railRect() {
+        if (barMode() === 'desktop' && document.getElementById('hydra-tray')) {          // B113: the tray stands in for the rail: windows open above it, right-aligned
+            const t = document.getElementById('hydra-tray').getBoundingClientRect(), b = barEl().getBoundingClientRect();
+            return {left: t.left, top: b.top, right: t.right, bottom: b.bottom, width: t.width, height: b.height};
+        }
         const rs = [el.btn, ...el.root.querySelectorAll(':scope>.act-pill')].map(x => x.getBoundingClientRect()).filter(r => r.width);
         if (!rs.length) { const x = parseFloat(el.root.style.left) || 0, y = parseFloat(el.root.style.top) || 0, S = size(); return {left: x, top: y, right: x + S, bottom: y + S, width: S, height: S}; }
-        const l = Math.min(...rs.map(r => r.left)), t = Math.min(...rs.map(r => r.top));
+        const l = Math.min(...rs.map(r => r.left)), t = Math.min(...rs.map(r => r.top), lowBar() ? barEl().getBoundingClientRect().top : Infinity);
         const r = Math.max(...rs.map(r => r.right)), b = Math.max(...rs.map(r => r.bottom));
         return {left: l, top: t, right: r, bottom: b, width: r - l, height: b - t};
     }
@@ -216,7 +353,7 @@ window.HydraMini = (() => {
         const w = cur, o = opts.get(w) || {};
         if (o.free?.()) return;
         const a = o.anchor?.()?.getBoundingClientRect() || railRect();
-        const top = topEdge(), bot = innerHeight - EDGE, lft = EDGE, rgt = innerWidth - EDGE;
+        const top = topEdge(), bot = botEdge(), lft = EDGE, rgt = innerWidth - EDGE;
         w.style.maxHeight = '';
         const W = w.offsetWidth;
         let H = w.offsetHeight;
@@ -296,6 +433,7 @@ window.HydraMini = (() => {
     function toggle(on) {
         if (!el) return;
         open = !!on;
+        if (open) menuClose();                                                         // B90: the ring takes the panels' place
         el.root.classList.toggle('open', open);
         el.layer.classList.toggle('hush', open);                                     // the ring over the window: the window waits
         el.btn.setAttribute('aria-expanded', String(open));
@@ -325,6 +463,7 @@ window.HydraMini = (() => {
     function show(w, o = {}) {
         build();
         toggle(false);
+        menuClose();
         opts.set(w, o);
         if (cur && cur !== w) hide(cur);
         for (const x of [...el.layer.children]) if (x !== w && x.classList.contains('down') && !opts.get(x)?.keep) x.remove();  // one leaving goes now
@@ -350,18 +489,34 @@ window.HydraMini = (() => {
     }
     const shown = () => el ? [...el.layer.children].filter(w => w.classList.contains('act-win') && !w.classList.contains('down')) : [];
 
-    return {
+    const api = {
         draw, show, hide, shown, pill, unpill, place: () => { place(); },
-        close: () => toggle(false),
+        close: () => { toggle(false); menuClose(); },
+        menu, menuClose, menuOf: () => pan ? pan.key : '',                              // B90: the hinge's panels (notify.js ‹ Waiting, act.js › More)
         mode() {
             MODE = readMode();
             if (!el) return;
             toggle(false);
+            menuClose();
             el.root.classList.toggle('embedded', !!MODE);
-            el.root.classList.remove('right', 'below');
+            el.root.classList.remove('right', 'below', 'dragging');
+            el.zone.classList.remove('show', 'over');
+            DR = null;
             watchBar();
             draw(model);
+            window.dispatchEvent(new CustomEvent('hydra-minirail-mode', {detail: MODE}));      // the chat bubble re-seats itself (act.js)
         },
+        embedded: () => !!MODE,
+        low: () => lowBar(), bottom: () => botEdge(),                                    // B113: a bar at the foot: where the chat's bubble may stand
+        top: () => topEdge(),                                                           // the first y under the window bar (the chat bubble keeps below it)
+        topZone: y => y < zoneBottom(),                                                 // the top bar's drop zone (what the rail or the chat bubble can be let go into)
         layer: () => build().layer, root: () => build().root, side: () => side,
     };
+    /* B64: the rail embedded but standing nowhere in the window (no bar, no profile to stand on): back to Floating */
+    addEventListener('load', () => setTimeout(() => {
+        if (!MODE || !el) return;
+        const r = el.root.getBoundingClientRect();
+        if (r.right < 0 || r.left > innerWidth || r.bottom < 0 || r.top > innerHeight) { try { hydraPrefs.remove(MK); } catch {} api.mode(); }
+    }, 1500));
+    return api;
 })();

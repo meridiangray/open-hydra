@@ -12,9 +12,11 @@ from pathlib import Path
 
 from hydra.shape import archetypes
 from hydra.machine import packages
-from hydra.archive import collections_io, history
+from hydra.archive import collections_io
+from hydra.archive.history import store as history
 from hydra.geo import bind, draw, register, shapes
 from hydra.geo.query import GeoError, _active, _is, load
+from hydra.records import entities
 from hydra.universe import review
 
 DRAWN = ("geometry", "coordinates")
@@ -26,7 +28,13 @@ def _own(m, body: str) -> dict:
 
 
 def _publish(root, body: str, by: str) -> None:
-    review.publish_one(root, body, by=by)
+    """A place's body before its shape changes: a primary-place choice names it in its value (geo-H), so a move keeps
+    it (`entities.keep`). A delete stores nothing: it publishes the place it removes (`publish_one`), so the H stays in
+    the table as an orphaned row and a choice still naming it is reported by `check` as on a dead body."""
+    if by == "delete":
+        review.publish_one(root, body, by=by)
+    else:
+        entities.keep(root, body, by=by)
 
 
 def _target(geometry, delta_m, old: dict | None) -> dict:

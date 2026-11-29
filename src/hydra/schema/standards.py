@@ -37,6 +37,7 @@ except ImportError:                       # optional: labels fall back to the co
 
 KINDS = ("country", "subdivision", "currency", "language", "script")
 FTM_TYPES = {"country": "country", "language": "language"}    # FtM property types that hold ISO codes
+READS = {"": ("countries", "properties"), "countries.*": ("name", "demonym")}   # the keys Standards reads (archive/rulekeys.py)
 
 # Reader-friendly short names where ISO 3166 uses a formal/inverted title, plus non-ISO codes
 _NAMES = {

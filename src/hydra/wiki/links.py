@@ -1,7 +1,6 @@
 """links.py — where a link goes: the live server's routes, or the static site's flat files (`Links`).
 
-Lives apart from site.py so the pages that only build links (facets, domainspage) need not import the whole site;
-`site.Links` and `site._slug` are the same objects.
+Lives apart from site.py so the pages that only build links (facets, domainspage) need not import the whole site.
 """
 from __future__ import annotations
 

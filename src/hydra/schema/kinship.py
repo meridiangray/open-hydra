@@ -18,6 +18,7 @@ from pathlib import Path
 from hydra.archive import layout, resources, yamlcache
 
 KINDS = ("parent", "child", "sibling", "spouse")
+READS = {"": ("words", "names"), "words.*": ("is", "gender")}     # the keys Kinship reads (archive/rulekeys.py)
 
 
 def path(root) -> Path:

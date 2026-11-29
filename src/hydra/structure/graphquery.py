@@ -43,15 +43,13 @@ class _Graph:
         root = Path(root)
         if not layer.is_universe(root):
             raise GraphError("no universe", "this archive has no universe layer", "run `universe_build` first")
-        if not ubuild.pages_current(root):
-            if not build:
-                raise GraphError("stale pages", "the universe pages are older than what they are built from",
-                                 "run `universe_build`, then ask again")
-            ubuild.build(root)
-        pages = {p["body"]: p for p in layer.read_parsed(root, "pages.jsonl") if p["state"] in ("c", "p", "d")}
+        if not build and not ubuild.pages_current(root):
+            raise GraphError("stale pages", "the universe pages are older than what they are built from",
+                             "run `universe_build`, then ask again")
+        self.cat = entities.catalog(root, build=build)
+        pages = {b: p for b, p in self.cat.pages.items() if p["state"] in ("c", "p", "d")}
         self.pages = enrichlog.suppress(root, pages)
         self.listed = {b for b, p in self.pages.items() if (p.get("scope") or {}).get("in", True)}
-        self.cat = entities.catalog(root, build=False)
         self.edges: list[dict] = []
         seen = set()
         for a in sorted(self.listed):

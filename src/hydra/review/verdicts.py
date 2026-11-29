@@ -2,11 +2,11 @@
 
 One flat map, `{key: value}` (keys from ids.py):
 
-    merge-… / place-…   confirmed | rejected, or {status, basis}
+    mrg-… / plu-…       confirmed | rejected, or {status, basis}
     ref-…               the record id this reference means (a pin)
     cap-<id>            the name to show for that record (a pin)
-    stub-<slug>         the schema a name no record has is graduated as (stubs.py)
-    date-<record id>.<prop>  unknown: a date nobody could give (review/missing.py), not asked again
+    stb-<slug>          the schema a name no record has is graduated as (stubs.py)
+    dat-<record id>.<prop>   unknown: a date nobody could give (review/missing.py), not asked again
     end-<record id>     where an open-ended post stopped: {end, basis}, {state: holds} or {state: unknown}
                         (a judgement: the build draws it as an inferred end, never as a stated endDate)
 
@@ -27,8 +27,11 @@ from hydra.review import ids
 
 STATUSES = ("confirmed", "rejected")
 NONE = "none"           # a `ref-` answer: the text names nothing in this archive
-PIN_PREFIXES = ("ref-", "cap-", "stub-", "geo-", "end-", "date-")   # geo-H-<body>: the primary geometry a person chose
 END = "end-"
+DATE = "dat-"            # dat-<record id>.<prop>: a missing date nobody could give (review/missing.py)
+PIN_PREFIXES = ("ref-", "cap-", "stb-", "geo-", END, DATE)   # geo-H-<body>: the primary geometry a person chose
+END_KINDS = ("Occupancy", "Employment", "Membership")   # the links an `end-<record id>` answers (review/cutoffs.py)
+HIDE = "hdn-"           # hdn-<H body>.<ledger id>: an enrichment kept off the page (enrich/enrichlog.py)
 END_STATES = ("holds", "unknown")
 _END_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 _END_BASIS = re.compile(r"^[a-z-]+:.+$")
@@ -106,17 +109,25 @@ def load(root) -> tuple[dict, list[str]]:
 
 
 def pins_from(verdicts: dict | None) -> dict[str, str]:
-    """The `ref-` pins: reference key -> chosen record id. `none` ("this text
-    names nothing in the archive") is a decision, not a pin."""
+    """The `ref-` decisions: reference key -> chosen record id, or `none` ("this
+    text names nothing in the archive": a decision, never followed as a pin;
+    `said_none` reads it)."""
     return {k: v for k, v in (verdicts or {}).items()
-            if isinstance(k, str) and k.startswith("ref-") and isinstance(v, str) and v != NONE}
+            if isinstance(k, str) and k.startswith("ref-") and isinstance(v, str)}
 
 
 def pin_target(pins: dict, record_id: str, prop: str, value: str, exists) -> str | None:
     """The pinned record id for this reference, if it still exists (a pin to a
     vanished record is ignored, never followed)."""
     pid = pins.get(ids.reference_key(record_id, prop, value))
-    return pid if pid and exists(pid) else None
+    return pid if pid and pid != NONE and exists(pid) else None
+
+
+def said_none(pins: dict, record_id: str, prop: str, value: str) -> bool:
+    """A person answered this reference `none`: it stays unlinked, whatever a later
+    build could match it to, until the answer is cleared. Keyed by the record that
+    wrote the value, like every `ref-` decision, so it holds through merges."""
+    return pins.get(ids.reference_key(record_id, prop, value)) == NONE
 
 
 def apply(row: dict, verdict) -> None:

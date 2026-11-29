@@ -14,7 +14,9 @@ import pytest
 from hydra.enrich import suggest
 from hydra.archive import layout
 from hydra.wiki import site
-from hydra.wiki.views import methods as views
+from hydra.wiki.links import Links
+from hydra.wiki.look import assets
+from hydra.wiki.views import pagectx
 from hydra.wiki.pages import reviewqueue
 from hydra.wiki.labels import suggestview
 from test_suggest import REGISTER, body, case, register  # noqa: F401  (the fixtures)
@@ -35,8 +37,8 @@ def wiki_for(root, writable=True):
 
 def band(w, title, static=False):
     b = body(w.root, title)
-    L = site.Links(static=static)
-    return suggestview.action_band(w.pages[b], views.Ctx(w, L, w.pages[b]))
+    L = Links(static=static)
+    return suggestview.action_band(w.pages[b], pagectx.Ctx(w, L, w.pages[b]))
 
 
 def test_the_strip_is_live_and_writable_only(case):
@@ -45,14 +47,14 @@ def test_the_strip_is_live_and_writable_only(case):
     assert "data-sg-root" in got and "class=strip" in got and "hydra-asset:suggest.js" in got
     assert band(w, "Ann Lee", static=True) == ""                                   # never in a static export
     assert band(wiki_for(case, writable=False), "Ann Lee") == ""                  # a read-only server cannot apply
-    assert "Suggestions" not in site.Wiki(case).render_page(site.Links(static=True), body(case, "Ann Lee"))
+    assert "Suggestions" not in site.Wiki(case).render_page(Links(static=True), body(case, "Ann Lee"))
 
 
 def test_an_entry_with_nothing_to_suggest_still_has_its_three_tabs(case, monkeypatch):
     w = wiki_for(case)
     monkeypatch.setattr(suggestview, "items_state", lambda root, b, defer=False: ([], False))      # what the band asks
     got = band(w, "Ann Lee")
-    assert all(f"data-tab='{t}' aria-selected=false title" in got for t in ("graduate", "enrich", "link"))
+    assert all(f"data-tab='{t}' aria-selected=false title" in got for t in ("graduate", "enrich"))
     assert "aria-selected=false disabled" not in got and "class=row" not in got and "class=sg-reset" in got        # tabs open; nothing listed; Reset is there
     monkeypatch.setattr(suggestview, "items_state", lambda root, b, defer=False: (_ for _ in ()).throw(SystemExit("no build")))
     assert band(w, "Ann Lee") == ""                                                  # an unbuilt archive draws nothing
@@ -62,7 +64,7 @@ def test_one_icon_per_tab_with_its_count_and_a_row_per_suggestion(case):
     w = wiki_for(case)
     found = suggestview.items(case, body(case, "Ann Lee"))
     got = band(w, "Ann Lee")
-    for tab in ("graduate", "enrich", "link"):
+    for tab in ("graduate", "enrich"):
         n = sum(1 for x in found if x["tab"] == tab)
         assert (f"data-tab='{tab}'" in got) and (f"<span class=dot>{n}</span>" in got if n else f"data-tab='{tab}' aria-selected=false disabled" not in got)
     assert got.count("class=row") == len(found)
@@ -144,7 +146,7 @@ def test_compare_shows_a_tick_per_field(case):
                      "claims": {"P31": [snak("Q5")], "P569": [snak({"time": "+1952-03-11T00:00:00Z", "precision": 11}, "time")]}},
              "Q5": {"id": "Q5", "labels": {"en": {"language": "en", "value": "human"}}, "descriptions": {}, "claims": {}}}
     suggest.probe(case, ann, "wikidata", fetchers={"wikidata": lambda page, req: {"qid": "Q42", "items": items}})
-    got = suggestview.view(case, ann, "wikidata")
+    got = suggestview.view(case, ann, "wkd")
     assert "type=checkbox" in got["html"] and "March 11, 1952" in got["html"]
     assert got["apply"]["label"] == "Add {n} to page" and got["apply"]["ticks"] == got["html"].count("type=checkbox") >= 1
 
@@ -201,14 +203,14 @@ def test_the_band_route_serves_the_pill_for_a_chart(live, copy):
 def test_posts_need_the_header_the_host_and_a_known_entry(live, copy):
     b = body(copy, "Bo Grant")
     for route in ("/suggest/cast", "/suggest/apply", "/suggest/dismiss"):
-        assert live.post(route, {"body": b, "id": "wikidata-find"}, ok=False)[0] == 403          # no X-Hydra-Review
-        assert live.call("POST", route, {"body": b, "id": "wikidata-find"},
+        assert live.post(route, {"body": b, "id": "wkf"}, ok=False)[0] == 403          # no X-Hydra-Review
+        assert live.call("POST", route, {"body": b, "id": "wkf"},
                          {"X-Hydra-Review": "1", "Host": "evil.example"})[0] == 403
         assert live.post(route, {"body": "nope", "id": "x"})[0] == 400
         assert live.post(route, {"body": b, "id": "not-a-suggestion"})[0] == 400
     ro = Live(copy, writable=False)
     try:
-        assert ro.post("/suggest/dismiss", {"body": b, "id": "wikidata-find"})[0] == 403
+        assert ro.post("/suggest/dismiss", {"body": b, "id": "wkf"})[0] == 403
         assert ro.call("GET", f"/suggest/{b}.json")[0] == 404
     finally:
         ro.stop()
@@ -223,18 +225,18 @@ def test_cast_route_returns_the_lines_and_the_apply_state(live, copy):
 
 def test_dismiss_writes_the_decision_and_the_page_stops_offering_it(live, copy):
     b = body(copy, "Bo Grant")
-    code, got = live.post("/suggest/dismiss", {"body": b, "id": "wikidata-find"})
+    code, got = live.post("/suggest/dismiss", {"body": b, "id": "wkf"})
     assert code == 200 and got["ok"]
-    key = f"sug-{b}.wikidata-find"
+    key = f"sug-{b}.wkf"
     assert key in (copy / layout.VERDICTS).read_text(encoding="utf-8")
     assert "wikidata-find" not in {x["rule"] for x in live.call("GET", f"/suggest/{b}.json")[1]["items"]}
-    assert b"data-sg='wikidata-find'" not in live.call("GET", f"/e/{b}")[1]
+    assert b"data-sg='wkf'" not in live.call("GET", f"/e/{b}")[1]
 
 
 def test_apply_runs_the_tool_the_engine_names_and_refuses_a_tick_less_compare(live, copy):
     pytest.importorskip("hydra_mcp")
     b = body(copy, "Ann Lee")
-    assert live.post("/suggest/apply", {"body": b, "id": "wikidata", "picks": {"rows": []}})[0] == 400
+    assert live.post("/suggest/apply", {"body": b, "id": "wkd", "picks": {"rows": []}})[0] == 400
     s = next(x for x in suggest.suggestions(copy, b) if x["rule"] == "appoint")
     code, got = live.post("/suggest/apply", {"body": b, "id": s["id"], "picks": {"candidate": 0}})
     assert code == 200 and got["ok"]
@@ -245,20 +247,20 @@ def test_apply_runs_the_tool_the_engine_names_and_refuses_a_tick_less_compare(li
 
 def test_a_dismissal_is_listed_as_a_suggestion_not_as_other(copy):
     b = body(copy, "Bo Grant")
-    suggest.dismiss(copy, b, "wikidata-find")
-    row = next(r for r in reviewqueue.decided(copy) if r["key"] == f"sug-{b}.wikidata-find")
+    suggest.dismiss(copy, b, "wkf")
+    row = next(r for r in reviewqueue.decided(copy) if r["key"] == f"sug-{b}.wkf")
     assert row["g"] == "sug" and row["said"] == "Not wanted" and row["q"] == "Offer “Match” for Bo Grant?"
     assert reviewqueue.answer(copy, row["key"], "clear").startswith("Cleared")
     assert "wikidata-find" in {s["rule"] for s in suggest.suggestions(copy, b)}              # offered again
     with pytest.raises(ValueError):
-        reviewqueue.answer(copy, f"sug-{b}.wikidata-find", "confirm")
+        reviewqueue.answer(copy, f"sug-{b}.wkf", "confirm")
 
 
 def test_settings_has_a_suggestions_row_per_reader(case):
     w = wiki_for(case)
-    html = w.render_settings(site.Links(static=False))
+    html = w.render_settings(Links(static=False))
     assert "data-key='hydra-suggestions'" in html and "data-default='1'" in html and ">Hidden<" in html
-    assert ':root[data-suggestions="0"] .sg' in (site.assets.text("wiki.css"))
+    assert ':root[data-suggestions="0"] .sg' in (assets.text("wiki.css"))
 
 
 def test_lead_cast_quotes_the_article_with_its_revision_and_licence(case):
@@ -266,7 +268,7 @@ def test_lead_cast_quotes_the_article_with_its_revision_and_licence(case):
     lead = {"url": "https://en.wikipedia.org/wiki/Ann_Lee", "title": "Ann Lee", "rev": "1234", "type": "standard",
             "extract": "Ann Lee (born 1952) is a person.\nMore."}
     suggest.probe(case, ann, "wikipedia", fetchers={"wikipedia.lead": lambda page, req: lead}, refresh=True)
-    got = suggestview.view(case, ann, "wikipedia")
+    got = suggestview.view(case, ann, "wkp")
     assert "Ann Lee (born 1952) is a person." in got["html"] and "More." not in got["html"]
     assert "revision 1234" in got["html"] and "CC BY-SA 4.0" in got["html"] and got["apply"]["enabled"]
 
@@ -276,11 +278,16 @@ def test_resource_cast_ticks_each_fact_that_has_a_cited_reference(case, monkeypa
     recs = [{"collection": "case", "record": "ann", "url": "u", "quote": "Ann Lee was born in 1952.",
              "refs": [{"url": "https://news.example/a", "title": "Born", "publisher": "News"}]},
             {"collection": "case", "record": "bo", "url": "u", "quote": "Bo chaired Vale.", "refs": []}]
-    ctx = suggest._ctx(case)
-    monkeypatch.setitem(ctx, "wiki", {ann: {"wikipedia_only": 2, "citations": 2, "records": recs}})
-    monkeypatch.setitem(ctx, "built", {})
+    wiki = {ann: {"wikipedia_only": 2, "citations": 2, "records": recs}}
+
+    def fake_wiki():                       # the context is read again after a build, so the patch is made on whichever one is current
+        ctx = suggest._ctx(case)
+        monkeypatch.setitem(ctx, "wiki", wiki)
+        monkeypatch.setitem(ctx, "built", {})
+    fake_wiki()
     suggest.probe(case, ann, "footnotes", fetchers={"wikipedia.footnotes": lambda page, req: {"records": recs}}, refresh=True)
-    got = suggestview.view(case, ann, "footnotes")
+    fake_wiki()                            # a fresh probe writes an H-table step (entities.keep), which rebuilds the catalog and the context with it
+    got = suggestview.view(case, ann, "ftn")
     assert got["html"].count("type=checkbox") == 1 and "Born" in got["html"] and "no cited reference" in got["html"]
     assert got["apply"]["label"] == "Swap" and got["apply"]["ticks"] == 1 and got["apply"]["enabled"]
 

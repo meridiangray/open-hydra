@@ -2,9 +2,9 @@
 
     hydra-ctl answer <dir> <id> <choice> [--no-build]
 
-    merge-…   confirm | reject | clear      written with the row's basis, so the
+    mrg-…     confirm | reject | clear      written with the row's basis, so the
                                             decision comes back if its evidence changes
-    place-…   confirm | reject | clear
+    plu-…     confirm | reject | clear
     ref-…     <n> | <record id> | none | clear
                                             n: a candidate's number in `todo --list`;
                                             none: the text names nothing here
@@ -30,6 +30,7 @@ from hydra.archive import layout, resources
 from hydra.cli import style
 from hydra.review.answer import _STATUS, _caption_node, _rows, h_key, value_for  # noqa: F401  (moved down; names kept)
 from hydra.review.verdicts import clear_everywhere, set_verdict  # noqa: F401  (moved down; name kept)
+from hydra.records import entities
 from hydra.universe import build as ubuild
 
 
@@ -53,6 +54,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{style.verb('Recorded')} {line}" if line else f"{style.verb('Cleared')} {a.id}")
     if not a.no_build:
         print(build.report(root, build.build_archive(root), verb="Rebuilt"))
+        for m in entities.rekey_redirected(root, confirm=True, by="answer"):    # a Same that merged two kept Hs
+            print(f"  {style.verb('Moved')} {m.line()}")
         if key.startswith("geo-"):                  # where an entity is drawn is worked out with the pages
             ubuild.build(root)
     return 0

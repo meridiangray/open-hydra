@@ -42,25 +42,32 @@ function slot(e, name) {
 }
 const tone = sv => sv === 'In office' ? 'var(--dm-state)' : sv === 'Deceased' ? 'var(--muted)' : sv ? 'var(--dm-kin)' : 'var(--line)';
 const avatar = e => e.img ? `<img class="dm-av" src="${esc(e.img)}" alt="" loading="lazy">` : `<span class="dm-av">${esc(initials(e.t))}</span>`;
+/* B62: the rarity mark (look/rarity.py) on a card or a row: its html by level and icon, the hover (level and source) per entry */
+const gem = e => e.r ? DATA.rar[e.r[0]].replace('<span ', `<span role="img" aria-label="${esc(e.r[1])}" title="${esc(e.r[1])}" `) : '';
+const head = (k, by) => F.find(f => f.key === by)?.m?.[k] || esc(k);          /* a rarity group is headed by its gem, the level in its hover */
+/* B92: the kind pill with the rarity gem in one fixed spot below it, right-aligned (an entry with no rarity leaves it empty) */
+const kind = (e, st, sv) => `<span class="dm-k"><span class="dm-st">${sv ? term(st, sv, sv, false) : esc(e.s)}</span><span class="dm-gm">${gem(e)}</span></span>`;
 function card(e) {
     const st = F.find(f => f.slot === 'pill'), sv = st ? vals(e, st.key)[0] : '';
     const sub = slot(e, 'subtitle').join(''), meta = slot(e, 'meta').join(''), foot = slot(e, 'footer').join('');
-    return `<div class="dm-card" tabindex="0" data-b="${esc(e.b)}" style="--c:${tone(sv)}">${avatar(e)}<h3><a href="${esc(e.href)}">${esc(e.t)}</a></h3>
-      <span class="dm-st">${sv ? term(st, sv, sv, false) : esc(e.s)}</span>
+    return `<div class="dm-card" tabindex="0" data-b="${esc(e.b)}" style="--c:${tone(sv)}${e.r ? ';--rt:var(--rarity-' + parseInt(e.r[0], 10) + ')' : ''}">${avatar(e)}<h3><a href="${esc(e.href)}">${esc(e.t)}</a></h3>
+      ${kind(e, st, sv)}
       ${sub ? `<div class="dm-sub">${sub}</div>` : ''}${meta ? `<div class="dm-meta">${meta}</div>` : ''}${foot ? `<div class="dm-foot">${foot}</div>` : ''}</div>`;
 }
 function row(e) {
     const st = F.find(f => f.slot === 'pill'), sv = st ? vals(e, st.key)[0] : '';
     return `<div class="dm-row" tabindex="0" data-b="${esc(e.b)}" style="--c:${tone(sv)}">${avatar(e)}<a class="nm" href="${esc(e.href)}">${esc(e.t)}</a>
       <div class="c">${slot(e, 'subtitle').join('')}</div><div class="c">${slot(e, 'meta').join('')}</div>
-      <span class="dm-st">${sv ? term(st, sv, sv, false) : esc(e.s)}</span></div>`;
+      ${kind(e, st, sv)}</div>`;
 }
 const first = (e, k) => vals(e, k)[0] || '￿';
+const OF = Object.fromEntries(F.filter(f => f.order).map(f => [f.key, f.order]));          /* a facet with an order (Rarity) sorts and groups by it */
+const rank = (v, k) => OF[k] ? OF[k].indexOf(v) : 0;
 function drawMain() {
-    const rows = E.filter(match).sort((a, b) => (sortBy === 'name' ? 0 : natural(first(a, sortBy), first(b, sortBy))) || natural(a.t, b.t));
+    const rows = E.filter(match).sort((a, b) => (sortBy === 'name' ? 0 : OF[sortBy] ? rank(first(a, sortBy), sortBy) - rank(first(b, sortBy), sortBy) : natural(first(a, sortBy), first(b, sortBy))) || natural(a.t, b.t));
     const bar = $('dm-bar');
     bar.replaceChildren();
-    const vis = F.filter(f => f.slot !== 'hidden' || ['type', 'country', 'collection'].includes(f.key)), opt = (cur, none) => [none, ...vis.map(f => [f.key, f.label])]
+    const vis = F.filter(f => f.slot !== 'hidden' || ['type', 'country', 'collection', 'rarity'].includes(f.key)), opt = (cur, none) => [none, ...vis.map(f => [f.key, f.label])]
         .map(([k, l]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
     const tools = document.createElement('span'); tools.className = 'dm-tools';
     tools.innerHTML = `Sort <select id="dm-sb">${opt(sortBy, ['name', 'Name'])}</select> Group <select id="dm-gb">${opt(groupBy, ['', 'None'])}</select>`;
@@ -77,8 +84,8 @@ function drawMain() {
         const g = new Map();
         cut.forEach(e => { const k = vals(e, groupBy)[0] || 'Other'; (g.get(k) || g.set(k, []).get(k)).push(e); });
         const size = k => rows.filter(e => (vals(e, groupBy)[0] || 'Other') === k).length;           /* the largest group first; time in order */
-        const keys = [...g.keys()].sort((a, b) => a === 'Other' ? 1 : b === 'Other' ? -1 : TIME.has(groupBy) ? natural(a, b) : size(b) - size(a) || natural(a, b));
-        box.innerHTML = keys.map(k => `<h2 class="dm-gh">${esc(k)}<small>${g.get(k).length}</small></h2><div class="${cls}">${g.get(k).map(one).join('')}</div>`).join('');
+        const keys = [...g.keys()].sort((a, b) => a === 'Other' ? 1 : b === 'Other' ? -1 : TIME.has(groupBy) ? natural(a, b) : OF[groupBy] ? rank(a, groupBy) - rank(b, groupBy) : size(b) - size(a) || natural(a, b));
+        box.innerHTML = keys.map(k => `<h2 class="dm-gh">${head(k, groupBy)}<small>${g.get(k).length}</small></h2><div class="${cls}">${g.get(k).map(one).join('')}</div>`).join('');
     }
     $('dm-more').hidden = rows.length <= shown;
     $('dm-more').textContent = 'More';

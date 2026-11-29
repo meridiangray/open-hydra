@@ -1,11 +1,12 @@
-/* notify.js — what waits for the reader (hydra-docs plans/notifications.md, designs/notifications-v2.html): one badge on the
-   chat bubble (attached in the rail's pill, or its own circle), the highest-priority type waiting; pressed, a small menu
-   above it, one row per waiting type (icon and number), the chat last; a row opens that type's list in the rail's window
-   layer, and opening it marks the type read (POST /notifications/seen). The server says what waits (/notifications.json,
-   wiki/notifications.py); the Suggestions row is counted from the entry's own pill. Asked on load, every 45 s while the
-   page is shown, and when it is shown again. Styled by minirail.css (the rail's component).
-     HydraNotify.menu()   the bubble was pressed: true when the menu opened or closed instead of the chat
-     HydraNotify.poll()   ask the server again */
+/* notify.js — what waits for the reader (hydra-docs plans/notifications.md, designs/notifications-v2.html, designs/minirail-panels.html):
+   the bell in the rail's pill carries one badge, the highest-priority type waiting (the chat only its own, Needs you and Reply);
+   the bell (Needs you, Reply: live messages from people) and the work clipboard (Done, Geo, Review, Save always, the others while
+   they wait) each open their own panel, one labelled line per type (B133); a line opens that type's list in the rail's window layer, and opening it marks the type read (POST
+   /notifications/seen). The server says what waits (/notifications.json, wiki/notifications.py); the Suggestions line is counted
+   from the entry's own pill. Asked on load, every 45 s while the page is shown, and when it is shown again. Styled by minirail.css.
+     HydraNotify.panel(btn, kb)   the bell or the clipboard was pressed: open or close its panel (kb: focus its first line)
+     HydraNotify.badge()          mark the bell and the chat again (the pill was rebuilt)
+     HydraNotify.poll()           ask the server again */
 window.HydraNotify = (() => {
     const live = location.protocol !== 'file:';
     const NAME = {err: 'Failed', ask: 'Needs you', reply: 'Reply', done: 'Done', geo: 'Geo', src: 'Source', col: 'Collection',
@@ -23,7 +24,6 @@ window.HydraNotify = (() => {
     const svg = t => (S && S.icons && S.icons[t]) || '';
     const icon = k => k === 'ask' ? '<span class="glyph" aria-hidden="true">?</span>' : k === 'reply' ? CHAT : svg(ICON[k]);
     const els = () => window.HydraAct?.chatEls?.() || null;
-    const bubble = () => { const e = els(); return e ? (e.docked ? e.icon : e.btn) : null; };
     const cap = n => n > 99 ? '99+' : String(n);
 
     /* the Suggestions pill's own counts (act.js mounts it for the entry carried): never counted twice */
@@ -36,88 +36,60 @@ window.HydraNotify = (() => {
     }
     const count = k => k === 'sug' ? sugCount() : (S?.types?.[k]?.n || 0);
 
-    /* the one badge, on both of the bubble's forms */
+    /* the two badges (B90): the bell carries the highest-priority type waiting; the chat only what is the chat's own (Needs you, Reply) */
+    /* B133: two buttons share this panel code, each with its own types: the bell holds live messages from people (Needs you, Reply),
+       the work button (a clipboard, class mr-work) the rest. A group: its panel key (aria-expanded / menuOf), its standing lines. */
+    const CHATK = ['ask', 'reply'];
+    const GROUPS = {
+        bell: {key: 'l', label: 'Messages', sel: '.mr-bell:not(.mr-work)', fixed: ['ask', 'reply'], has: k => CHATK.includes(k)},
+        work: {key: 'k', label: 'Work', sel: '.mr-work', fixed: ['done', 'geo', 'rev', 'save'], has: k => !CHATK.includes(k)},
+    };
+    const grpOf = btn => btn?.classList.contains('mr-work') ? 'work' : 'bell';
+    const btnsOf = g => document.querySelectorAll(`#hydra-taskbar ${GROUPS[g].sel}, #hydra-act ${GROUPS[g].sel}`);    // B113: the taskbar's tray (Bar: Desktop) holds both too
+    let menuGrp = '', menuBtn = null;
+    function mark(b, k, base, said) {
+        let nb = b.querySelector(':scope>.nb');
+        if (!k) { nb?.remove(); b.title = base; b.setAttribute('aria-label', base); return; }
+        if (!nb) { nb = mk('span', {'aria-hidden': 'true'}); b.append(nb); }
+        const n = count(k);
+        nb.className = 'nb' + ({err: ' err', ask: ' ask', done: ' dotonly'}[k] || '');
+        nb.textContent = k === 'err' ? '!' : k === 'ask' ? '?' : k === 'done' ? '' : cap(n);
+        b.title = said ? base : TIP[k] || NAME[k];
+        b.setAttribute('aria-label', `${base}: ${TIP[k] || NAME[k]}${k === 'done' || k === 'err' || k === 'ask' ? '' : ' ' + n}`);
+    }
     function badge() {
-        const e = els();
-        if (!e) return;
-        const k = S?.top || '';
-        for (const b of [e.btn, e.icon]) {
-            let nb = b.querySelector(':scope>.nb');
-            if (!k) { nb?.remove(); b.title = 'Chat'; b.setAttribute('aria-label', 'Chat'); continue; }
-            if (!nb) { nb = mk('span', {'aria-hidden': 'true'}); b.append(nb); }
-            const n = count(k);
-            nb.className = 'nb' + ({err: ' err', ask: ' ask', done: ' dotonly'}[k] || '');
-            nb.textContent = k === 'err' ? '!' : k === 'ask' ? '?' : k === 'done' ? '' : cap(n);
-            b.title = TIP[k] || NAME[k];
-            b.setAttribute('aria-label', `Chat: ${TIP[k] || NAME[k]}${k === 'done' || k === 'err' || k === 'ask' ? '' : ' ' + n}`);
-        }
+        const order = S?.order || [], e = els();
+        if (e) for (const b of [e.btn, e.icon, ...document.querySelectorAll('#hydra-taskbar .tb-chat')]) mark(b, order.find(k => CHATK.includes(k)) || '', 'Chat');
+        for (const g of Object.keys(GROUPS)) for (const b of btnsOf(g)) mark(b, order.find(k => k !== 'save' && GROUPS[g].has(k)) || '', GROUPS[g].label, true);
     }
 
-    /* the menu: above the bubble (below it when there is no room), inside the window */
-    function place() {
-        const b = bubble();
-        if (!menuEl || !b) return;
-        const r = b.getBoundingClientRect(), W = menuEl.offsetWidth, H = menuEl.offsetHeight;
-        const top = (document.getElementById('hydra-windowbar')?.getBoundingClientRect().bottom || 0) + 8;
-        let y = r.top - 10 - H;
-        if (y < top) y = r.bottom + 10;
-        const x = Math.max(8, Math.min(r.left + r.width / 2 - W / 2, innerWidth - W - 8));
-        menuEl.style.left = Math.round(x) + 'px';
-        menuEl.style.top = Math.round(Math.max(top, Math.min(y, innerHeight - H - 8))) + 'px';
-    }
-    function closeMenu(focus) {
-        if (!menuEl) return;
-        menuEl.remove();
-        menuEl = null;
-        const e = els();
-        if (e) for (const b of [e.btn, e.icon]) { b.classList.remove('on'); b.setAttribute('aria-expanded', 'false'); }
-        if (focus) bubble()?.focus();
-    }
+    /* a group's panel: a labelled line for each of its types, the standing ones always, the others while they
+       wait; a count only when there is one. Its button opens it (HydraMini.menu, which places it and closes it on Esc) */
+    function closeMenu(back) { if (menuEl) window.HydraMini?.menuClose(back); }
     function drawMenu() {
-        const list = rows();
-        const items = list.map(k => {
-            const n = count(k);
-            const it = mk('button', {type: 'button', class: `mi k-${k}`, role: 'menuitem', title: TIP[k] || NAME[k], 'aria-label': `${TIP[k] || NAME[k]} ${n}`},
-                          icon(k) + `<b>${cap(n)}</b>`);
-            it.onclick = () => pick(k);
+        const G = GROUPS[menuGrp], wait = rows().filter(G.has), sug = wait.includes('sug');
+        const list = [...wait.filter(k => !G.fixed.includes(k) && k !== 'sug'),
+                      ...(menuGrp === 'work' ? ['done', 'geo', 'rev', ...(sug ? ['sug'] : []), 'save'] : G.fixed)];
+        menuEl.replaceChildren(...list.map(k => {
+            const n = count(k), label = TIP[k] || NAME[k];
+            const it = mk('button', {type: 'button', class: `mi k-${k}`, role: 'menuitem', title: label, 'aria-label': n ? `${label} ${n}` : label, 'aria-disabled': n ? null : 'true'},
+                          icon(k) + `<span class="nm">${label}</span>` + (n ? `<b>${cap(n)}</b>` : ''));
+            if (n) it.onclick = () => pick(k);
             return it;
-        });
-        const chat = mk('button', {type: 'button', class: 'mi k-chat', role: 'menuitem', title: 'Chat', 'aria-label': 'Chat'}, CHAT);
-        chat.onclick = () => { closeMenu(); window.HydraAct?.chat(true); };
-        menuEl.replaceChildren(...items, mk('span', {class: 'sep', 'aria-hidden': 'true'}), chat);
-        place();
+        }));
+        window.HydraMini?.place();
     }
-    function openMenu() {
+    function panel(btn, kb) {
         const R = window.HydraMini;
-        if (!R) return false;
-        menuEl = mk('div', {class: 'nt-menu', role: 'menu', 'aria-label': 'Notifications'});
-        R.layer().append(menuEl);
+        if (!R) return;
+        const g = grpOf(btn);
+        if (R.menuOf() === GROUPS[g].key) { R.menuClose(); return; }
+        menuGrp = g; menuBtn = btn;
+        menuEl = mk('div', {class: 'nt-menu', role: 'menu', 'aria-label': GROUPS[g].label});
         drawMenu();
-        const e = els();
-        for (const b of [e.btn, e.icon]) { b.classList.add('on'); b.setAttribute('aria-expanded', 'true'); }
-        menuEl.querySelector('.mi')?.focus({preventScroll: true});
-        menuEl.addEventListener('keydown', ev => {
-            const all = [...menuEl.querySelectorAll('.mi')], i = all.indexOf(document.activeElement);
-            if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-                ev.preventDefault();
-                all[(i + (ev.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
-            }
-        });
-        return true;
+        const mine = menuEl;
+        R.menu(menuEl, {side: 'l', key: GROUPS[g].key, btn, kb, onclose: () => { if (menuEl === mine) menuEl = null; }});
     }
-    function menu() {
-        if (menuEl) { closeMenu(); return true; }
-        if (!live || !S || !S.top) return false;
-        return openMenu();
-    }
-    document.addEventListener('pointerdown', ev => {
-        if (!menuEl || menuEl.contains(ev.target)) return;
-        const e = els();
-        if (e && (e.btn.contains(ev.target) || e.icon.contains(ev.target))) return;     // the bubble's own click closes it
-        closeMenu();
-    }, true);
-    document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && menuEl) closeMenu(true); });
-    addEventListener('resize', () => place());
 
     /* a row: Suggestions opens the entry's pill; any other its list, which marks it read */
     function pick(k) {
@@ -154,7 +126,7 @@ window.HydraNotify = (() => {
         const w = mk('section', {class: 'nt-win', 'aria-label': TIP[k] || NAME[k]});
         w.append(head, body);
         close.onclick = () => R.hide(w);
-        R.show(w, {anchor: () => bubble()});
+        R.show(w, {anchor: () => menuBtn?.isConnected ? menuBtn : btnsOf(menuGrp || 'bell')[0]});
         close.focus({preventScroll: true});
     }
 
@@ -179,5 +151,5 @@ window.HydraNotify = (() => {
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
     }
-    return {menu, poll};
+    return {panel, badge, poll};
 })();

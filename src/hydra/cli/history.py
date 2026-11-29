@@ -11,8 +11,10 @@
     hydra-ctl history [<dir>] switch BRANCH | -c NEW
     hydra-ctl history [<dir>] restore REF [PATH ...]
     hydra-ctl history [<dir>] merge REF [--ours | --theirs]
+    hydra-ctl history [<dir>] fetch OTHER_DIR BRANCH  copy a branch (its snapshots and files) in from an archive sharing this history
     hydra-ctl history [<dir>] compare A [B]         build both, compare what they produce
-    hydra-ctl history [<dir>] tag NAME [REF]
+    hydra-ctl history [<dir>] revert A B [A B ...] [--skip PATH] [--ours | --theirs] [--confirm]   take back what the steps A..B did
+    hydra-ctl history [<dir>] tag NAME [REF] | -d NAME
     hydra-ctl history [<dir>] describe [REF]        what a snapshot did, in a reader's terms
     hydra-ctl history [<dir>] squash [SINCE] -m MESSAGE [--until REF] [--author NAME] [--confirm]
     hydra-ctl history [<dir>] relabel --author NAME [--replace OLD] [--confirm]
@@ -36,7 +38,7 @@ from __future__ import annotations
 import argparse
 import json
 
-from hydra.archive import history as H
+from hydra.archive.history import store as H, read, branches, saves, rewrite, fetch as history_fetch, merge as history_merge
 from hydra.archive import resources
 from hydra.cli import style
 
@@ -59,8 +61,12 @@ def _ap() -> argparse.ArgumentParser:
     s = sub.add_parser("restore"); s.add_argument("ref"); s.add_argument("paths", nargs="*")
     s = sub.add_parser("merge"); s.add_argument("ref")
     g = s.add_mutually_exclusive_group(); g.add_argument("--ours", action="store_true"); g.add_argument("--theirs", action="store_true")
+    s = sub.add_parser("fetch"); s.add_argument("other"); s.add_argument("branch")
     s = sub.add_parser("compare"); s.add_argument("a"); s.add_argument("b", nargs="?")
-    s = sub.add_parser("tag"); s.add_argument("name"); s.add_argument("ref", nargs="?")
+    s = sub.add_parser("tag"); s.add_argument("name"); s.add_argument("ref", nargs="?"); s.add_argument("-d", "--delete", action="store_true")
+    s = sub.add_parser("revert"); s.add_argument("refs", nargs="+", help="pairs: START END [START END ...]")
+    s.add_argument("--skip", action="append", default=[]); s.add_argument("--confirm", action="store_true")
+    g = s.add_mutually_exclusive_group(); g.add_argument("--ours", action="store_true"); g.add_argument("--theirs", action="store_true")
     s = sub.add_parser("describe"); s.add_argument("ref", nargs="?", default="HEAD")
     s = sub.add_parser("squash"); s.add_argument("since", nargs="?"); s.add_argument("-m", "--message", required=True)
     s.add_argument("--until"); s.add_argument("--author"); s.add_argument("--confirm", action="store_true")
@@ -78,8 +84,8 @@ def _split(argv):
     return None, argv
 
 
-_SUBS = {"status", "snapshot", "log", "diff", "branch", "switch", "restore", "merge", "compare", "tag", "gc",
-         "describe", "squash", "relabel", "save", "pending", "export"}
+_SUBS = {"status", "snapshot", "log", "diff", "branch", "switch", "restore", "merge", "fetch", "compare", "tag", "gc",
+         "describe", "squash", "relabel", "save", "pending", "export", "revert"}
 
 
 def _count(d: dict, what: str) -> str:
@@ -108,10 +114,10 @@ def main(argv: list[str] | None = None, say=print) -> int:
         sid = H.snapshot(root, a.message)
         say(f"{style.verb('Snapshot')} {sid[:12]}" if sid else "nothing changed since the last snapshot")
     elif a.cmd == "save":
-        sid = H.save(root, a.message, a.description, sign=True if a.sign else None)
+        sid = saves.save(root, a.message, a.description, sign=True if a.sign else None)
         say(f"{style.verb('Saved')} {sid[:12]}" + (style.aside(" (signed)") if a.sign else ""))
     elif a.cmd == "pending":
-        res = H.since_last_save(root)
+        res = saves.since_last_save(root)
         if js:
             return out(res) or 0
         say(f"{style.plural(len(res['steps']), 'step')} since the last save" + (f": {res['summary']}" if res["summary"] else ""))
@@ -120,23 +126,23 @@ def main(argv: list[str] | None = None, say=print) -> int:
         for sid in res["sources"]:
             say(f"  source   {sid}")
     elif a.cmd == "export":
-        n = H.export_git(root, a.git)
+        n = saves.export_git(root, a.git)
         say(f"{style.verb('Exported')} {style.plural(n, 'save')} to {a.git}")
     elif a.cmd == "log":
         rows = H.log(root, a.ref, a.n)
         if js:
-            return out([{**{k: v for k, v in r.items() if k != "files"}, **({"verified": H.verify(r)} if H.is_save(r) else {})}
+            return out([{**{k: v for k, v in r.items() if k != "files"}, **({"verified": saves.verify(r)} if saves.is_save(r) else {})}
                         for r in rows]) or 0
         for r in rows:
             mark = style.aside(" (auto)") if r.get("auto") else ""
-            if H.is_save(r):
-                mark = style.aside(f" (save, {H.verify(r)})")
+            if saves.is_save(r):
+                mark = style.aside(f" (save, {saves.verify(r)})")
             merge = style.aside(f" merge of {', '.join(p[:8] for p in r['parents'])}") if len(r["parents"]) > 1 else ""
             say(f"{style.accent(r['id'][:12])} {r['time']} {r['author']}: {r['message']}{mark}{merge}")
         if not rows:
             say("no snapshots yet")
     elif a.cmd == "diff":
-        rows = H.diff(root, a.a, a.b)
+        rows = read.diff(root, a.a, a.b)
         if js:
             return out(rows) or 0
         for r in rows:
@@ -147,10 +153,10 @@ def main(argv: list[str] | None = None, say=print) -> int:
             say("no difference")
     elif a.cmd == "branch":
         if a.delete:
-            H.delete_branch(root, a.delete)
+            branches.delete_branch(root, a.delete)
             say(f"{style.verb('Deleted')} branch {a.delete}")
         elif a.name:
-            sid = H.create_branch(root, a.name, a.at)
+            sid = branches.create_branch(root, a.name, a.at)
             say(f"{style.verb('Branch')} {a.name} at {sid[:12]} " + style.aside(f"(switch to it: history switch {a.name})"))
         else:
             cur = H.head(root)[0]
@@ -160,20 +166,20 @@ def main(argv: list[str] | None = None, say=print) -> int:
                 say(f"  {name:24} {sid[:12]} " + style.aside("tag"))
     elif a.cmd == "switch":
         if a.create:
-            H.switch(root, a.create, create=True)
+            branches.switch(root, a.create, create=True)
             say(f"{style.verb('Switched')} to new branch {a.create}")
         elif a.branch:
-            changed = H.switch(root, a.branch)
+            changed = branches.switch(root, a.branch)
             say(f"{style.verb('Switched')} to {a.branch}: {style.plural(len(changed), 'file')} changed"
                 + (style.aside("; rebuild to see it") if changed else ""))
         else:
             raise SystemExit("hydra: history switch BRANCH, or -c NEW")
     elif a.cmd == "restore":
-        changed, sid = H.restore(root, a.ref, a.paths)
+        changed, sid = branches.restore(root, a.ref, a.paths)
         say(f"{style.verb('Restored')} {style.plural(len(changed), 'file')} from {a.ref}"
             + (f"; snapshot {sid[:12]}; rebuild to see it" if sid else " (already equal)"))
     elif a.cmd == "merge":
-        res = H.merge(root, a.ref, prefer="ours" if a.ours else "theirs" if a.theirs else None)
+        res = history_merge.merge(root, a.ref, prefer="ours" if a.ours else "theirs" if a.theirs else None)
         if js:
             return out(res) or (0 if res.get("merged") or res.get("reason") == "already contained" else 1)
         if res.get("merged"):
@@ -188,8 +194,14 @@ def main(argv: list[str] | None = None, say=print) -> int:
             for p, what in res["conflicts"].items():
                 say(f"  {p}: {', '.join(map(str, what[:8]))}")
             return 1
+    elif a.cmd == "fetch":
+        res = history_fetch.fetch(root, resources.archive(a.other), a.branch)
+        if js:
+            return out(res) or 0
+        say(f"{style.verb('Fetched')} {a.branch} at {res['head'][:12]}: {style.plural(res['snapshots'], 'snapshot')}, "
+            f"{style.plural(res['objects'], 'stored file')} copied" if res["moved"] else f"{a.branch} is already here at {res['head'][:12]}")
     elif a.cmd == "compare":
-        res = H.compare(root, a.a, a.b)
+        res = read.compare(root, a.a, a.b)
         if js:
             return out(res) or 0
         e, m, q = res["entities"], res["merges"], res["open_questions"]
@@ -205,16 +217,48 @@ def main(argv: list[str] | None = None, say=print) -> int:
         for g in m["new"][:10]:
             say(f"  merged: {', '.join(g)}")
     elif a.cmd == "tag":
-        sid = H.tag(root, a.name, a.ref)
-        say(f"{style.verb('Tagged')} {sid[:12]} {a.name}")
+        if a.delete:
+            say(f"{style.verb('Deleted')} tag {a.name} ({branches.delete_tag(root, a.name)[:12]})")
+        else:
+            sid = branches.tag(root, a.name, a.ref)
+            say(f"{style.verb('Tagged')} {sid[:12]} {a.name}")
+    elif a.cmd == "revert":
+        if len(a.refs) % 2:
+            raise SystemExit("hydra: history revert takes pairs: START END [START END ...]")
+        res = history_merge.revert(root, list(zip(a.refs[0::2], a.refs[1::2])), skip=a.skip, confirm=a.confirm,
+                                   prefer="ours" if a.ours else "theirs" if a.theirs else None)
+        res.pop("file_map", None) if not js else None
+        if js:
+            return out(res) or (0 if not res.get("reason") else 1)
+        for c in res["collections"]:
+            say(f"  {c['name']}: {len(c['added'])} come back, {len(c['removed'])} go, {len(c['changed'])} go back to before")
+        q, ci = res["questions"], res["citations"]
+        if q:
+            say(f"  questions: {len(q['added'])} come back, {len(q['removed'])} go, {len(q['changed'])} change")
+        if ci:
+            say(f"  citations: {len(ci['added'])} come back, {len(ci['removed'])} go")
+        for rel, d in res["decisions"].items():
+            say(f"  {rel}: {len(d['added'])} added, {len(d['removed'])} removed, {len(d['changed'])} changed")
+        for f in res["other_files"]:
+            say(f"  {f['path']}: {f['change']}")
+        for rel, what in res["conflicts"].items():
+            say(f"  conflict {rel}: {', '.join(what[:8])}")
+        if res.get("reason"):
+            say(f"not reverted: {res['reason']}")
+            return 1
+        if res["preview"]:
+            say(style.aside("  preview only: add --confirm to revert"))
+        else:
+            say(f"{style.verb('Reverted')}: {style.plural(len(res['written']), 'file')} changed"
+                + (f", snapshot {res['snapshot'][:12]}; rebuild to see it" if res["snapshot"] else " (nothing to take back)"))
     elif a.cmd == "describe":
-        d = H.describe(root, H.resolve(root, a.ref))
+        d = read.describe(root, H.resolve(root, a.ref))
         if js:
             return out(d) or 0
         say(f"{style.accent(d['sid'][:12])} {d['time']} {d['author']}" + (f": {d['message']}" if d["message"] else ""))
         say(f"  {d['headline']}")
     elif a.cmd == "squash":
-        res = H.squash(root, a.since, a.message, a.author, until=a.until, confirm=a.confirm)
+        res = rewrite.squash(root, a.since, a.message, a.author, until=a.until, confirm=a.confirm)
         if js:
             return out(res) or 0
         say(f"{res['snapshots']} snapshots ({res['first']} to {res['last']}; by {', '.join(res['authors'])}) "
@@ -226,7 +270,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
         else:
             say(style.aside("  preview only: add --confirm to squash"))
     elif a.cmd == "relabel":
-        res = H.relabel(root, a.author, a.replace, confirm=a.confirm)
+        res = rewrite.relabel(root, a.author, a.replace, confirm=a.confirm)
         if js:
             return out(res) or 0
         say(f"{res['relabelled']} of {res['snapshots']} snapshots {'were' if a.confirm else 'would be'} relabelled: "
@@ -234,6 +278,6 @@ def main(argv: list[str] | None = None, say=print) -> int:
         if not a.confirm and res["relabelled"]:
             say(style.aside("  preview only: add --confirm to rewrite"))
     elif a.cmd == "gc":
-        res = H.gc(root)
+        res = read.gc(root)
         say(f"{style.verb('Removed')} {style.plural(res['removed'], 'unused stored file')}; {res['kept']} kept")
     return 0

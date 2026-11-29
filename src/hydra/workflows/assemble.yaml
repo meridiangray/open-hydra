@@ -1,0 +1,24 @@
+name: assemble
+title: Assemble the entities a run created into one graph, merging only what a kept source settles
+use_when: This flow runs through Apollo and the page-flow engine; it is not done by hand. Short forms are merged into the full names the source gives, and names in ties are pointed at their entries.
+guides: [rules, sources, identity, assemble]
+authorize: [assemble, amend_records, save, ask_person, answer, save_source_note]
+blocks:
+  E:
+    title: The engine's steps
+    steps:
+      - code: E0
+        text: Gather the pages, records and how the text writes them
+        tool: read_source
+        do: The engine reads the run's pages, the archive's records and the shape card.
+        done: The page, record and gathered counts are in the result.
+      - code: E1
+        text: Judge each chunk of pages for merges and parents
+        tool: check_records
+        do: The engine's model judges each chunk of pages; code checks every decision and repairs or drops the ones that fail.
+        done: Each chunk's decisions, failed checks and repairs are in the result.
+      - code: EA
+        text: Apply the checked decisions in one history step
+        tool: amend_records
+        do: The engine applies the checked decisions together.
+        done: The applied counts are in the result.

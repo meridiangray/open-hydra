@@ -20,7 +20,7 @@ def run_tool(root: Path, tool: str, a: dict):
     if tool == "site":
         return geolinks.site(root, a["geolinks"], confirm=True)
     if tool == "answer":
-        return answers.answer(root, a["id"], a["choice"], True)
+        return answers.answer(root, a["id"], a["choice"], True, a.get("quote"), a.get("source"))   # the passage kept
     if tool == "save":
         return ingest(root, a["records"], {}, None)
     if tool == "graduate_stub":

@@ -26,10 +26,9 @@ def test_date_more_precise_than_its_quote(tmp_path):
     assert all(f["severity"] == "error" for f in hit)
 
 
-def test_date_in_quote_is_public_and_the_old_name_still_works():
+def test_date_in_quote_is_public():
     assert values.date_in_quote("In 1986 he joined.", "1986", False) is None
     assert "not in the quote" in values.date_in_quote("In 1985 he joined.", "1986", False)
-    assert values._date_in_quote is values.date_in_quote
 
 
 def test_ocr_variant_names(tmp_path):

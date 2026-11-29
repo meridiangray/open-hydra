@@ -6,7 +6,9 @@ site draw the same thing. Python builds one graph; `assets/radial.js` lays it ou
     nodes   {body: {t: title, s: schema, k: kind label, pid, img, former}}
             pid is the page's own parent (the last of its `parents`, the read's placement), when listed
     edges   [[a, b, edge, verb at a, verb at b]]: every relationship between two listed pages, once,
-            from its source end (a), with the verb each end's page uses ("father" / "father of")
+            from its source end (a), with the verb each end's page uses ("father" / "father of"); a stake
+            (roles.OWNERSHIP) adds its spans, [[start year, end year], ...] (null where not stated), so the
+            column's Years draws it only while it is held (viewside.js `linkOn`)
     unplaced  listed pages in no tree (no parent, no child): drawn only when the reader centres on one
     sets    the filters' choices: collections (the files a page's records came from, and universe
             collections) and groups (groups.yaml: a House...); a node lists its own as indices `c`, `g`
@@ -41,7 +43,7 @@ from __future__ import annotations
 
 import json
 
-from hydra.wiki.views import methods as views, viewside, viewurl
+from hydra.wiki.views import pagectx, viewside, viewurl
 from hydra.wiki.look import assets
 
 ENDED = ("deathDate", "dissolutionDate", "endDate")
@@ -131,7 +133,7 @@ def model(wiki, L) -> dict:
     for b in sorted(listed):
         p = wiki.pages[b]
         pid = p["parents"][-1] if p["parents"] and p["parents"][-1] in listed and p["parents"][-1] != b else None
-        img = views.images(p, small=True)
+        img = pagectx.images(p, small=True)
         nodes[b] = {"t": wiki.title(b), "s": p["schema"], "k": wiki.type_label(p["schema"]), "pid": pid,
                     "img": L.asset(img[0]["path"]) if img else None,
                     "former": any(wiki.first(b, prop) for prop in ENDED), **member(b)}
@@ -142,20 +144,26 @@ def model(wiki, L) -> dict:
         for r in wiki.pages[b]["relations"]:
             if r.get("side") == "target" and r.get("other") in nodes:
                 back.setdefault((b, r["other"], r["edge"]), r.get("verb") or "")
-    edges, seen = [], set()
+    edges, seen = [], {}
     for a in nodes:
+        stake = wiki.reg_for(wiki.pages[a]).roles.OWNERSHIP
         for r in wiki.pages[a]["relations"]:
             b = r.get("other")
             if r.get("side") != "source" or b not in nodes or b == a:
                 continue
             verb = r.get("verb") or r["edge"]
-            if (a, b, r["edge"], verb) in seen:
+            span = [viewside.year(r.get("startDate")), viewside.year(r.get("endDate"))] if r["edge"] == stake else None
+            key = (a, b, r["edge"], verb)
+            if key in seen:
+                if span:                                 # the same owner's stake again (sold, bought back): one more span
+                    seen[key][5].append(span)
                 continue
-            seen.add((a, b, r["edge"], verb))
-            edges.append([a, b, r["edge"], verb, back.get((b, a, r["edge"])) or verb])
+            seen[key] = [a, b, r["edge"], verb, back.get((b, a, r["edge"])) or verb] + ([[span]] if span else [])
+            edges.append(seen[key])
     unplaced = sorted(b for b, n in nodes.items() if not n["pid"] and b not in kids)
     return {"nodes": nodes, "edges": edges, "unplaced": unplaced, "conf": conf(wiki),
             "colours": {str(k): str(v) for k, v in (wiki.conf.get("link_colours") or {}).items()},   # Symbology's link colours
+            "order": viewside.link_order(wiki),                                                       # the categorical slots go in this order
             "sets": names(),
             "kinds": {t: family_of(t) for t in sorted({e[2] for e in edges})},
             "kindNames": {k: label for k, label, _ in viewside.LINK_KINDS} | {"other": "Other links"},
@@ -165,17 +173,17 @@ def model(wiki, L) -> dict:
 
 def _country(wiki, b):
     v = wiki.first(b, "country") or wiki.first(b, "jurisdiction")
-    return views.country(v.strip()) if isinstance(v, str) and v.strip() and not v.startswith("H-") else None
+    return pagectx.country(v.strip()) if isinstance(v, str) and v.strip() and not v.startswith("H-") else None
 
 
 def render(wiki, L, query: dict | None = None) -> str:
     """The radial page: the graph inlined as JSON (the static site opens from file:, where fetch fails); `query` is the D1 address."""
     data = json.dumps(model(wiki, L), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     d3 = "" if L.static else "<script src='/geo/vendor/d3.min.js'></script>"
-    body = ("<h1>Graph</h1>"
+    body = ("<h1>Graph</h1>" +
             "<div class='vs-own rp-chips radial-chips' id=radial-chips data-key=radial-relations data-label=Relations data-icon=link hidden></div>"
             "<div class='radial vwrap'>"
-            + viewside.tools(viewside.graph_modes(wiki, "radial")
+            + viewside.chart_tools(wiki, viewside.graph_modes(wiki, "radial")
                              + "<span class=rad-modes id=radial-modes role=group aria-label='Layout'></span>"
                              "<span class=radial-mode id=radial-mode></span>"
                              "<label>Depth <select id=radial-depth><option>1</option><option>2</option><option>3</option></select></label>"

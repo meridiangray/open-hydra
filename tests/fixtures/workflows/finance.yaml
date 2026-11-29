@@ -1,0 +1,83 @@
+name: finance
+title: Record the securities, holdings, payments and debts a run's sources state, with amount, currency and date
+use_when: >-
+  A run's sources speak of money: shares and other securities, who holds them and how much, payments, loans and
+  debts. Each is recorded as the kept sentence states it (the issuer and the holder, the amount as written, the
+  currency only when named, the date at the precision given); an amount without its currency or date stays as written
+  and is listed; two figures for the same thing are put to the person. No values are estimated and no finance view is
+  touched.
+guides: [rules, sources, fields, identity]
+authorize: [run_check, amend_records, ask_person]
+blocks:
+  A:
+    title: Before you start
+    steps:
+      - code: A1
+        text: Know the run's collections
+        tool: collections
+        do: >-
+          Call collections and note the collections the person named (the run's own). These are the only records you
+          work on. Do not touch records outside them.
+        done: The run's collections are listed with their record counts.
+        stop: The person did not name collections. Ask which.
+      - code: A2
+        text: Take the baseline
+        tool: universe_build
+        do: Call universe_build, then run_check(collections=[the run's collections], kind="amounts").
+        done: The counts of amount findings and of amounts listed as written are in the result.
+  F:
+    title: Instruments and money
+    steps:
+      - code: F1
+        text: Securities and their issuers
+        tool: amend_records
+        do: >-
+          For each share, bond, note or other security a kept sentence names as a thing held, sold or issued: one
+          Security, named as the source names it ("Standard Oil stock"), `issuer` the company, `isin` or `ticker` only
+          as written. A company spoken of only as a company stays a Company: no Security for it. Find the issuer with
+          find_entities first; create no company the source does not name.
+        done: Each security a sentence names has its record with its issuer, or the result says none is named.
+      - code: F2
+        text: Holdings
+        tool: amend_records
+        do: >-
+          For each stake a sentence states: one Ownership, `owner` the holder, `asset` the company or security,
+          `percentage`, `sharesCount`, `sharesValue` with `sharesCurrency`, `sharesType`, and `startDate` / `endDate`,
+          each only as the sentence gives it. Numbers as digits of the written amount ("$1,000,000" is 1000000 with
+          USD); a currency only when the sentence names it.
+        done: Each stated holding has its record with the sentence in notes.
+        stop: The sentence says someone "controlled" or "dominated" a company with no stake named. That is not an Ownership; leave it.
+      - code: F3
+        text: Payments and debts
+        tool: amend_records
+        do: >-
+          For each sum that moved: one Payment (`payer`, `beneficiary`, `amount`, `currency`, `date`, `purpose` in the
+          source's words). For each sum owed or lent: one Debt (`debtor`, `creditor`, `amount`, `currency`, `date`).
+          Rebates, drawbacks and fees are Payments when a sentence says they were paid. check_records, then
+          amend_records.
+        done: Each stated payment and debt has its record with the sentence in notes.
+      - code: F4
+        text: Ask about figures that disagree
+        tool: ask_person
+        do: >-
+          For each amount finding run_check lists that the sentence does not settle (two figures for one holding or
+          payment, a currency the sentence does not name), ask_person once with both sentences and the records. Fix a
+          figure only when the record says something its own sentence does not.
+        done: Each finding is fixed from its sentence or asked, with the question ids in the result.
+      - code: F5
+        text: Count what is left
+        tool: run_check
+        verify: run_left:amounts
+        do: >-
+          run_check(collections=[...], kind="amounts", confirm=true), then tick this step with its counts. The task
+          counts the amount findings of the run's records that are neither fixed nor asked: it must be 0. Amounts it
+          lists without their currency or date are not counted: they stay as written.
+        done: "amount findings left = 0; the amounts lacking currency or date listed by name"
+  Q:
+    title: Close
+    steps:
+      - code: Q1
+        text: Build and look again
+        tool: universe_build
+        do: Call universe_build and open_questions. Compare with the baseline in A2.
+        done: Securities, holdings, payments and debts added, questions asked and amounts listed, by count, are in the result.

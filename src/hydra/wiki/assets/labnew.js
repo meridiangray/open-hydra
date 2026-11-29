@@ -15,7 +15,7 @@ function build(LB) {
     let S = null;                              // the form: {name, schema, vals, extra, drop, links, src, shown, more, pop, pq, pg, err, adding}
     let panel = null, head = null, obs = null, busy = false;
     const STATES = [['assumed', 'Assumed', 'Taken as so, not stated'], ['inferred', 'Inferred', 'Reasoned from other facts'],
-                    ['reported', 'Reported', 'Said by others, not shown in a kept source'], ['recalled', 'Recalled', 'From your own knowledge'],
+                    ['reported', 'Reported', 'Said by others, not shown in a local source'], ['recalled', 'Recalled', 'From your own knowledge'],
                     ['estimated', 'Estimated', 'An approximate value'], ['disputed', 'Disputed', 'Sources disagree']];
     const fresh = () => ({name: '', schema: 'Person', vals: {}, basis: {}, extra: [], drop: [], links: [], src: '', shown: 'wiki', more: false, pop: null, pq: '', pg: '',
                           err: '', adding: false, url: '', back: ''});
@@ -116,7 +116,7 @@ function build(LB) {
             : g === 'Wikidata' ? free.filter(p => p.code) : free.filter(p => p.group === g);
         const gs = DATA.prop_groups.filter(g => inG(g).length);
         const menu = mk('div', {class: 'ne-menu ne-wide'});
-        const q = mk('input', {type: 'search', class: 'ne-q', placeholder: 'Property or P-number…', value: S.pq, autocomplete: 'off', 'aria-label': 'Find a property'});
+        const q = mk('input', {type: 'search', class: 'ne-q', placeholder: 'Property…', value: S.pq, autocomplete: 'off', 'aria-label': 'Find a property'});
         const tabs = mk('div', {class: 'ne-pg'}), list = mk('div', {class: 'ne-l'});
         const fill = () => {
             const s = fold(S.pq.trim());
@@ -236,9 +236,11 @@ function build(LB) {
         head = mk('div', {class: 'ne-head'}, mk('span', {class: 'ne-t'}, 'New entity'), mk('span', {class: 'ne-grow'}),
             Object.assign(mk('button', {type: 'button', class: 'lb-x ne-close', title: 'Close', 'aria-label': 'Close'}, ui('x')), {onclick: close}));
         panel = mk('section', {class: 'lb-sec ne-panel', 'data-kind': 'new'});
-        mid.prepend(head);
-        $('lb-secs').before(panel);
-        hideable().forEach(e => { e.dataset.neShow = e.style.display; e.style.display = 'none'; });
+        return () => {                                 // called once the form is drawn: nothing shows before its data is in
+            mid.prepend(head);
+            $('lb-secs').before(panel);
+            hideable().forEach(e => { e.dataset.neShow = e.style.display; e.style.display = 'none'; });
+        };
         obs = new MutationObserver(() => { if (panel) drawCard(); });                 // the page's own card redraw must not replace the preview
         obs.observe($('lb-card'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden']});
     }
@@ -263,9 +265,10 @@ function build(LB) {
                 S.vals[p] = String(v);
                 if (!T.start.includes(p)) S.extra.push(p);
             }
-            if (!panel) mount();
+            const attach = panel ? null : mount();
             LB.panel = 'new'; LB.remember?.();      // U2: opening is a step Back closes
             draw();
+            if (attach) attach();
         };
         if (DATA) return go();
         LB.fetchJ('/labelling/types.json').then(j => { if (j && j.types) { DATA = j; go(); } });
@@ -273,6 +276,12 @@ function build(LB) {
     document.addEventListener('click', ev => {
         if (!panel || !S.pop || ev.target.closest('.ne-pop')) return;
         S.pop = null; draw();
+    });
+    /* Esc closes the open menu (+ Property) first; with none open it closes the form (no drafts are kept) */
+    document.addEventListener('keydown', ev => {
+        if (ev.key !== 'Escape' || !panel || ev.defaultPrevented) return;
+        ev.preventDefault();
+        if (S.pop) { S.pop = null; draw(); } else close();
     });
     return {open, close};
 }

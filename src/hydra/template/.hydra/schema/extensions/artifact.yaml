@@ -26,6 +26,29 @@ Thing:
       label: Upstream
       type: identifier
 
+# `importKey`: where an import found this source, one key per importer (`sha256:<hash>` a folder file, `zotero:KEY` or
+# `zotero:g<id>/KEY` a Zotero item, `calibre:<library uuid>/<id>` a Calibre book, `archivebox:<timestamp>` a snapshot).
+# A re-import skips a source whose key it holds.
+# `identifiers`: what the source says it is, as `namespace:value` (`doi:10.1000/182`, `isbn:9780000000002`,
+# `issn:...`, `goodreads:123`): the standard ids of the work itself, apart from `upstream` (which merges records).
+Document:
+  properties:
+    # `sourceKind`: what kind of source this is, one key of .hydra/rules/sourcekinds.yaml (book, report, wiki...); the save
+    # checks refuse any other word. Left out, the kind is read from the hints in that file.
+    sourceKind:
+      label: Source kind
+      type: string
+    importKey:
+      label: Import key
+      type: identifier
+    identifiers:
+      label: Identifiers
+      type: identifier
+    # `externalFiles`: paths of files an import noted but did not copy into the archive (a video, its subtitles).
+    externalFiles:
+      label: Files outside the archive
+      type: string
+
 # Free-text annotation on interval/edge records and case-file pages.
 Interval:
   properties:

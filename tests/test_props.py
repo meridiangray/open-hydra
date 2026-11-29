@@ -260,7 +260,9 @@ def test_assign_to_a_new_archive_property_adds_an_extension(archive, cat):
         props.assign_field(archive, "nickname", "Person", "new:birthDate", wd="P1449")
     props.assign_field(archive, "nickname", "Person", "new:nickname", wd="P1449", confirm=True)
     ext = (archive / layout.EXTENSIONS_DIR / "archive.yaml").read_text(encoding="utf-8")
-    assert "nickname" in ext and "P1449" in ext
+    assert "nickname" in ext and "P1449" not in ext and "wikidata:" not in ext     # the code is the layer's, not the model's
+    layer = (archive / layout.WIKIDATA_LAYER / "properties.yaml").read_text(encoding="utf-8")
+    assert '  Person.nickname: "P1449"\n' in layer
     schema.load(root=archive)
     assert "nickname" in schema.resolve("Person")["props"]
     assert {r["prop"]: r for r in props.describe("Person", level="all", root=archive)}["nickname"]["wd"] == "P1449"
@@ -280,7 +282,7 @@ def test_assign_drop_removes_the_values_and_lists_them_first(archive, cat):
 
 
 def test_an_assign_is_one_history_step(archive, cat):
-    from hydra.archive import history
+    from hydra.archive.history import store as history
     before = len(history.log(archive))
     props.assign_field(archive, "shoeSize", "Person", "drop", confirm=True)
     assert len(history.log(archive)) <= before + 1

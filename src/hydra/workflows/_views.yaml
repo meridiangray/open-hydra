@@ -113,7 +113,7 @@ views:
         do: >-
           Follow guide("workflow/places") steps G2-G4 for this collection's entries: a town or region through
           geo_resolve and {"register": key}; coordinates only when a kept source states them.
-        done: Every place a source states is sited (count and geo link ids in the result).
+        done: Every place a source states is linked (count and geo link ids in the result).
         stop: Two places fit a name and the source does not say which. Ask the person.
       - code: M3
         text: Primary places, shapes and contexts
@@ -152,14 +152,6 @@ views:
           add the end a kept source states, or propose the person's answer (answer, previewed). Never choose an
           end for the person.
         done: Each open end has an end a source states, an answer the person gave or was offered, or is listed as unanswered.
-      - code: T2m
-        text: Choose how open-ended posts are drawn
-        tool: set_symbology
-        do: >-
-          A link type whose facts have a start and no end gets a start diamond by default, and posts fade out. If the
-          person wants that type to run to today or fade, set_symbology(kind="link-mark", key=the link type, value=...)
-          with value start, fades or runs. Preview; confirm after the person agrees.
-        done: Each mark the person asked for is written, or skipped with reason "default marks kept".
       - code: T2s
         text: Symbology pass
         tool: symbology
