@@ -7,7 +7,7 @@ import pytest
 from hydra.enrich import labels
 from hydra.schema import wdprops
 from hydra.cli import init as hinit
-from hydra.geo import conf as gconf
+from hydra.geo import conf as gconf, register
 from hydra.universe import build as ubuild
 from hydra.wiki import site
 from hydra.wiki.links import Links
@@ -85,8 +85,9 @@ def test_a_place_the_entry_already_holds_is_not_a_lead(arch):
 
 
 def test_levels_of_the_register(arch):
-    assert labgeo._level_of("iso3166:SA") == "adm0"
-    assert labgeo._level_of("") == ""
+    register.store().keep(arch, ["iso3166:SA"])
+    assert labgeo._level_of(arch, "iso3166:SA") == "adm0"
+    assert labgeo._level_of(arch, "") == ""
     assert labgeo._big({"level": "adm0", "pop": 0}) and not labgeo._big({"level": "settlement", "pop": 900})
 
 

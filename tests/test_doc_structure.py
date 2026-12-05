@@ -273,6 +273,7 @@ def _keep(root, text, name="a.txt", url=None):
     ent = root / ".hydra" / "sources" / "entries" / "src-a.json"
     ent.parent.mkdir(parents=True, exist_ok=True)
     ent.write_text(json.dumps([doc]), encoding="utf-8")
+    sources.build_index(root, doc["id"])
     return doc["id"], dst
 
 
@@ -288,6 +289,7 @@ def test_build_structure_writes_a_sidecar_beside_the_file_and_is_idempotent(tmp_
     assert dst.read_text(encoding="utf-8") == TEXT
     # the text changes: the stored spans no longer fit (offsets past the end), so they are rebuilt
     dst.write_text("# T\n\nShort.", encoding="utf-8")
+    sources.build_index(root, sid)                                          # the kept text is read again where it is kept
     assert sources.structure_of(root, sid) is None
     assert [s["kind"] for s in sources.build_structure(root, sid)["spans"]] == ["heading", "paragraph"]
 
@@ -311,6 +313,7 @@ def test_an_html_sidecar_is_kept_while_it_fits(tmp_path):
     assert sources.build_structure(root, sid, rebuild=True)["adapter"] == docstructure.tag("html")
     assert any(s["kind"] == "link" for s in sources.structure_of(root, sid)["spans"])
     dst.write_text("# T\n\nShort.", encoding="utf-8")                       # the text changes: the page spans no longer fit
+    sources.build_index(root, sid)                                          # the kept text is read again where it is kept
     assert sources.build_structure(root, sid)["adapter"] == docstructure.tag("plain")
 
 

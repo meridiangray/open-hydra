@@ -1,14 +1,14 @@
 """layers.py — archive layers: GeoJSON the person adds to an archive that is not entities, drawn on the Atlas.
 
     add(root, doc, name, attribution="", licence="")   -> {id, name, count, dropped, note, bbox}: takes a FeatureCollection,
-                                                          a Feature or a geometry (a dict, text or bytes); one history step
-    remove(root, id)                                   -> the layer's name; one history step
+                                                          a Feature or a geometry (a dict, text or bytes)
+    remove(root, id)                                   -> the layer's name
     listing(root)                                      -> [{id, name, attribution, licence, count, bbox, kinds}], in the order added
     read(root, id)                                     -> the layer's GeoJSON, or None
 
 A layer is one file, `.hydra/resources/layers/<id>.geojson`, a FeatureCollection in longitude/latitude with its `name`,
 `attribution` and `licence` as members of its own. It lives with the archive's other authored resources, so a
-snapshot records it, the history panel lists it, and it travels inside a `.hydra` file. Nothing here rebuilds: a layer
+git records it, and it travels inside a `.hydra` file. Nothing here rebuilds: a layer
 is not an entry, and no entry reads it.
 
 Every geometry goes through crs.to_lonlat, then shapes.problems: a feature whose geometry fails is dropped (the count
@@ -21,7 +21,6 @@ import re
 from pathlib import Path
 
 from hydra.archive import layout
-from hydra.archive.history import store as history
 from hydra.geo import crs, shapes
 
 LAYERS_DIR = f"{layout.RESOURCES_DIR}/layers"
@@ -119,7 +118,6 @@ def add(root, doc, name, attribution="", licence="") -> dict:
     tmp = f.with_name(f.name + ".part")
     tmp.write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     tmp.replace(f)
-    history.auto(root, f"Layer added: {name}")
     return {"id": lid, "name": name, "attribution": attribution, "licence": licence, "dropped": dropped, "note": note,
             **_meta(body)}
 
@@ -147,7 +145,6 @@ def remove(root, lid: str) -> str:
     if not f or doc is None:
         raise Refused("There is no such layer.")
     f.unlink()
-    history.auto(root, f"Layer removed: {doc.get('name') or lid}")
     return str(doc.get("name") or lid)
 
 

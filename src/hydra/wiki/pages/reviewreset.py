@@ -8,7 +8,6 @@ from pathlib import Path
 from hydra.wiki.pages import reviewqueue
 from hydra.shape import archetypes as A
 from hydra.build import run as build
-from hydra.archive.history import store as history
 from hydra.review import answer as cli, verdicts as vd
 from hydra.universe import build as ubuild, layer
 
@@ -21,7 +20,7 @@ def keys(root) -> list[str]:
 
 
 def reset(root) -> int:
-    """Clear them as one change: the same writes as an answer of "clear", then one rebuild and one history entry."""
+    """Clear them as one change: the same writes as an answer of "clear", then one rebuild."""
     root = Path(root)
     mine = keys(root)
     if not mine:
@@ -40,5 +39,4 @@ def reset(root) -> int:
                 vd.set_verdict(f, x, None)
         build.build_archive(root)
         ubuild.build(root)
-    history.auto(root, f"wiki review: reset {len(mine)} answers")
     return len(mine)

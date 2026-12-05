@@ -7,7 +7,7 @@ Each is one question, `dat-<record id>.<property>`. The answer is a date and the
 
     cards(root)                the open questions, as the Review page's "Dates" cards
     set_date(root, rec, prop, date, state)
-                               write one date onto a record of this archive, as one history step; with no source it
+                               write one date onto a record of this archive; with no source it
                                needs a state (hydra.sources.provenance.STATES, or "approximate" = `_meta.approx: circa`), kept in
                                `_meta.basis` like every other unsourced value (the New entity and quick-change path)
 """
@@ -19,7 +19,7 @@ from pathlib import Path
 from hydra.records import collectionops as ops, entities
 from hydra.sources import provenance
 from hydra.schema import dates, loader as schema, wdprops
-from hydra.archive import collections_io
+from hydra.archive import collections_io, recordindex
 from hydra.review import verdicts as vd
 
 KEY = vd.DATE
@@ -44,13 +44,8 @@ def _has(page: dict, prop: str) -> bool:
 
 
 def _ids(root) -> set:
-    """Every record id the archive's own collections hold (collections_io.find, read once for a whole pass)."""
-    out = set()
-    for name in collections_io.names(root):
-        for r in collections_io.read(collections_io.path(root, name))[0] or []:
-            if isinstance(r, dict) and r.get("id") is not None:
-                out.add(r.get("id"))
-    return out
+    """Every record id the archive's own collections hold, as the files keep them."""
+    return {r["bare"] for r in recordindex.index(root).records()}
 
 
 def _own_rec(root, members, ids: set | None = None) -> str | None:
@@ -116,7 +111,7 @@ def parse(choice: str) -> tuple[str, str]:
 
 
 def set_date(root, rec_id: str, prop: str, date: str, state: str) -> str:
-    """Write `prop` = `date` on the record `rec_id` (this archive's own), one history step."""
+    """Write `prop` = `date` on the record `rec_id` (this archive's own)."""
     root = Path(root)
     if not _DATE.match(date) or dates.bounds(date) is None:
         raise Refused("Give the date as YYYY, YYYY-MM or YYYY-MM-DD.")
@@ -145,8 +140,7 @@ def set_date(root, rec_id: str, prop: str, date: str, state: str) -> str:
     names = props.get("name")
     name = names[0] if isinstance(names, list) and names else rec_id
     try:
-        ops._apply(root, f"Add {label} to {name} [{state}]", [f], lambda: collections_io.write(f, recs, lines), None,
-                   keep_geo=True)
+        ops._apply(root, [f], lambda: collections_io.write(f, recs, lines), keep_geo=True)
     except ops.OpError as e:
         raise Refused(f"{e.why}; {e.do}.") from None
     return f"{label}: {date}"

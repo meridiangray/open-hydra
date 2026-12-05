@@ -7,11 +7,12 @@
 
 `pack` stores everything the archive is made of: `hydra.yaml`, `collections/`,
 `.hydra/` (sources, rules with your decisions, schema,
-resources, history, and the last build in `.hydra/parsed/`) and the universe
+resources, and the last build in `.hydra/parsed/`), the git history as `history.bundle`
+when the archive is a repository (unpack restores it), and the universe
 layer `universe/` when there is one, so the pack can be read at once. `--no-parsed`
 leaves the builds out for a smaller file (`.hydra/parsed/` and `universe/.parsed/`);
 a build regenerates them byte for byte, and hydra builds on the first command
-that needs it. `--no-history` leaves out `.hydra/history/`: a copy to share
+that needs it. `--no-history` leaves out `history.bundle`: a copy to share
 without its past. `hydra-pack.json` names the layers the pack carries
 (`archive`, and `universe` with a universe layer) and each embedded member's
 SHA-256.
@@ -64,7 +65,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
     ap.add_argument("dir", nargs="?", help="the archive (default: the active one, or this folder)")
     ap.add_argument("-o", "--out", help="the .hydra to write (default: <archive name>.hydra here)")
     ap.add_argument("--no-parsed", action="store_true", help="leave out .hydra/parsed/ (the last build)")
-    ap.add_argument("--no-history", action="store_true", help="leave out .hydra/history/ (the snapshots)")
+    ap.add_argument("--no-history", action="store_true", help="leave out history.bundle (the git history)")
     ap.add_argument("--without-packages", action="store_true", help="do not vendor the locked packages into the pack")
     ap.add_argument("--with-ui", action="store_true", help="carry .hydra/ui/ (this archive's reader settings and favorites)")
     ap.add_argument("--compress", action="store_true", help="deflate the text files (smaller, no longer plain bytes in the pack)")

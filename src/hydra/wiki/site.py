@@ -25,6 +25,7 @@ import hashlib
 import html
 import io
 import json
+import logging
 import os
 import re
 import threading
@@ -41,7 +42,8 @@ from hydra.machine import chatconf, secrets, chatstore, packages, packages as pk
 from hydra.build import gencache
 from hydra.schema import loader as hschema
 from hydra.archive import layout, writelock
-from hydra.archive.history import store as history, read, saves as history_saves
+from hydra.archive import vcs, vcsread
+
 from hydra.records import entities
 from hydra.wiki import readers
 from hydra.wiki.configgate import CONFIG_GATE
@@ -87,9 +89,13 @@ def _source_line(p) -> str:
 class Wiki(WikiModel, Frame, EntityPages):
     def render_change(self, L: Links, sid: str) -> str:
         """One change, to review: what it did, and every record it added, corrected or removed, linked."""
+        got = vcsread.log(self.root, sid, 1) if re.fullmatch(r"[0-9a-f]{4,40}", sid or "") else []
+        if not got:
+            return self.frame(L, "No such change", "<h1>No such change</h1>")
+        parent = (got[0]["parents"] or [None])[0]
         try:
-            d = read.describe(self.root, history.resolve(self.root, sid))
-        except SystemExit:
+            d = vcsread.describe(self.root, parent, got[0]["sha"])
+        except (OSError, ValueError, vcsread.VcsError):
             return self.frame(L, "No such change", "<h1>No such change</h1>")
         title = d["message"] or d["headline"]
         out = [f"<h1>{e(title)}</h1>", f"<p class=meta>{e(d['time'][:16].replace('T', ' '))} UTC"
@@ -101,7 +107,14 @@ class Wiki(WikiModel, Frame, EntityPages):
             out.append(f"<p>{e(d['description'])}</p>")
 
         hschema.ensure()
-        parent = (history.snap(self.root, d["sid"])["parents"] or [None])[0]
+
+        def records_at(commit, rel):            # a collection's records as that commit holds them
+            if not commit:
+                return {}
+            try:
+                return vcsread.records(vcsread.blobs(self.root, commit, [rel]).get(rel) or b"") or {}
+            except (OSError, ValueError, vcsread.VcsError):
+                return {}
 
         def end(v):                              # a link value (an id, or a name one page has): that page, else the text
             named = self.names.get(self.name_key(v)) or []
@@ -129,7 +142,7 @@ class Wiki(WikiModel, Frame, EntityPages):
             return "<ul class=changes>" + "".join(f"<li>{say(r, recs.get(r))}</li>" for r in rows[:400]) + "</ul>" + \
                 (f"<p class=meta>and {len(ids) - 400} more.</p>" if len(ids) > 400 else "")
         for c in d["collections"]:
-            now, before = read.records_at(self.root, d["sid"], c["path"]), read.records_at(self.root, parent, c["path"])
+            now, before = records_at(d["sid"], c["path"]), records_at(parent, c["path"])
             out.append(f"<h2>{e(c['name'])}</h2>")
             for key, label, recs in (("added", "Added", now), ("changed", "Corrected", now), ("removed", "Removed", before)):
                 if c[key]:
@@ -368,61 +381,13 @@ class Wiki(WikiModel, Frame, EntityPages):
         return self.frame(L, "Officeholders", f"<h1>Officeholders</h1>{ld.current(self, L, limit=10 ** 6)}")
 
     def render_changes(self, L: Links) -> str:
-        try:
-            saves = history_saves.saves(self.root, 60) if history.enabled(self.root) else []
-        except (SystemExit, OSError, ValueError, KeyError):
-            saves = []
-        if any(not s.get("unsaved") for s in saves):
-            return self.render_saves(L, saves)
         rows = ld.changes(self, 60)
         items = "".join(f"<tr><td class=meta>{e(d['time'][:10])}</td><td><a href='{L.change(d['sid'])}'>"
                         f"{e(d['message'] or d['headline'])}</a>"
                         + (f"<div class=meta>{e(d['headline'])}</div>" if d["message"] else "")
                         + f"</td><td class=meta>{e(ld._who(d))}</td></tr>" for d in rows)
-        items = items
         return self.frame(L, "History", f"<h1>History</h1>{self.upkeep(L, 'History')}<table class=wikitable><tr><th>Date</th><th>Change</th>"
                                         f"<th>By</th></tr>{items}</table>")
-
-    def render_saves(self, L: Links, saves: list) -> str:
-        """Recent Changes once there are saves: each save a row (message, author, date, signed mark) with the
-        steps since the one before it folded underneath; the steps not saved yet fold at the top."""
-        cache = self.__dict__.setdefault("_described", {})
-
-        def desc(sid):
-            if sid not in cache:
-                try:
-                    cache[sid] = read.describe(self.root, sid)
-                except (SystemExit, OSError, ValueError, KeyError):
-                    cache[sid] = None
-            return cache[sid]
-
-        def steps(rows):
-            li = []
-            for st in rows:
-                d = desc(st["id"])
-                if d and (d["collections"] or d["published"] or d["decisions"] or d["settings"] or d["message"]):
-                    li.append(f"<tr><td class=meta>{e(d['time'][:16].replace('T', ' '))}</td><td><a href='{L.change(d['sid'])}'>"
-                              f"{e(d['message'] or d['headline'])}</a></td><td class=meta>{e(ld._who(d))}</td></tr>")
-            return "<table class=wikitable>" + "".join(li) + "</table>" if li else ""
-        out = []
-        for sv in saves:
-            fold = steps(sv["steps"])
-            if sv.get("unsaved"):
-                if fold:
-                    out.append(f"<details class=unsaved><summary>Not saved</summary>{fold}</details>")
-                continue
-            d = desc(sv["id"])
-            if not d:
-                continue
-            mark = {"verified": "signed", "bad": "signature does not match", "no verifier": "signed, not checked"}.get(sv["verified"], "")
-            more = f"<div class=meta>{e(d['description'])}</div>" if d["description"] else ""
-            out.append(f"<tr><td class=meta>{e(d['time'][:10])}</td><td><a href='{L.change(d['sid'])}'>{e(d['message'])}</a>{more}"
-                       + (f"<details><summary class=meta>Steps</summary>{fold}</details>" if fold else "")
-                       + f"</td><td class=meta>{e(ld._who(d))}</td><td class=meta>{e(mark)}</td></tr>")
-        table = ("<table class=wikitable><tr><th>Date</th><th>Save</th><th>By</th><th></th></tr>" + "".join(
-            r for r in out if r.startswith("<tr")) + "</table>")
-        head = "".join(r for r in out if r.startswith("<details"))
-        return self.frame(L, "History", f"<h1>History</h1>{self.upkeep(L, 'History')}{head}{table}")
 
     def render_home(self, L: Links) -> str:
         """The front door: what the archive is, a search box, ways in, people, a featured entry, what's new.
@@ -693,6 +658,19 @@ WARM_ENTITIES = 60              # how many of them the idle warm-up draws (an en
 PAGE_CACHE_MAX = 800            # entity pages kept drawn: about 75 KB each on the mapsaud demo (60 MB for 800), warmed while idle
 
 
+log = logging.getLogger(__name__)
+SWEEP_EVERY = 30.0      # seconds between idle sweeps; a sweep commits what was edited once nothing was written for 60 s
+
+
+def _sweeper(root, stop) -> None:
+    """The idle sweep: until `stop` is set, every SWEEP_EVERY seconds commit the archive's edits if it has gone quiet."""
+    while not stop.wait(SWEEP_EVERY):
+        try:
+            vcs.sweep(root, idle=60.0, author="wiki")
+        except Exception as exc:                  # a failed sweep is logged and tried again, never what stops the wiki
+            log.warning("idle sweep failed: %s", exc)
+
+
 def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = None, writable: bool = True, build: bool = True):
     """The live wiki. `writable`: the Review page may record decisions (POST /review/answer), each one
     rebuilding the archive and its pages before the next request reads them."""
@@ -743,6 +721,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
             warm_up(served[0])
 
     jobs: list = []
+    unread: dict = {}                                # why and when the newest build could not be read; empty while it reads
 
     def review_jobs():                               # the Review page's answers: written at once, rebuilt behind the reader
         if not jobs:
@@ -761,8 +740,14 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                 with lock:
                     if gen != wiki.generation:
                         reload()
-        except (Exception, SystemExit):              # a build that cannot be read now: the wiki serves the one it has
-            return
+            unread.clear()                           # a build read again: the line goes
+        except (Exception, SystemExit) as e:         # a build that cannot be read now: the wiki serves the one it has, and says so
+            unread["why"] = str(e) or type(e).__name__
+            unread["at"] = unread.get("at") or time.strftime("%H:%M")
+
+    def unread_line() -> bytes:
+        return (f"<div style='background:var(--panel);color:var(--ink);border-bottom:1px solid var(--line);padding:6px 14px'>"
+                f"Showing an older build: the newest could not be read ({unread['at']}).</div>").encode()
 
     # warm-up: after the archive opens and after every rebuild, the main pages are drawn ahead of the reader, one at a
     # time and only while no request of theirs is running, so the first visit to a view is served from `kept`. A
@@ -900,6 +885,10 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                 return
             if gzipped and "gzip" not in (self.headers.get("Accept-Encoding") or ""):
                 body, gzipped = gzip.decompress(body), False
+            if unread and body and ctype.startswith("text/html"):
+                if gzipped:
+                    body, gzipped = gzip.decompress(body), False
+                body = re.sub(rb"(<body[^>]*>)", lambda m: m.group(1) + unread_line(), body, count=1)
             self.send_response(code)
             if gzipped:
                 self.send_header("Content-Encoding", "gzip")
@@ -1487,7 +1476,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                     with lock:
                         reload()
                     return reply(200, {"ok": True, **out})
-                if route == "/labelling/new":                     # LV5-N: make an entity (labnew.create), one history step
+                if route == "/labelling/new":                     # LV5-N: make an entity (labnew.create)
                     from hydra.wiki.labels import labnew  # lazy: startup
                     with lock:
                         out = labnew.create(wiki.root, data)
@@ -1579,7 +1568,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                         ac.set_name(root_, data.get("name"))
                         ac.set_header(root_, data.get("title"), data.get("sub"))
                         ac.rebuild(root_)
-                    elif route == "/archive/save":                      # D15: the whole Archive page, one history step
+                    elif route == "/archive/save":                      # D15: the whole Archive page, one commit
                         lg, cd, art = data.get("logo"), data.get("card"), data.get("art")
                         fl = data.get("fields") or {}
                         renamed = fl.get("name") is not None and ac._clean(fl["name"], 80) != ac.read(root_)["name"]
@@ -1590,6 +1579,7 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
                                         art=("clear" if art == "clear" else img("art")) if art else None)
                         if again:                                       # a header alone moves no place: the located places stay
                             ac.rebuild(root_, places_unchanged=not renamed)
+                        vcs.commit(root_, "Archive settings", kind="save", author="wiki")
                     elif route == "/archive/logo":
                         ac.set_logo(root_, img("png") or b"", img("original"))
                     elif route == "/archive/card":
@@ -1734,7 +1724,10 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
     class Server(ThreadingHTTPServer):
         closed = False
 
+        stop = threading.Event()
+
         def server_close(self):                       # the archive's kept values go with its last server
+            self.stop.set()
             super().server_close()
             if not self.closed:
                 self.closed = True
@@ -1751,6 +1744,8 @@ def serve(root, port: int = 8080, host: str = "127.0.0.1", theme: str | None = N
         with lock:
             reload()
     httpd.reload_now = reload_now
+    if writable:
+        threading.Thread(target=_sweeper, args=(root, httpd.stop), daemon=True, name="hydra-sweep").start()
     httpd.current = lambda: wiki
     served.append(httpd.server_port)
     warm_up(httpd.server_port)

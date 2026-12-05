@@ -11,7 +11,7 @@ import pytest
 from hydra.archive import layout
 from hydra.cli import init as hinit
 from hydra.cli import main as cli
-from hydra.geo import bind, fit, query, register, registerdata
+from hydra.geo import countries, bind, fit, query, register, registerdata
 from hydra.review import verdicts as vd
 from hydra.universe import build as ubuild
 
@@ -37,6 +37,9 @@ def reg(tmp_path_factory):
     mp = pytest.MonkeyPatch()
     mp.setenv("HYDRA_REGISTER_DIR", str(home))
     mp.setattr(register, "_STORE", None)
+    adm0 = {e["p"]["key"].split(":", 1)[1].lower(): [e["p"]["name"], *e["p"]["at"]]
+            for e in register.store().layer("adm0").entries if e["p"]["key"].startswith("iso3166:")}
+    mp.setattr(countries, "countries", lambda: adm0)          # the stand-in's countries, as hydra's own table would give them
     yield home
     mp.undo()
 
@@ -65,6 +68,8 @@ def archive(tmp_path, east=True, notes=None, west_docs=("rep",), extra=()):
                          P(f"s{i}", "GeoLink", entity=f"ev{i}", location="geo-el", role="event")]
         recs += list(extra)
         (src / "collections" / "geo.json").write_text(json.dumps(recs), encoding="utf-8")
+        if east:
+            register.store().keep(src, ["iso3166:EL-01"])          # what binding the Place wrote beside it
         assert cli(["build", str(src)]) == 0
         assert cli(["universe", str(src), "build"]) == 0
         _BUILT[key] = src

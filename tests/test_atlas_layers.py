@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from hydra.archive.history import store as history
 from hydra.cli import init as hinit
 from hydra.geo import atlas, crs, layers, mvt, register, registerdata
 from hydra.wiki import site
@@ -68,15 +67,12 @@ def test_a_projection_hydra_cannot_convert_or_an_empty_result_is_refused_with_th
     assert issubclass(crs.CRSError, ValueError)
 
 
-def test_a_layer_is_a_history_step_and_removing_it_is_another(root):
+def test_a_layer_is_added_and_removed(root):
     layers.add(root, fc({"type": "Point", "coordinates": [1, 2]}), "Wells")
     layers.add(root, fc({"type": "Point", "coordinates": [3, 4]}), "Wells 2")
     with pytest.raises(layers.Refused, match="already"):
         layers.add(root, fc({"type": "Point", "coordinates": [3, 4]}), "wells")
-    msgs = [s["message"] for s in history.log(root, limit=4)]
-    assert msgs[:2] == ["Layer added: Wells 2", "Layer added: Wells"]
     assert layers.remove(root, "wells") == "Wells"
-    assert history.log(root, limit=1)[0]["message"] == "Layer removed: Wells"
     assert [x["id"] for x in layers.listing(root)] == ["wells-2"] and layers.read(root, "wells") is None
     with pytest.raises(layers.Refused):
         layers.remove(root, "../hydra")

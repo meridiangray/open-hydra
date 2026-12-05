@@ -153,15 +153,18 @@
      pulsing, skipped (no text) grey, redacted hatched, escalated outlined. Scrolls sideways inside the row when long. */
   var HS = function (n) { return n >= 11 ? 5 : n >= 7 ? 4 : n >= 4 ? 3 : n >= 2 ? 2 : 1; };
   var HW = {todo: 'Todo', doing: 'Doing', empty: 'Skipped', redacted: 'Redacted', escalated: 'Escalated'};
+  var RW = {partial: 'Partial', mostly: 'Mostly', entire: 'Entire'};   // redaction levels, as Apollo's run view names them
   function heat(pages) {
     if (!pages || !pages.length) return '';
     var seen = {}, cells = pages.map(function (p) {
-      var st = p[1], n = p[2], c = st === 'done' || st === 'escalated' ? (n ? 's' + HS(n) : 'z') : st === 'empty' ? 'skip' : (HW[st] ? st : 'todo');
-      seen[c === 'z' ? 'z' : /^s\d$/.test(c) ? 's' : c] = 1; if (st === 'escalated') seen.esc = 1;
-      return '<i class="' + c + (st === 'escalated' ? ' esc' : '') + '" title="p. ' + p[0] + (HW[st] ? ' · ' + HW[st] : '') + (st === 'done' || st === 'escalated' ? ' · ' + n + ' records' : '') + '"></i>';
+      var st = p[1], n = p[2], red = RW[p[3]] ? p[3] : '', c = st === 'done' || st === 'escalated' ? (n ? 's' + HS(n) : 'z') : st === 'empty' || st === 'redacted' ? 'skip' : (HW[st] ? st : 'todo');
+      seen[c === 'z' ? 'z' : /^s\d$/.test(c) ? 's' : c] = 1; if (st === 'escalated') seen.esc = 1; if (red) seen['rd-' + red] = 1;
+      return '<i class="' + c + (st === 'escalated' ? ' esc' : '') + '" title="p. ' + p[0] + (HW[st] ? ' · ' + HW[st] : '') + (st === 'done' || st === 'escalated' ? ' · ' + n + ' records' : '') +
+        (red ? ' · ' + RW[red] + ' redaction' : '') + '">' + (red ? '<b class="rd ' + red + (n ? ' on' : '') + '"></b>' : '') + '</i>';
     }).join('');
     var lg = [['s', '<span class=tqh-sw><i class=s1></i><i class=s3></i><i class=s5></i></span>Records'], ['z', '<i class=z></i>None'], ['todo', '<i class=todo></i>Todo'],
-      ['doing', '<i class=doing></i>Doing'], ['skip', '<i class=skip></i>Skipped'], ['redacted', '<i class=redacted></i>Redacted'], ['esc', '<i class="s3 esc"></i>Escalated']]
+      ['doing', '<i class=doing></i>Doing'], ['skip', '<i class=skip></i>Skipped'], ['rd-partial', '<i class=lh><b class="rd partial"></b></i>Partial'],
+      ['rd-mostly', '<i class=lh><b class="rd mostly"></b></i>Mostly'], ['rd-entire', '<i class=lh><b class="rd entire"></b></i>Entire'], ['esc', '<i class="s3 esc"></i>Escalated']]
       .filter(function (x) { return seen[x[0]]; }).map(function (x) { return '<span>' + x[1] + '</span>'; }).join('');
     return '<div class=tqh><div class=tqh-row role=img aria-label="Pages ' + pages[0][0] + '–' + pages[pages.length - 1][0] + '">' + cells + '</div>' +
       '<div class=tqh-lg><span class=tqh-pp>pp. ' + pages[0][0] + '–' + pages[pages.length - 1][0] + '</span>' + lg + '</div></div>';

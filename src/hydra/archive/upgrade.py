@@ -2,11 +2,12 @@
 
     plan(root)            [(what, apply)] the changes the move makes to this archive, in order; [] when there are none
     run(root, confirm)    the plan's words; with `confirm`, every change is made, recorded in `.hydra/upgraded.json`,
-                          one history step taken and the archive and its universe built again, under the write lock
-                          (writelock.Busy while another writer holds it). Refuses (1, nothing changed) while history
-                          has unsaved changes; the preview also says when another writer holds the lock
-                          (refusal(root) says which). On a format-4 archive whose last build is older than its files
-                          (a history restore, an edit since), the archive is built first (derived files only): the
+                          one commit made and the archive and its universe built again, under the write lock
+                          (writelock.Busy while another writer holds it). Edits not yet committed are committed
+                          first ("Edits before upgrade"); the old snapshot store (`.hydra/history/` and the `history:`
+                          key of hydra.yaml) is removed once the repository has its first commit. The preview also
+                          says when another writer holds the lock (refusal(root) says which). On a format-4 archive
+                          whose last build is older than its files (an edit since), the archive is built first (derived files only): the
                           in-format steps judge by that build; with none to make, nothing changes
     reminted(root)        {old id: minted id} the re-mint step moved (`.hydra/reminted.json`); {} when none
     upgraded(root)        {format: what the move to it did} (`.hydra/upgraded.json`); {} when none
@@ -62,13 +63,15 @@ What format 3 changed (hydra-docs/docs/notes/format-3.md), still made on a forma
                                        the re-key steps, and needs a universe build to judge by
 
 Nothing is lost: a file hydra cannot place is left where it is and named. `format:` is written last, so an
-interrupted upgrade runs again. History snapshots taken before the move keep the old keys: restoring a whole one brings
-back its `format: 3` with them, and `hydra-ctl upgrade` moves it again."""
+interrupted upgrade runs again."""
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+import os
 import re
+import shutil
+import stat
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -78,8 +81,7 @@ from hydra.api import mint
 from hydra.enrich import suggeststate
 from hydra.media import migrate
 from hydra.records import entities, ingest, stubs
-from hydra.archive import collections_io, layout, manifest, resources, writelock
-from hydra.archive.history import store as history
+from hydra.archive import collections_io, layout, manifest, resources, vcs, vcsread, writelock
 from hydra.build import freshness, run as build
 from hydra.review import decide, ids, verdicts as vd
 from hydra.schema import keys as hkeys, wdlayer
@@ -207,7 +209,7 @@ def _rename_schemas(root: Path) -> None:
         text = f.read_bytes().decode("utf-8")                # bytes, so a file's own line endings (CRLF) stay
         for old, new in ingest.SCHEMA_RENAMES.items():
             text = re.sub(r'("schema"\s*:\s*)"%s"' % re.escape(old), rf'\1"{new}"', text)
-        f.write_bytes(text.encode("utf-8"))
+        collections_io.restore(f, text.encode("utf-8"))
 
 
 # ---- ids with a renamed code (mint.LEGACY: GeoLink `sit-` -> `geo-`) ----------------------------------------------
@@ -387,7 +389,7 @@ def _rekey(root: Path, olds: dict[str, str], token: re.Pattern, keep: tuple[str,
         new = token.sub(lambda m: m.group(0) if _other_member(text, m.start()) or _is_key(text, m.start(), spaces)
                         else olds.get(m.group(0), m.group(0)), text)
         if new != text:
-            f.write_bytes(new.encode("utf-8"))
+            collections_io.restore(f, new.encode("utf-8"))
     _rebase(root, moved)
 
 
@@ -644,7 +646,7 @@ def _format4(root: Path, done: dict) -> list[tuple[str, object]]:
 
 
 def _in_format(root: Path) -> list[tuple[str, object, str]]:
-    """[(what, apply, history title)]: the in-format changes, each with the words of its history step."""
+    """[(what, apply, commit title)]: the in-format changes, each with the words of its commit."""
     out: list[tuple[str, object, str]] = []
     found = _old_schema_files(root)
     if found:
@@ -676,6 +678,10 @@ def plan(root, done: dict | None = None) -> list[tuple[str, object]]:
     root = Path(root)
     done = {} if done is None else done
     steps: list[tuple[str, object]] = []
+    if not vcsread.is_repo(root):                      # first, so the commit after the steps shows what they changed
+        steps.append(("the archive becomes a git repository (.git, .gitignore, .gitattributes)", lambda: vcs.init(root)))
+    steps += _git_rules(root)
+    steps += _old_store(root, first=not vcsread.is_repo(root))
     if (root / layout.OLD_COLLECTIONS_MANIFEST).is_file():
         n = len(_manifest_prefixes(root))
         steps.append((f"{layout.OLD_COLLECTIONS_MANIFEST}: {n} prefix(es) move to hydra.yaml collections.<name>.prefix; "
@@ -705,6 +711,37 @@ def _list(r) -> list:
     return r if isinstance(r, list) else []
 
 
+def _git_rules(root: Path) -> list[tuple[str, object]]:
+    """An existing repository whose `.gitignore` / `.gitattributes` are older than today's: brought up to date, index too."""
+    if not vcsread.is_repo(root) or vcs.rules_current(root):
+        return []
+    return [("git's rules are brought up to date (.gitignore, .gitattributes: media through Git LFS, the merge rules, "
+             "derived files untracked)", lambda: vcs.refresh(root))]
+
+
+def _old_store(root: Path, first: bool = False) -> list[tuple[str, object]]:
+    """The old snapshot store's removal: its folder and the `history:` key of hydra.yaml. Only once the repository has
+    its first commit (`first`: the plan's own step makes it before these run)."""
+    if not (first or vcsread.head(root)):
+        return []
+    out: list[tuple[str, object]] = []
+    old = root / layout.HISTORY_DIR
+    if old.is_dir():
+        out.append((f"{layout.HISTORY_DIR}/ (the old snapshot store) is removed; git holds the history now",
+                    lambda: _remove_tree(old)))
+    if "history" in manifest.read(root):
+        out.append(("hydra.yaml: the `history:` key (the old snapshot store's switch) is removed",
+                    lambda: manifest.drop_top(manifest.path(root), "history")))
+    return out
+
+
+def _remove_tree(d: Path) -> None:
+    def clear(fn, p, *_):
+        os.chmod(p, stat.S_IWRITE)
+        fn(p)
+    shutil.rmtree(d, onexc=clear)
+
+
 def _writer(root: Path) -> str | None:
     """Another process writing this archive now, in words, or None."""
     if writelock.held(root) or not (w := writelock.status(root)):
@@ -713,24 +750,19 @@ def _writer(root: Path) -> str | None:
 
 
 def _unsaved(root: Path) -> bool:
-    """Changes not saved in history: the upgrade's own history step would fold them in, past telling apart."""
-    return bool(history.enabled(root) and history.head(root)[1] and history.dirty(root))
-
-
-UNSAVED = "the archive has changes not saved in history; save or discard them first, then upgrade"
+    """Changes not committed: the upgrade commits them first, so its own commit holds only what it changed."""
+    return bool(vcsread.is_repo(root) and vcsread.head(root) and vcsread.dirty(root))
 
 
 def refusal(root) -> str | None:
     """Why `run` will not change this archive now, or None."""
-    root = Path(root)
-    return _writer(root) or (UNSAVED if _unsaved(root) else None)
+    return _writer(Path(root))
 
 
 def _build_behind(root: Path) -> bool:
     """The in-format steps judge by the last build (its computed Hs, the stores on them, its review rows): one older
-    than the archive's files (a history restore, an edit since) would have them judge another archive, so it is built
-    again first (derived files only). Not while another process writes or history has unsaved changes (the run is
-    refused then). -> whether it built."""
+    than the archive's files (an edit since) would have them judge another archive, so it is built
+    again first (derived files only). Not while another process writes (the run is refused then). -> whether it built."""
     if freshness.up_to_date(root) or refusal(root):
         return False
     try:
@@ -760,7 +792,10 @@ def run(root, confirm: bool, say=print) -> int:
     if current:
         built = _build_behind(root)
         fixes = _in_format(root)
-        steps, titles = [(w, a) for w, a, _ in fixes], "; ".join(t for _, _, t in fixes)
+        rules, old = _git_rules(root), _old_store(root)
+        steps = [(w, a) for w, a, _ in fixes] + rules + old
+        titles = "; ".join([t for _, _, t in fixes] + (["Git rules brought up to date"] if rules else [])
+                           + (["Remove the old snapshot store"] if old else []))
         if not steps:
             say(f"{root} is already format {got}; nothing to do")
             return 0
@@ -770,27 +805,28 @@ def run(root, confirm: bool, say=print) -> int:
     else:
         steps = plan(root, done)
         say(f"Upgrading {root} from format {got if got is not None else '(unstamped)'} to {layout.FORMAT_VERSION}:")
+    if _unsaved(root):
+        say("  - the edits not yet committed are committed first (\"Edits before upgrade\")")
     for what, _ in steps:
         say(f"  - {what}")
     if not confirm:
         if why := refusal(root):
             say(f"Not now: {why}. Nothing changed.")
             return 1
-        say("Nothing changed. Run again with --confirm to make these changes as one history step"
+        say("Nothing changed. Run again with --confirm to make these changes"
             + ("." if current else ", then build the archive and its universe again."))
         return 0
     left = []
     with writelock.hold(root, "upgrade", wait=0):           # another writer holds the archive: Busy, nothing changed
         if _unsaved(root):                                  # looked at under the lock, so no writer slips in between
-            say(f"Not now: {UNSAVED}. Nothing changed.")
-            return 1
+            vcs.commit(root, "Edits before upgrade", kind="edits", author="hydra-ctl")
         for _, apply in steps:
             left += _list(apply())
         if not current:
             _record(root, layout.FORMAT_VERSION, done)
-        sid = history.auto(root, titles if current else f"Upgrade to format {layout.FORMAT_VERSION}")
+        sid = vcs.commit(root, (titles if current else f"Upgrade to format {layout.FORMAT_VERSION}") or "Update", kind="upgrade")
         rebuilt = not current and _rebuild(root)
-    say(("Updated" if current else f"Upgraded to format {layout.FORMAT_VERSION}") + (f" (history step {sid[:12]})" if sid else "") + ".")
+    say(("Updated" if current else f"Upgraded to format {layout.FORMAT_VERSION}") + (f" (commit {sid[:12]})" if sid else "") + ".")
     if done:
         media_ = done.get("media") or {}
         say(f"  {len(done.get('keys') or {})} key(s) re-keyed in {len(done.get('files') or [])} file(s); "

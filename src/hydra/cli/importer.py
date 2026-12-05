@@ -38,7 +38,7 @@ from pathlib import Path
 from hydra.build import run as build
 from hydra.records import importmap
 from hydra.schema import loader as schema
-from hydra.archive import layout, resources, manifest
+from hydra.archive import collections_io, layout, resources, manifest
 from hydra.cli import style
 from hydra.cli.export import FORMATS, NAME_PROPS
 from hydra.records.ingest import FTM_RENAMES, parse_records, raw_records
@@ -156,7 +156,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
     if a.format in ("ftm", "hydra-ftm"):
         if not src.is_file():
             raise SystemExit(f"hydra: {src} is not a file")
-        text = src.read_text(encoding="utf-8")
+        text = src.read_bytes().decode("utf-8")      # kept byte for byte
         try:
             n = len(parse_records(text))
         except (json.JSONDecodeError, AttributeError) as e:
@@ -178,10 +178,9 @@ def main(argv: list[str] | None = None, say=print) -> int:
         n = len(recs)
         text = json.dumps(recs, indent=1, ensure_ascii=False) + "\n"
     for f in there:
-        f.unlink()
-    cdir.mkdir(parents=True, exist_ok=True)
-    (cdir / f"{name}.json").write_text(text, encoding="utf-8")
-    manifest.pin_prefix(root, name)                    # the ids this collection gets are fixed with its first write
+        collections_io.restore(f, None)
+    collections_io.restore(cdir / f"{name}.json", text.encode("utf-8"))
+    manifest.pin_prefix(root, name)                  # the ids this collection gets are fixed with its first write
     say(f"{style.verb('Imported')} {style.name(src.name)} as collection {style.name(name)}: "
         f"{n:,} {'record' if n == 1 else 'records'}"
         + "".join(f", {v} {k} left out" for k, v in skipped.items() if v))

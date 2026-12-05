@@ -1,5 +1,6 @@
 """The Symbology panes (wiki/look/symrules.py): each rule file's declared keys cover what its loader reads, the one writer
 round-trips for every group, Override writes the archive's own file, Revert restores it, and the lint reports unknown keys."""
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -170,18 +171,50 @@ def test_atlas_point_over_the_package(tmp_path, monkeypatch):
     assert pane["src"]["tag"] == "Archive" and pane["src"]["act"] == "reset" and pane["binds"] == "role seat"
 
 
-def test_revert_puts_the_file_back_from_the_history(tmp_path):
-    from hydra.archive.history import store
+def git(root, *args):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+                          cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit(root, msg):
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "--allow-empty", "-m", msg)
+
+
+def test_revert_puts_the_file_back_from_the_last_commit_that_touched_it(tmp_path):
     root = dynasty(tmp_path)
-    store.snapshot(root, "before", auto=True)
+    git(root, "init", "-q")
+    commit(root, "before")
     symrules.set_(root, "badges", "minister", "tip", "Ran a ministry")
+    commit(root, "ministry tip")
     assert yml(root, layout.BADGES)["minister"]["tip"] == "Ran a ministry"
-    assert symrules.last_change(root, layout.BADGES)["said"].endswith("tip")
+    assert symrules.last_change(root, layout.BADGES)["said"] == "ministry tip"
     symrules.set_(root, "badges", "minister", "tip", "Ran it twice")
-    symrules.revert(root, "badges")                                                  # back to before the last change
+    commit(root, "twice")
+    symrules.revert(root, "badges")                                                  # back to before the last commit that touched it
     assert yml(root, layout.BADGES)["minister"]["tip"] == "Ran a ministry"
-    symrules.revert(root, "badges")                                                  # the revert is itself the last change: it is undone
+    commit(root, "revert")
+    symrules.revert(root, "badges")                                                  # the revert commit is the last one: it is undone
     assert yml(root, layout.BADGES)["minister"]["tip"] == "Ran it twice"
+
+
+def test_revert_without_a_repository_has_nothing_to_revert(tmp_path):
+    root = dynasty(tmp_path)
+    with pytest.raises(ValueError, match="nothing to revert"):
+        symrules.revert(root, "badges")
+
+
+def test_revert_says_when_the_history_could_not_be_read(tmp_path, monkeypatch):
+    root = dynasty(tmp_path)
+    git(root, "init", "-q")
+    commit(root, "before")
+    with pytest.raises(ValueError, match="nothing to revert"):                       # read fine, no commit touched it
+        symrules.revert(root, "badges")
+    def broken(*a, **k):
+        raise OSError("history is locked")
+    monkeypatch.setattr(symrules.vcsread, "log", broken)
+    with pytest.raises(ValueError, match="could not read the history.*locked"):
+        symrules.revert(root, "badges")
 
 
 # ---- the model

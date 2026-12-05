@@ -95,17 +95,16 @@ def test_every_page_carries_the_zoom_script(tmp_path):
 
 def test_a_collection_has_the_folder_until_an_icon_is_set_and_it_is_kept(tmp_path):
     from hydra.archive import collmeta
-    from hydra.archive.history import store as history
+    from hydra.archive import vcsread
     from hydra.wiki.pages import collectionact as A
     root, w, L = _wiki(tmp_path)
     assert next(c for c in collectionpage.model(w, L) if c["name"] == "dyn")["icon"] == "tabler:folder"
     assert collmeta.collection_icon(root, "dyn") == "tabler:folder" and "cl-ico" in w.render_collections(L)
-    was = history.head(root)
     out = A.act(root, {"op": "icon", "collection": "dyn", "value": "tabler:crown"})
     assert out["said"] == "Icon: tabler:crown" and "icon: tabler:crown" in (root / "hydra.yaml").read_text(encoding="utf-8")
     assert collmeta.collection_icon(root, "dyn") == "tabler:crown"
     assert next(c for c in collectionpage.model(site.Wiki(root), L) if c["name"] == "dyn")["icon"] == "tabler:crown"   # a reload
-    assert not history.enabled(root) or history.head(root) != was                   # one history step
+    assert "hydra.yaml" in vcsread.dirty(root)                                      # git sees the change
     A.act(root, {"op": "icon", "collection": "dyn", "value": ""})
     assert collmeta.collection_icon(root, "dyn") == "tabler:folder"
 

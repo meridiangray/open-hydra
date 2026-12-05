@@ -3,7 +3,7 @@ import json
 
 from _paths import HYDRA  # noqa: F401
 from hydra.sources import citations, pagelabels
-from hydra.archive import layout
+from hydra.archive import layout, recordindex
 from hydra.cli import citepages
 
 
@@ -49,6 +49,7 @@ def _archive(tmp_path, rows):
     f.parent.mkdir(parents=True)
     (tmp_path / layout.MANIFEST).write_text(f"name: t\nformat: {layout.FORMAT_VERSION}\n", encoding="utf-8")
     f.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    recordindex.rebuild(tmp_path)
     return tmp_path
 
 

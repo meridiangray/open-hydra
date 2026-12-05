@@ -17,7 +17,7 @@ archive and universe; "new" is the last candidate).
     probe(root, body, enricher, fetchers=None) -> {raw, mapped, ...}: the one call that may use the network
     enrichers(root)                    -> [{id, label, tip, needs, source}]
     apply(root, body, id, picks)       -> {tool, args}: the existing operation that writes it (writes nothing)
-    dismiss(root, body, id)            -> a Merge is Review's "Different", a Classify the archetype's "No", else `sug-<body>.<id>: rejected` (one history step)
+    dismiss(root, body, id)            -> a Merge is Review's "Different", a Classify the archetype's "No", else `sug-<body>.<id>: rejected`
 
     run(root, tool, args)              -> what the operation wrote, for the tools in LOCAL (below)
 
@@ -46,8 +46,7 @@ from hydra.build import gencache
 from hydra.records import articles, entities
 from hydra.sources import citations, provenance
 from hydra.schema import loader as schema
-from hydra.archive import collections_io, layout, resources, writelock
-from hydra.archive.history import store as history
+from hydra.archive import collections_io, layout, recordindex, resources, upstream, writelock
 from hydra import text as text_mod
 from hydra.api import edits, sources
 from hydra.api.errors import IngestError
@@ -476,14 +475,8 @@ def _families(root: Path) -> dict[str, str]:
     """{record id: its run's collection family}: a page-flow run writes `<run>-actors`, `<run>-bodies`, ...; the part
     of the source one run read is what a short form falls back to when its page names no candidate (its chapter)."""
     out = {}
-    try:
-        for name in collections_io.names(root):
-            fam = name.rsplit("-", 1)[0] if "-" in name else name
-            for r in collections_io.read(collections_io.path(root, name))[0] or []:
-                if isinstance(r, dict) and r.get("id"):
-                    out.setdefault(str(r["id"]).split(":", 1)[-1], fam)
-    except (OSError, ValueError):
-        return out
+    for r in recordindex.index(root).records():
+        out.setdefault(r["bare"].split(":", 1)[-1], r["collection"].rsplit("-", 1)[0])
     return out
 
 
@@ -796,7 +789,7 @@ def dismiss(root, body: str, sid: str) -> dict:
     """Say no to a suggestion, in the one place the question is kept. A Merge is recorded as Review's "Different
     entities" (`review.decide.answer` reject), a Classify as the archetype's "No" (`archetypes.decide`); a note
     in MADE tells Reset which decisions came from here. Any other suggestion is `sug-<body>.<id>: rejected` in
-    verdicts.yaml, so it is not offered again. One history step; Reset brings it back."""
+    verdicts.yaml, so it is not offered again. Reset brings it back."""
     root = Path(root)
     page, found = _all(root, body, sid.startswith(suggestion_id("places") + "."))
     s = next((x for x in found if x["id"] == sid), None)
@@ -805,19 +798,17 @@ def dismiss(root, body: str, sid: str) -> dict:
     args = (s.get("apply") or {}).get("args") or {}
     if s["kind"] == "merge" and args.get("id"):
         _keep_made(root, page["body"], sid, {"kind": "merge", "key": args["id"]})
-        decide.answer(root, args["id"], "reject")           # rebuilds, and takes the history step
+        decide.answer(root, args["id"], "reject")           # rebuilds
         return {"dismissed": sid, "key": args["id"], "written": "rejected"}
     if (s.get("apply") or {}).get("tool") == "archetypes.decide":
         entities.keep(root, page["body"], by="dismiss")
         archetypes.decide(root, page["body"], args["archetype"], "no")
         _keep_made(root, page["body"], sid, {"kind": "archetype", "archetype": args["archetype"]})
-        history.auto(root, f"dismiss suggestion {sid} on {page['title']}")
         _CACHE.clear()
         return {"dismissed": sid, "key": KEY + archetypes.KEY + page["body"], "written": f"{args['archetype']}: no"}
     entities.keep(root, page["body"], by="dismiss")
     key = dismissal_key(page["body"], sid)
     line = vd.set_verdict(root / layout.VERDICTS, key, "rejected")
-    history.auto(root, f"dismiss suggestion {sid} on {page['title']}")
     return {"dismissed": sid, "key": key, "written": line}
 
 
@@ -945,7 +936,6 @@ def perform(root, body: str, sid: str, tool: str, args: dict, runner, by: str = 
         return out
     got = _read_probe(root, s["rule"], page["body"]) or {}
     row = enrichlog.append(root, page["body"], s["rule"], s["label"], _source(s["rule"], got.get("mapped") or {}, args), wrote, who=by)
-    history.auto(root, f"{s['label']} added to {page['title']}", who="enrich")
     _CACHE.clear()
     return out
 
@@ -985,7 +975,7 @@ def probe(root, body: str, enricher: str, fetchers: dict | None = None, refresh:
         kept = {"enricher": enricher, "request": request, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "raw": src(page, {**request, "root": str(root)})}       # the network call: outside the write lock
     if fresh:
-        with writelock.hold(root), history.hold(root, f"probe {enricher} on {page['title']}", "probe"):   # H table: a write, one step
+        with writelock.hold(root):                                      # H table: a write
             entities.keep(root, page["body"], by="probe")
     old_mapped = kept.get("mapped")
     kept["mapped"] = MAPPERS[e["source"]](root, page, kept["raw"])
@@ -1001,7 +991,7 @@ def probe(root, body: str, enricher: str, fetchers: dict | None = None, refresh:
 
 def _src_wikidata(page: dict, req: dict) -> dict:
     q = _qid(page)
-    return {"qid": q, "items": api.fetch([q], Path(req["root"]) / layout.CACHE_DIR / "wikidata")}
+    return {"qid": q, "items": api.fetch([q], upstream.folder(req["root"], "wikidata"))}
 
 
 def _p31(*classes: str) -> str:
@@ -1274,7 +1264,6 @@ def _portrait_import(root: Path, a: dict) -> dict:
     hints.set_rule(root, role, dest, {"record": a["record"]}, False, lambda *_: None)
     ubuild.build(root, keep_geo=True)                  # a picture moves no place: the located places stay as built
     _CACHE.clear()
-    history.auto(root, f"portrait for {a['title']}", who="portrait")
     rel = dest.relative_to(root / layout.RESOURCES_DIR).as_posix()
     return {"image": rel, "record": a["record"], "credit": credit,
             "files": [rel] if fresh else [], "rule": {"match": {"record": a["record"]}, "set": {role: rel}}}

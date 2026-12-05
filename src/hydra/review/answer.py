@@ -9,7 +9,7 @@ from pathlib import Path
 from hydra.archive import layout, resources
 from hydra.review import cutoffs, ids
 from hydra.geo import bind
-from hydra.geo.query import GeoError
+from hydra.geo import query as gquery        # the module, not its names: query -> records -> review comes back here mid-import
 from hydra.universe import bridge
 
 _STATUS = {"confirm": "confirmed", "reject": "rejected"}
@@ -37,7 +37,7 @@ def value_for(root: Path, key: str, choice: str):
     if key.startswith("geo-"):
         try:
             return bind.choice_value(root, key, choice)
-        except GeoError as e:
+        except gquery.GeoError as e:
             raise SystemExit(f"hydra: {e}") from None
     if key.startswith("end-"):
         try:

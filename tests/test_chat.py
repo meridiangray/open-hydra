@@ -4,7 +4,6 @@ import json
 import pytest
 
 from hydra.machine import chatstore
-from hydra.archive.history import store as history
 from hydra.wiki import site
 from hydra.wiki.links import Links
 from hydra.wiki.pages import chatreply
@@ -69,15 +68,13 @@ def test_unknown_archive_and_bad_input(tmp_path, cfg):
         chatstore.attach(tmp_path / "never-seen", "abc")
 
 
-def test_attach_copies_the_session_into_the_archive_as_one_step(tmp_path, cfg):
+def test_attach_copies_the_session_into_the_archive(tmp_path, cfg):
     root = dynasty(tmp_path)
     sid = chatstore.append(root, "abc", {"who": "me", "text": "About"})
     chatstore.append(root, "abc", {"who": "reply", "text": "A person."})
     assert chatstore.attached(root, "abc") == []             # nothing is attached without the click
-    before = len(history.log(root))
     rel = chatstore.attach(root, "abc")
     assert rel == f".hydra/chats/{sid}.jsonl"
     lines = (root / rel).read_text(encoding="utf-8").splitlines()
     assert [json.loads(x)["who"] for x in lines] == ["me", "reply"]
     assert chatstore.attached(root, "abc")[0][0] == sid
-    assert len(history.log(root)) in (before, before + 1)

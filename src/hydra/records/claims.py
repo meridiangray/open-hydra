@@ -388,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
     words = list(a.words)
     lead = words.pop(0) if words and resources.names_archive(words[0]) else None
     root = ensure_built(resources.archive(lead, read_only=True))
-    schema.load(root=root)
+    schema.ensure_for(root)
     words, with_sources = sources_mod.take_word(words)        # `claims gid sources`
     kinds, text = query.split(words, a.type)
     distinct = lru_cache(maxsize=None)(lambda sch: frozenset(_distinct(root, sch)))   # once per schema

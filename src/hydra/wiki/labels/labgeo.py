@@ -58,8 +58,8 @@ def _cc(key: str) -> str:
     return m.group(1).lower() if m else ""
 
 
-def _level_of(key: str | None) -> str:
-    lv = aspects._level(key) if key else ""
+def _level_of(root, key: str | None) -> str:
+    lv = aspects._level(root, key) if key else ""
     return {"adm0": "adm0", "adm1": "adm1", "adm2": "adm2", "adm3": "adm3", "settlement": "settlement"}.get(lv, "")
 
 
@@ -103,7 +103,7 @@ def _filled(wiki, p: dict, model, defs: list[dict]) -> dict[str, list[dict]]:
                         continue
                     pg = model.pages.get(f.get("location") or "") or {}
                     key = f.get("key")
-                    lv = _level_of(key) or ("point" if f.get("self") else "address" if pg.get("schema") == "Address" else "site")
+                    lv = _level_of(wiki.root, key) or ("point" if f.get("self") else "address" if pg.get("schema") == "Address" else "site")
                     got.setdefault(f"role:{a['role']}", []).append({
                         "name": "This point" if f.get("self") else f["title"], "level": lv, **({"cc": f["cc"]} if f.get("cc") else {}),
                         **({"key": key} if key else {}), "primary": bool(f.get("primary")),
@@ -480,10 +480,6 @@ def _links(wiki, p: dict, model, conf: dict, held: set[str]) -> list[dict]:
     schema.ensure()
     edges = {s: d["edge"] for s, d in schema.SCHEMA.items() if d.get("edge")}
     seen: dict[str, dict] = {}
-    try:
-        reg = register.store()
-    except register.RegisterError:
-        reg = None
     for r in p.get("relations") or ():
         rule, o, e = conf["reach"].get(r.get("edge")), r.get("other"), edges.get(r.get("edge"))
         if not rule or not o or not e or o not in model.pages:
@@ -500,7 +496,7 @@ def _links(wiki, p: dict, model, conf: dict, held: set[str]) -> list[dict]:
         for loc in spots[:2]:
             pg = model.pages.get(loc) or {}
             key = next((f"{k['ns']}:{k['key']}" for k in pg.get("keys") or () if k.get("ns") in ("iso3166", "geonames", "geoboundaries")), None)
-            lv = _level_of(key) if key else ""
+            lv = _level_of(wiki.root, key) if key else ""
             if pg.get("schema") == "Place":
                 key = key or pg.get("h") or loc
                 lv = lv or "site"
@@ -513,9 +509,9 @@ def _links(wiki, p: dict, model, conf: dict, held: set[str]) -> list[dict]:
             _add(seen, key, name, lv, via, held)
         if not spots:
             for cc in row.get("countries") or ():
-                hit = reg.entry(f"iso3166:{cc.upper()}") if reg else None
-                if hit:
-                    _add(seen, hit["key"], hit["name"], "adm0", via, held, cc)
+                name = aspects._country_name(wiki.root, cc)
+                if name != cc.upper():
+                    _add(seen, f"iso3166:{cc.upper()}", name, "adm0", via, held, cc)
     return sorted(seen.values(), key=lambda x: (-len(x["_via"]), x["name"].casefold()))[:30]
 
 

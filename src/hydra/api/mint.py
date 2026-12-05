@@ -48,7 +48,8 @@ LINKS = {
 # Codes renamed: an id with the old code is still a minted id, nothing new is minted with it, and the
 # upgrade (archive/upgrade.py) re-keys stored ones to the new code, the ten characters after it unchanged.
 LEGACY = {"sit": "geo"}
-SUBPART = ("Page",)                                    # never an id of its own: `<document id>~p3`
+RESERVED = {"clu": "a cluster's id (clusters/layer.py): a judged grouping, never a record, an entity or an H"}   # valid for nothing else
+SUBPART = ("Page",)                                   # never an id of its own: `<document id>~p3`
 ABSTRACT = ("Analyzable", "Interest", "Interval", "Thing", "Value")
 
 CODES = {schema: code for table in (KINDS, LINKS) for code, schemas in table.items() for schema in schemas}

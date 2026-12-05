@@ -9,8 +9,7 @@ import json
 
 import pytest
 
-from hydra.archive import layout, manifest, resources, upgrade
-from hydra.archive.history import store as history
+from hydra.archive import layout, manifest, resources, upgrade, vcs, vcsread
 from hydra.build import run as hbuild
 from hydra.cli import check as check_cli, init as hinit
 from hydra.records import entities
@@ -112,7 +111,8 @@ def as_format3(root):
     hints.write_text((hints.read_text(encoding="utf-8") if hints.is_file() else "")
                      + "\n# portrait: portraits/ann.png\n", encoding="utf-8")
     manifest.set_top(manifest.path(root), "format", 3)
-    history.snapshot(root, "as format 3")
+    vcs.init(root)                                                           # a no-op when the fixture made it
+    vcs.commit(root, "as format 3", kind="edits")
     return ann, bo
 
 
@@ -149,8 +149,27 @@ def test_upgrade_3_to_4_previews_moves_records_and_runs_once(arch):
     assert [e["verb"] for e in table.log(arch)] == ["seeded", "seeded"]
     rec = upgrade.upgraded(arch)["4"]
     assert rec["media"]["moved"] == 1 and rec["logged"] == 2 and rec["keys"]["merge-0123456789abcdef"] == "mrg-0123456789abcdef"
-    assert history.log(arch)[0]["message"] == "Upgrade to format 4"
+    log = vcsread.log(arch)                                                  # the repository the upgrade made
+    assert log[0]["subject"] == "Upgrade to format 4" and log[0]["trailers"]["Kind"] == "upgrade" and log[1]["subject"] == "as format 3"
+    assert not vcsread.dirty(arch)
     assert entities.catalog(arch, build=False).pages                                           # built again
     said = []
     assert upgrade.run(arch, confirm=True, say=said.append) == 0
     assert said == [f"{arch} is already format 4; nothing to do"]
+
+
+def test_upgrade_removes_the_old_history_store_and_its_key(arch):
+    as_format3(arch)
+    old = arch / layout.HISTORY_DIR / "snapshots"
+    old.mkdir(parents=True)
+    (old / "s.json").write_text("{}", encoding="utf-8")
+    manifest.set_top(manifest.path(arch), "history", "off")
+    vcs.commit(arch, "history key", kind="edits")
+    said = []
+    assert upgrade.run(arch, confirm=False, say=said.append) == 0
+    text = " ".join(said)
+    assert f"{layout.HISTORY_DIR}/ (the old snapshot store) is removed" in text and "the `history:` key" in text
+    assert (old / "s.json").is_file()                                                          # the preview removes nothing
+    assert upgrade.run(arch, confirm=True, say=lambda *_: None) == 0
+    assert not (arch / layout.HISTORY_DIR).exists() and "history" not in manifest.read(arch)
+    assert vcsread.is_repo(arch) and not [f for f in vcsread.dirty(arch)]

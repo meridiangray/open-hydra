@@ -19,7 +19,7 @@ from hydra.shape import archetypes as A
 from hydra.machine import packages
 from hydra.schema import dates, kinship, loader as schema
 from hydra.archive import collmeta, layout, resources, yamlcache
-from hydra.records.collectionops import (COLLECTION_VIEWS, ViewError, _COUNTS, _count, _manifest, _resolve_focus,  # noqa: F401  (moved to collectionops; kept here)
+from hydra.records.collectionops import (COLLECTION_VIEWS, ViewError, _manifest, _resolve_focus,  # noqa: F401  (moved to collectionops; kept here)
                                  collections_overview, set_collection_views)
 from hydra.review import cutoffs
 from hydra.shape import rules

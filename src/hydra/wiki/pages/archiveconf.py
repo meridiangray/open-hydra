@@ -8,7 +8,7 @@
     set_card         .hydra/resources/brand/header-card.<ext> + `header_card:`  (the front page's header box)
     add_photo        .hydra/resources/media/<hash>.<ext>, linked to an entity   (the infobox's picture)
 
-Each writer checks the upload, writes, then takes one history step. The wiki config goes in
+Each writer checks the upload and writes. The wiki config goes in
 `universe/wiki.yaml`, the layer that is read over every member's own `wiki.yaml`.
 Nothing here rebuilds: the caller does (`rebuild`), once, after the write.
 """
@@ -23,7 +23,6 @@ from hydra import media
 from hydra.build import run as build
 from hydra.schema import loader as hschema
 from hydra.archive import layout, manifest
-from hydra.archive.history import store as history
 from hydra.shape import hints
 from hydra.shape.rules import flow
 from hydra.universe import build as ubuild
@@ -240,8 +239,6 @@ def set_name(root, name: str, step: bool = True) -> None:
     uni = root / layout.UNIVERSE_DIR / "universe.yaml"
     if uni.is_file():
         _set_top(uni, "title", name)
-    if step:
-        history.auto(root, "Archive name")
 
 
 def set_header(root, text: str, sub: str, step: bool = True) -> None:
@@ -251,8 +248,6 @@ def set_header(root, text: str, sub: str, step: bool = True) -> None:
         _drop_top(wiki_yaml(root), "title")
     else:
         _set_top(wiki_yaml(root), "title", {"text": text, **({"sub": sub} if sub else {})})
-    if step:
-        history.auto(root, "Wiki header")
 
 
 def set_logo(root, png: bytes, original: bytes | None = None, step: bool = True) -> None:
@@ -269,8 +264,6 @@ def set_logo(root, png: bytes, original: bytes | None = None, step: bool = True)
         for old in d.glob("logo-original.*"):
             old.unlink()
         (d / f"logo-original.{ext}").write_bytes(original)
-    if step:
-        history.auto(root, "Wiki logo")
 
 
 def _focus(focus) -> list:
@@ -298,8 +291,6 @@ def set_card(root, data: bytes | None, focus=(50, 50), title_over: bool = False,
     else:
         raise Refused("Choose an image first.")
     _set_top(wiki_yaml(root), "header_card", {"file": name, "focus": _focus(focus), "title_over": bool(title_over)})
-    if step:
-        history.auto(root, "Header card")
 
 
 def clear_card(root, step: bool = True) -> None:
@@ -307,16 +298,12 @@ def clear_card(root, step: bool = True) -> None:
     for old in (root / BRAND).glob("header-card.*"):
         old.unlink()
     _drop_top(wiki_yaml(root), "header_card")
-    if step:
-        history.auto(root, "Header card removed")
 
 
 def clear_logo(root, step: bool = True) -> None:
     root = Path(root)
     for old in (root / BRAND).glob("logo*"):
         old.unlink()
-    if step:
-        history.auto(root, "Wiki logo removed")
 
 
 VIEWS = (("wiki", "Wiki"), ("geo", "Atlas"), ("radial", "Radial"), ("org", "Org chart"),
@@ -330,8 +317,6 @@ def _put_wiki(root, key: str, value) -> None:
 
 def set_about(root, text: str, step: bool = True) -> None:
     _put_wiki(root, "about", _clean(text, 300))
-    if step:
-        history.auto(root, "Archive about")
 
 
 def set_description(root, text: str, step: bool = True) -> None:
@@ -341,8 +326,6 @@ def set_description(root, text: str, step: bool = True) -> None:
         raise Refused("Keep the description under 4000 characters.")
     path = Path(root) / layout.MANIFEST
     (_drop_top(path, "description") if not text else _set_top(path, "description", text))
-    if step:
-        history.auto(root, "Archive description")
 
 
 def set_author(root, name: str, step: bool = True) -> None:
@@ -350,8 +333,6 @@ def set_author(root, name: str, step: bool = True) -> None:
     name = _clean(name, 80)
     path = Path(root) / layout.MANIFEST
     (_drop_top(path, "author") if not name else _set_top(path, "author", name))
-    if step:
-        history.auto(root, "Archive author")
 
 
 def set_theme(root, base: str, step: bool = True) -> None:
@@ -365,8 +346,6 @@ def set_theme(root, base: str, step: bool = True) -> None:
     if base:
         th = {"base": base, **th}
     _put_wiki(root, "theme", th or None)
-    if step:
-        history.auto(root, "Archive theme")
 
 
 def set_view(root, view: str, step: bool = True) -> None:
@@ -374,8 +353,6 @@ def set_view(root, view: str, step: bool = True) -> None:
     if view and view not in dict(VIEWS):
         raise Refused("That is not a view the wiki opens at.")
     _put_wiki(root, "view", view)
-    if step:
-        history.auto(root, "Archive view")
 
 
 def _put_rail(root, **keys) -> None:
@@ -393,8 +370,6 @@ def set_rail_shape(root, shape: str, step: bool = True) -> None:
     if shape not in ("square", "circle"):
         raise Refused("The rail image is a square or a circle.")
     _put_rail(root, shape=shape)
-    if step:
-        history.auto(root, "Rail image shape")
 
 
 def set_rail_shade(root, shade: str, step: bool = True) -> None:
@@ -403,8 +378,6 @@ def set_rail_shade(root, shade: str, step: bool = True) -> None:
     if shade not in bookmark.SHADES:
         raise Refused("That is not a shade the rail header has.")
     _put_rail(root, shade=shade)
-    if step:
-        history.auto(root, "Rail header shade")
 
 
 def set_rail_art(root, svg: bytes | None, step: bool = True) -> None:
@@ -422,15 +395,11 @@ def set_rail_art(root, svg: bytes | None, step: bool = True) -> None:
         d.mkdir(parents=True, exist_ok=True)
         (d / bookmark.ART).write_bytes(clean)
         _put_rail(root, art=bookmark.ART)
-    if step:
-        history.auto(root, "Rail header graphic" if svg is not None else "Rail header graphic removed")
 
 
 def set_title_style(root, style, step: bool = True) -> None:
     """wiki.yaml `title_style:`, only the keys that differ from the defaults; all-default drops it."""
     _put_wiki(root, "title_style", title_diff(style) or None)
-    if step:
-        history.auto(root, "Rail title style")
 
 
 def check(root, fields: dict) -> list[str]:
@@ -469,7 +438,7 @@ def check(root, fields: dict) -> list[str]:
 
 
 def save(root, fields: dict | None = None, logo=None, card=None, who: str | None = None, art=None) -> bool:
-    """Everything the Archive page holds, as one history step. `fields`: any of name, title, sub, about, description, author, theme,
+    """Everything the Archive page holds, in one write. `fields`: any of name, title, sub, about, description, author, theme,
     view, rail_shape, rail_shade, title_style (a mapping). `logo`: None (leave), "clear", or (png, original). `card`: None, "clear", or {image, focus, title_over}.
     `art`: None (leave), "clear", or the SVG bytes of the rail header's graphic.
     Returns whether the archive must be built again (a name or header changed)."""
@@ -495,10 +464,9 @@ def save(root, fields: dict | None = None, logo=None, card=None, who: str | None
             bookmark.clean(art)
         except bookmark.Refused as exc:
             raise Refused(str(exc)) from None
-    with history.hold(root, "Archive settings", who=who):    # one step: all of it, or (on an error) none is taken
-        again = _save_writes(root, f, logo, card)
-        if art:
-            set_rail_art(root, None if art == "clear" else art, step=False)
+    again = _save_writes(root, f, logo, card)
+    if art:
+        set_rail_art(root, None if art == "clear" else art, step=False)
     return again
 
 
@@ -567,7 +535,6 @@ def add_photo(root, schema: str, name: str, data: bytes, kind: str = "portrait",
     seen = (yaml.safe_load(ups.read_text(encoding="utf-8")) if ups.is_file() else None) or {}
     seen[sha] = {"source": SOURCE, "entity": f"{schema}: {name}" if name else ", ".join(records), "kind": kind}
     ups.write_text(yaml.safe_dump(seen, allow_unicode=True, sort_keys=True), encoding="utf-8")
-    history.auto(root, f"{UPLOAD_KINDS[kind]} for {name or ', '.join(records)}")
     return rel
 
 

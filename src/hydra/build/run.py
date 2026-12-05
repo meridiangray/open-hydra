@@ -32,6 +32,7 @@ from hydra.build import (
     gencache,
 )
 from hydra.records import (
+    entities as record_entities,
     ingest as ingest_mod,
     stubs as stubs_mod,
 )
@@ -42,6 +43,7 @@ from hydra.schema import (
 from hydra.archive import (
     io as hio,
     layout,
+    recordindex,
     resources,
     yamlcache,
     manifest as manifest_mod,
@@ -324,6 +326,7 @@ def _build_archive(root, *, prefix: bool, write: bool, now: str | None, capture:
     for rel, text in out.items():
         hio.write_atomic(root / rel, text)           # a reader sees the old file or the new one; a kill leaves one whole
     media_index.write(root)                          # derived like the rest: one row per media file, from the files
+    recordindex.rebuild(root, record_entities.record_hs(root))      # and one row per record, with each one's H
     if prefix:                                    # what `build` checks before building again
         freshness.remember_build(root, stamped)       # an input edited while this ran is kept as stale, not as built (H4)
         yamlcache.save(force=True)                       # on disk now: the desktop's Python is ended by its window, without atexit

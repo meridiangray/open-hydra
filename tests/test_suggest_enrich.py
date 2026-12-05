@@ -85,14 +85,11 @@ def test_portrait_ledger_names_the_file_the_rule_and_delete_removes_them_all(arc
     pre = enrichlog.plan(arch, ann, row["id"])                                              # a preview writes nothing
     assert pre["files"] == [rel] and store.head(kept.key)
     assert any("image" in x for x in enrichlog.lines(pre))
-    steps = len(__import__("hydra.archive.history.store", fromlist=["x"]).log(arch, limit=500))
     out = enrichlog.delete(arch, ann, row["id"])
     assert out["files"] == [rel]
     assert store.head(kept.key) is None and list(store.list()) == []
     assert kept.key not in (arch / layout.HINTS).read_text(encoding="utf-8")
     assert not wiki_page(arch, ann)["media"] and enrichlog.read(arch, ann) == []
-    from hydra.archive.history import store as history
-    assert len(history.log(arch, limit=500)) == steps + 1                                   # one step for the delete
 
 
 def test_delete_removes_only_that_enrichments_values(arch):

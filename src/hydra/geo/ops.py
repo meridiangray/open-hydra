@@ -13,7 +13,7 @@ from pathlib import Path
 from hydra.shape import archetypes
 from hydra.machine import packages
 from hydra.archive import collections_io
-from hydra.archive.history import store as history
+from hydra.archive import upstream
 from hydra.geo import bind, draw, register, shapes
 from hydra.geo.query import GeoError, _active, _is, load
 from hydra.records import entities
@@ -91,9 +91,7 @@ def move(root, entity=None, feature=None, geometry=None, delta_m=None, confirm: 
             **({"aspect": sit["role"], "replace": sit["records"][0]} if sit else {})}
     if not confirm:
         return {"mode": "own-copy", **draw.write(root, data, who)}
-    with history.hold(root, f"geo: moved {m.title(eb)}", who) as h:
-        out = draw.write(root, data, who)
-    return {"mode": "own-copy", **out, "snapshot": h.snapshot}
+    return {"mode": "own-copy", **draw.write(root, data, who)}
 
 
 def delete(root, feature, confirm: bool = False, who: str | None = None) -> dict:
@@ -122,8 +120,7 @@ def delete(root, feature, confirm: bool = False, who: str | None = None) -> dict
     name, r = bind._one_record(root, rec, "Feature")
     collections_io.remove(root, name, [r["id"]])
     bind._rebuild(root)
-    snap = history.auto(root, f"geo: deleted feature {m.title(fb)}", who=who)
-    return {**out, "written": 1 + len(rids), "snapshot": snap}
+    return {**out, "written": 1 + len(rids)}
 
 
 # ---- contexts and summaries -----------------------------------------------------------------------
@@ -143,15 +140,15 @@ def contexts(root) -> list[dict]:
     return list(out.values())
 
 
-def _place_chain(m, store, locs: list[str]) -> list[dict]:
+def _place_chain(m, locs: list[str]) -> list[dict]:
     """The register places a primary Place stands for, with the ones that hold it (country, region): from its keys."""
     for loc in locs:
         if (m.pages.get(loc) or {}).get("schema") != "Place":
             continue
         for key in (m.rows.get(loc) or {}).get("keys") or []:
-            e = store.entry(key)
+            e = upstream.entry(m.root, key)
             if e:
-                return [e] + [x for k in e.get("within") or () if (x := store.entry(k))]
+                return [e] + [x for k in e.get("within") or () if (x := upstream.entry(m.root, k))]
     return []
 
 
@@ -200,7 +197,7 @@ def summarize(root, by: str, schema: str | None = None, tag: str | None = None, 
         if not ctx:
             want = "adm0" if by == "country" else "adm1"
             try:
-                chain = _place_chain(m, store, locs)
+                chain = _place_chain(m, locs)
                 if not any(c["level"] == want for c in chain) and point:       # no primary Place: contain the point
                     chain = bind._with_context(root, store.contains(point), point)
             except register.RegisterError as e:

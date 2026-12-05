@@ -7,8 +7,7 @@ import shutil
 
 import pytest
 
-from hydra.archive import layout, upgrade, writelock
-from hydra.archive.history import store as history
+from hydra.archive import layout, upgrade, vcs, vcsread, writelock
 from hydra.build import run as build
 from hydra.checks import lint
 from hydra.cli import main as cli
@@ -102,7 +101,8 @@ def test_upgrade_publishes_stored_bodies(copy, capsys):
     left = computed(copy, "Cy Moss")
     layer.set_pin(copy, f"{archetypes.KEY}{left}", {aid: "yes"})    # stored before `keep` existed
     review.publish(copy, [body(copy, "Bo Grant")])                  # an H already in the table keeps its id
-    history.snapshot(copy, "before the upgrade")
+    vcs.init(copy)
+    vcs.commit(copy, "before the upgrade", kind="edits")
     before = table.load(copy)
     assert upgrade.run(copy, False) == 0
     said = capsys.readouterr().out
@@ -118,12 +118,12 @@ def test_upgrade_publishes_stored_bodies(copy, capsys):
     lock.unlink()
     assert table.load(copy) == before
 
-    steps = len(history.log(copy))
+    steps = len(vcsread.log(copy, "HEAD", 500))
     assert upgrade.run(copy, True) == 0
     after = table.load(copy)
     assert after[left]["state"] == "p" and after[left]["by"] == "upgrade"
     assert {b: r["h"] for b, r in before.items()} == {b: after[b]["h"] for b in before}       # every H keeps its id
-    log = history.log(copy)
-    assert len(log) == steps + 1 and log[0]["message"].startswith("Publish stored bodies")   # with the fixture's re-mint
+    log = vcsread.log(copy, "HEAD", 500)
+    assert len(log) == steps + 1 and log[0]["subject"].startswith("Publish stored bodies")   # with the fixture's re-mint
     assert entities.unsafe(copy) == []
     assert upgrade.run(copy, True) == 0 and "nothing to do" in capsys.readouterr().out    # idempotent

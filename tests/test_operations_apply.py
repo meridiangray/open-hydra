@@ -1,12 +1,11 @@
-"""hydra.operations: the applier keeps the sources an import proposed, through the api pipeline, as one history step."""
+"""hydra.operations: the applier keeps the sources an import proposed, through the api pipeline."""
 import hashlib
 import json
 
 import pytest
 
 from hydra.api.sources import source_entries
-from hydra.archive import layout
-from hydra.archive.history import store as history
+from hydra.archive import layout, vcs, vcsread
 from hydra.cli import init as hinit
 from hydra.operations import apply_sources, kept_state, known_keys
 
@@ -32,7 +31,7 @@ def pdf(text):
 @pytest.fixture
 def arch(tmp_path):
     root = hinit.create(tmp_path / "case", name="case", prefix="c")
-    history.snapshot(root, "start", force=True)
+    vcs.commit(root, "start", kind="edits")
     return root
 
 
@@ -54,16 +53,13 @@ def files(tmp_path):
 
 
 def steps(root):
-    return history.log(root, limit=50)
+    return [s["sha"] for s in vcsread.log(root, "HEAD", 50)]
 
 
-def test_keep_makes_sources_with_their_files_and_one_history_step(arch, files):
-    before = len(steps(arch))
+def test_keep_makes_sources_with_their_files(arch, files):
     items = [item(files, "one.pdf"), item(files, "two.pdf")]
     out = apply_sources(arch, items, "person")
     assert (out["kept"], out["amended"], out["skipped"], out["problems"]) == (2, 0, 0, [])
-    assert len(steps(arch)) == before + 1 and out["step"] == steps(arch)[0]["id"]
-    assert steps(arch)[0]["message"] == "import.folder: 2 kept" and steps(arch)[0]["author"] == "person"
     entries = {r["id"]: r for r in source_entries(arch)}
     assert sorted(entries) == sorted(out["ids"]) and len(entries) == 2
     one = next(r for r in entries.values() if r["properties"]["fileName"] == ["one.pdf"])
@@ -78,7 +74,7 @@ def test_the_same_items_again_keep_nothing_new(arch, files):
     apply_sources(arch, items)
     top = steps(arch)
     again = apply_sources(arch, items)
-    assert (again["kept"], again["skipped"], again["ids"], again["step"]) == (0, 2, [], None)
+    assert (again["kept"], again["skipped"], again["ids"]) == (0, 2, [])
     assert steps(arch) == top and len(source_entries(arch)) == 2
     assert apply_sources(arch, [item(files, "one.pdf", action="skip")])["skipped"] == 1
 
@@ -89,7 +85,7 @@ def test_amend_fills_only_empty_metadata(arch, files):
     csl = {"type": "document", "title": "A Different Title", "author": [{"family": "Doe", "given": "Jane"}],
            "issued": {"date-parts": [[2024, 1, 31]]}}
     out = apply_sources(arch, [{**keep, "action": "amend", "data": {**keep["data"], "csl": csl}}])
-    assert (out["kept"], out["amended"]) == (0, 1) and steps(arch)[0]["message"] == "import.folder: 0 kept, 1 amended"
+    assert (out["kept"], out["amended"]) == (0, 1)
     [src] = source_entries(arch)
     assert src["properties"]["author"] == ["Jane Doe"] and src["properties"]["publishedAt"] == ["2024-01-31"]
     assert src["properties"]["title"] == ["one"]                       # a value that is there stays
@@ -137,7 +133,7 @@ def test_metadata_tags_notes_and_the_item_collection_are_kept(arch, files):
     keep["key"] = "zotero:AAAA1111"
     keep["data"].update({"tags": ["history", "war"], "notes": ["First note\n\nSecond"], "collection": "reading-list"})
     out = apply_sources(arch, [keep], operation="import.zotero")
-    assert out["kept"] == 1 and steps(arch)[0]["message"] == "import.zotero: 1 kept"
+    assert out["kept"] == 1
     [src] = source_entries(arch)
     p = src["properties"]
     assert src["collection"] == "reading-list" and src["schema"] == "Document"

@@ -9,7 +9,7 @@ import urllib.request
 import pytest
 
 from hydra.archive import layout
-from hydra.archive.history import store as history
+from hydra.archive import vcs
 from hydra.wiki import site
 from hydra.wiki.links import Links
 from hydra.wiki.pages import archiveconf as ac
@@ -26,13 +26,11 @@ def root(tmp_path):
     return dynasty(tmp_path)
 
 
-def test_name_header_and_history(root):
-    before = len(history.log(root))
+def test_name_and_header(root):
     ac.set_name(root, "The Testa Archive")
     ac.set_header(root, "Testa", "a dynasty")
     got = ac.read(root)
     assert got["name"] == "The Testa Archive" and (got["title"], got["sub"]) == ("Testa", "a dynasty")
-    assert len(history.log(root)) >= before + 2
     ac.rebuild(root)
     w = site.Wiki(root)
     assert w.report["title"] == "The Testa Archive" and w.brand() == ("Testa", "a dynasty")
@@ -164,7 +162,9 @@ def test_front_page_welcome_uses_the_wiki_header(root):
     assert "Welcome to Testa Wiki" in landing.hero(w, Links(static=False))
 
 
-def test_server_posts_and_the_slot(root):
+def test_server_posts_and_the_slot(root, monkeypatch):
+    commits = []
+    monkeypatch.setattr(vcs, "commit", lambda *a, **k: commits.append((a, k)), raising=False)
     httpd, w = site.serve(root, 0)
     port = httpd.server_address[1]
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -197,19 +197,19 @@ def test_server_posts_and_the_slot(root):
         code, out = post("/archive/save", {"fields": {"about": "A line.", "author": "Ed", "view": "org"}, "card": "clear"})
         assert code == 200, out
         assert post("/archive/save", {"fields": {"view": "nonsense"}})[0] == 400
+        assert len(commits) == 1 and commits[0][1] == {"kind": "save", "author": "wiki"}     # the Save is one commit; a refused one is none
     finally:
         httpd.shutdown()
         httpd.server_close()
 
 
-def test_save_is_one_step_and_author_is_never_the_os_user(root, monkeypatch):
+def test_save_and_author_is_never_the_os_user(root, monkeypatch):
     monkeypatch.setenv("USERNAME", "osuser")
     monkeypatch.setenv("USER", "osuser")
     assert ac.read(root)["author"] == ""
-    before = len(history.log(root))
     again = ac.save(root, {"name": "Testa", "title": "T", "sub": "s", "about": "One line.", "author": "Ed",
                            "theme": "dune", "view": "org"}, logo=(PNG, PNG), card={"image": SVG, "focus": (10, 20), "title_over": True})
-    assert again and len(history.log(root)) == before + 1
+    assert again
     got = ac.read(root)
     assert (got["about"], got["author"], got["theme"], got["view"]) == ("One line.", "Ed", "dune", "org")
     assert got["card"]["title_over"] is True and got["logo"]

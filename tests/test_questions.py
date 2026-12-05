@@ -14,7 +14,7 @@ import yaml
 from hydra.api import ApiError, Ctx, registry
 from hydra.api import questions as qapi  # noqa: F401  (registers the operations)
 from hydra.api.records import ingest
-from hydra.archive.history import store as history
+from hydra.archive import vcs
 from hydra.build import run as build
 from hydra.cli import init as hinit
 from hydra.review import questions as Q
@@ -46,7 +46,7 @@ def arch(tmp_path):
     assert out["saved"], out
     build.build_archive(root)
     ubuild.build(root)
-    history.snapshot(root, "start", force=True)
+    vcs.commit(root, "start", kind="edits")
     return root
 
 
@@ -89,22 +89,20 @@ def test_a_question_is_kept_once_and_its_answer_with_it():
 
 # ---- the operations ---------------------------------------------------------------------------------------------------
 
-def test_ask_person_previews_then_writes_one_step(arch, src):
+def test_ask_person_previews_then_writes(arch, src):
     op = registry.get("ask_person")
-    before = len(history.log(arch))
     pv = op(agent(arch), {**ASK, "source": src})
     assert pv["preview"] is True and pv["would"]["ask"]["records"] == ["p20-t5"] and not Q.path(arch).exists()
     out = op(agent(arch, confirm=True), {**ASK, "source": src})
     assert out["applied"] and out["result"]["asked"] and out["result"]["status"] == "open"
-    assert out["changed"] == [".hydra/review/questions.yaml"] and len(history.log(arch)) == before + 1
-    assert "run smoke-run, task tsk-2tm6rpa6hj" in history.log(arch)[0]["message"]
+    assert out["changed"] == [".hydra/review/questions.yaml"]
     (q,) = Q.load(arch)
     assert q["asked_by"] == {"actor": "agent:claude-code", "task": "tsk-2tm6rpa6hj", "run": "smoke-run"}
     assert q["to"] == "person"
     assert q["asked"] == "2026-11-24T09:00:00Z" and q["source"] == src and q["page"] == 20
     assert yaml.safe_load(Q.path(arch).read_text(encoding="utf-8"))["questions"][0]["id"] == q["id"]
     twice = op(agent(arch, confirm=True), {**ASK, "source": src})                      # the same question: one card
-    assert twice["result"] == {"id": q["id"], "status": "open", "asked": False} and twice["step"] is None
+    assert twice["result"] == {"id": q["id"], "status": "open", "asked": False} and not twice["changed"]
     assert len(Q.load(arch)) == 1
 
 

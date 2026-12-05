@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import re
 
-from hydra.geo import conf as gconf, register, shapes
+from hydra.archive import upstream
+from hydra.geo import conf as gconf, countries, register, shapes
 from hydra.geo.query import GeoError, load
 
 DEFAULTS = {"Position": ["home", "posting", "seat", "jurisdiction"], "PublicBody": ["seat", "jurisdiction"],
@@ -55,22 +56,14 @@ def _cc(keys) -> str:
     return ""
 
 
-def _level(key: str | None) -> str:
-    if not key:
-        return ""
-    try:
-        hit = register.store().entry(key)
-    except register.RegisterError:
-        hit = None
-    return (hit or {}).get("level", "")
+def _level(root, key: str | None) -> str:
+    return (upstream.entry(root, key) or {}).get("level", "") if key else ""
 
 
-def _country_name(cc: str) -> str:
-    try:
-        hit = register.store().entry(f"iso3166:{cc.upper()}")
-    except register.RegisterError:
-        hit = None
-    return (hit or {}).get("name") or cc.upper()
+def _country_name(root, cc: str) -> str:
+    """A country's name: the archive's upstream entry, else the table hydra ships (a `country` property needs no Place)."""
+    return ((upstream.entry(root, f"iso3166:{cc.upper()}") or {}).get("name") or (countries.countries().get(cc.lower()) or [""])[0]
+            or cc.upper())
 
 
 def _fills(m, row: dict, role: str, own: bool = False) -> list[dict]:
@@ -98,7 +91,7 @@ def _home(m, row: dict) -> dict | None:
         return None
     cc = codes[0]
     return {"location": next((s["location"] for s in row.get("geolinks") or () if s.get("via") == "country"), None),
-            "title": _country_name(cc), "key": f"iso3166:{cc.upper()}", "cc": cc, "derived": True, "primary": False}
+            "title": _country_name(m.root, cc), "key": f"iso3166:{cc.upper()}", "cc": cc, "derived": True, "primary": False}
 
 
 def _candidates(row: dict, role: str, home_cc: str) -> list[dict]:
@@ -161,7 +154,7 @@ def aspects(root, entity, model=None, candidates: bool = True) -> dict:
         a = {"role": role, "label": d.get("label") or role.title(), "icon": icon(conf, role), "shapes": d.get("shapes") or [],
              "state": "empty" if not fills else ("derived" if derived else "filled"), "fills": fills}
         for f in fills:
-            f["level"] = _level(f.get("key"))
+            f["level"] = _level(root, f.get("key"))
         if not fills and candidates:
             a["candidates"] = _candidates(row, role, (home or {}).get("cc", ""))
         out.append(a)
@@ -213,11 +206,12 @@ def _brief(key, name, level, box=None, at=None, **more) -> dict:
     return {"key": key, "name": name, "level": level, **({"box": box} if box else {}), **({"at": at} if at else {}), **more}
 
 
-def _chain(reg, hit: dict) -> list[dict]:
-    """The places that hold this one, coarsest first (country, region, district), then itself."""
+def _chain(entry, hit: dict) -> list[dict]:
+    """The places that hold this one, coarsest first (country, region, district), then itself. `entry`: key -> place (the
+    register's, or `lambda k: upstream.entry(root, k)`)."""
     up = []
     for k in hit.get("within") or ():
-        h = reg.entry(k)
+        h = entry(k)
         if h and h["level"] in register.ORDER and h["key"] != hit["key"]:
             up.append({"key": h["key"], "name": h["name"], "level": h["level"]})
     up.sort(key=lambda c: register.ORDER[c["level"]])
@@ -239,7 +233,7 @@ def within(key: str | None = None, query: str | None = None, limit: int = PAGE) 
     hit = reg.entry(key)
     if not hit:
         raise GeoError(f"the register holds nothing with the key {key}")
-    out = {"key": hit["key"], "name": hit["name"], "level": hit["level"], "up": _chain(reg, hit)[:-1], "places": [],
+    out = {"key": hit["key"], "name": hit["name"], "level": hit["level"], "up": _chain(reg.entry, hit)[:-1], "places": [],
            "more": False, **({"at": hit["at"]} if hit.get("at") else {})}
     g = reg.shape(hit["key"], 1000)
     out["box"] = shapes.bbox(g) if g else None

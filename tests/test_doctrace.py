@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 from test_found import arch  # noqa: E402,F401
 from hydra.archive import layout  # noqa: E402
-from hydra.archive.history import categories  # noqa: E402
+from hydra.sources import categories  # noqa: E402
 from hydra.cli import init as hinit  # noqa: E402
 from hydra.universe import build  # noqa: E402
 from hydra.wiki import site  # noqa: E402

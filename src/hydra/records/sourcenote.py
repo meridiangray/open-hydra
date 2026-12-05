@@ -12,7 +12,7 @@ One Markdown file per kept source, written by a run that read it (the Assemble w
     ## Pages covered
 
 Notes are the agent's own words, never evidence: a quote still comes from `read_source`. A save keeps what the earlier
-note said: every "who is who" line (`- **Name**`) of the old note must still be in the new text. One history step."""
+note said: every "who is who" line (`- **Name**`) of the old note must still be in the new text."""
 from __future__ import annotations
 
 import re
@@ -20,7 +20,6 @@ import time
 from pathlib import Path
 
 from hydra.archive import io, layout
-from hydra.archive.history import store as history
 
 MAX_TEXT = 200_000
 ENTITY = re.compile(r"^- \*\*(.+?)\*\*", re.M)
@@ -64,9 +63,8 @@ def plan(root, source_id: str, text: str) -> dict:
 
 
 def write(root, source_id: str, text: str, task: str | None = None, message: str = "") -> dict:
-    """The note saved whole under its marker line, one history step."""
+    """The note saved whole under its marker line."""
     p = plan(root, source_id, text)
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     io.write_atomic(path(root, source_id), f"<!-- source {source_id}; task {task or '-'}; saved {stamp} -->\n{p['text']}\n")
-    history.auto(root, message or f"note on source {source_id}")
     return p

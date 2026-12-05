@@ -106,7 +106,6 @@ def test_two_candidates_make_a_review_question(tmp_path):
 
 
 def _two_acmes(tmp_path, monkeypatch):
-    monkeypatch.setattr(decide.history, "auto", lambda *a, **k: None)
     root = _archive(tmp_path / "none", [
         P("ann", "Person", name="Ann Lee"),
         P("c1", "Company", name="Acme", jurisdiction="gb"),

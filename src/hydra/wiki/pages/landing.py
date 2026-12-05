@@ -5,8 +5,8 @@ findings) and returns HTML or "". `wiki.yaml` `landing:` lists the ones to show,
 
     domains     a card per kind of entry, with its icon and count          schemas
     featured    one entry, chosen by the day                               pages with the most recorded
-    added       the entries the latest changes brought in                  history read.describe
-    recent      the last changes, what each did, a link to review it       history read.describe
+    added       the entries the latest changes brought in                  git log, vcsread.describe
+    recent      the last changes, what each did, a link to review it       git log, vcsread.describe
     explore     a row of portals: each kind of entry and how many           schemas, groups, the years index
     current     posts whose last term is open, and who holds them          Occupancy
     in_office   the same, the six latest appointments (the main page)      Occupancy
@@ -23,7 +23,7 @@ import re
 from collections import Counter
 from datetime import date
 
-from hydra.archive.history import store as history, read
+from hydra.archive import vcsread
 from hydra.wiki.pages import sourcebrowser, archiveconf
 from hydra.wiki.views import methods as views, pagectx
 from hydra.wiki.pages import readiness
@@ -251,21 +251,21 @@ def _short(text: str, n: int = 90) -> str:
 
 
 def changes(w, limit: int = 8) -> list[dict]:
-    """The archive's latest changes, each as `read.describe` (archive/history/read.py) puts it, newest first; those that changed
+    """The archive's latest changes, each as `vcsread.describe` puts it, newest first; those that changed
     no record, id or decision (a rebuild) are left out. Kept on the wiki: a snapshot never changes."""
     try:
-        snaps = history.log(w.root, None, limit * 4) if history.enabled(w.root) else []
-    except (SystemExit, OSError, ValueError, KeyError):      # history is optional, and never what stops the page
+        snaps = vcsread.log(w.root, "HEAD", limit * 4)
+    except (OSError, ValueError, KeyError):                  # history is optional, and never what stops the page
         return []
     cache = w.__dict__.setdefault("_described", {})
     out = []
     for s in snaps:
-        if s["id"] not in cache:
+        if s["sha"] not in cache:
             try:
-                cache[s["id"]] = read.describe(w.root, s["id"])
-            except (SystemExit, OSError, ValueError, KeyError):
-                cache[s["id"]] = None
-        d = cache[s["id"]]
+                cache[s["sha"]] = vcsread.describe(w.root, (s["parents"] or [None])[0], s["sha"])
+            except (OSError, ValueError, KeyError, vcsread.VcsError):
+                cache[s["sha"]] = None
+        d = cache[s["sha"]]
         if d and (d["collections"] or d["published"] or d["decisions"] or d["settings"] or d["message"]):
             out.append(d)
         if len(out) >= limit:

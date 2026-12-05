@@ -181,7 +181,7 @@ def find(root, q: str, kind="", field: str = "any", limit: int = 10,
     nodes, ptypes = ir.get("nodes") or {}, ir.get("prop_types") or {}
     kinds = [kind] if isinstance(kind, str) and kind else list(kind or [])
     if kinds:
-        schema.load(root=root)
+        schema.ensure_for(root)
         kinds, _ = split(kinds)
     hits = []
     for rid, n in nodes.items():

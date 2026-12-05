@@ -29,6 +29,7 @@ from hydra.wiki.views import geomap, radial, viewside, methods as views, pagectx
 from hydra.wiki.labels import laborg
 from hydra.wiki.look import assets, icons, mapvendor
 from hydra.api import sources
+from hydra.archive import upstream
 from hydra.geo import aspects, aspects as gasp, conf as gconf, query, register
 from hydra.sources.sourcetitle import clean
 
@@ -323,12 +324,12 @@ def _linked(wiki, body: str) -> list[dict]:
 
 # ---- the place search ----------------------------------------------------------------------------------------------
 
-def _chain(reg, key: str) -> tuple[str, str]:
-    """(`Jeddah · Saudi Arabia`, level) for a register key."""
-    hit = reg.entry(key)
+def _chain(entry, key: str) -> tuple[str, str]:
+    """(`Jeddah · Saudi Arabia`, level) for a key; `entry`: key -> place (the register's, or the archive's upstream)."""
+    hit = entry(key)
     if not hit:
         return "", ""
-    return " · ".join(c["name"] for c in reversed(aspects._chain(reg, hit))), hit.get("level", "")
+    return " · ".join(c["name"] for c in reversed(aspects._chain(entry, hit))), hit.get("level", "")
 
 
 def places(wiki, q: str) -> list[dict]:
@@ -350,7 +351,7 @@ def places(wiki, q: str) -> list[dict]:
         if p["schema"] == "Place" and low in p["title"].casefold():
             chain, level, reg_key = "", "", None
             for k in p.get("keys") or ():
-                chain, level = _chain(reg, f"{k['ns']}:{k['key']}") if reg else ("", "")
+                chain, level = _chain(lambda x: upstream.entry(wiki.root, x), f"{k['ns']}:{k['key']}")
                 if chain:
                     reg_key = f"{k['ns']}:{k['key']}"
                     break
@@ -380,7 +381,7 @@ def places(wiki, q: str) -> list[dict]:
         if h["key"] in seen or any(k in seen for k in h.get("keys") or ()):
             continue
         seen.add(h["key"])
-        chain, level = _chain(reg, h["key"])
+        chain, level = _chain(reg.entry, h["key"])
         out.append({"key": h["key"], "name": h["name"], "chain": chain or h["name"], "level": level or h.get("level", "")})
     return out[:14]
 

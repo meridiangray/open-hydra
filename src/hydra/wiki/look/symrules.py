@@ -6,10 +6,10 @@ the rule as the loader has it when the archive has none (a default, a package's)
     FILES                     {name: _File}: badges, archetypes, positions, hints (a position's icon), types, atlas-lines, atlas-areas, atlas-points
     set_(root, file, key, path, value)    the one writer. `path` is a declared key (or a {key: value} of several); the rule is copied
                               from the default or package one when the archive has none, the keys are set (a null removes one),
-                              the whole is checked as the loader will read it, written, and the history takes a step. `path` ""
+                              the whole is checked as the loader will read it, and written. `path` ""
                               with no value removes the archive's rule (Reset); with a rule as the value writes it whole (Override).
     override(root, file, key) the archive's own copy of the default or package rule
-    revert(root, file)        the file as it was before the last change the page made (from the archive's history)
+    revert(root, file)        the file as it was before the last change the page made (from the archive's git history)
     panes(wiki, m)            {id: pane}: for every selection its keys with their values, its source, its reach and its findings
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 
 from hydra.archive import layout, rulekeys as rk
-from hydra.archive.history import store as history
+from hydra.archive import vcsread
 from hydra.geo import aspects, atlasstyle, conf as gconf
 from hydra.rarity import layer as rlayer
 from hydra.shape import archetypes, hints, rules as shape_rules
@@ -31,7 +31,6 @@ from hydra.universe import build as ubuild
 from hydra.wiki import manage
 from hydra.wiki.look import badges, icons, rarity, symbology as sym
 
-SAY = "wiki symbology"                  # the history message's start: revert looks for it
 
 
 # ---- reading and writing a rule inside a dotted path ----------------------------------------------------------------------
@@ -327,8 +326,6 @@ def set_(root, file: str, key: str, path="", value=None, who: str | None = None)
     f = FILES.get(file)
     if f is None or not isinstance(key, str) or not key:
         raise ValueError("say what to set: a file, a rule and a key")
-    if history.enabled(root) and not history.head(root)[1]:       # the first step of an archive with no history: the files as they were, so Revert has a before
-        history.auto(root, "before the first symbology change", who=who)
     if isinstance(path, dict):
         edits = path
     elif path:
@@ -360,7 +357,6 @@ def set_(root, file: str, key: str, path="", value=None, who: str | None = None)
         f.store(root, mine)
     if f.rebuild:
         ubuild.build(root)
-    history.auto(root, f"{SAY}: {said}", who=who)
     return said
 
 
@@ -398,19 +394,20 @@ def override(root, file: str, key: str, who: str | None = None) -> str:
 # ---- revert: the file as it was before the page's last change to it --------------------------------------------------------
 
 def last_change(root, rel: str) -> dict | None:
-    """{id, parent, at, who, said} of the newest step the page took that changed `rel`."""
+    """{id, parent, before, at, who, said} of the newest commit that touched `rel` (`before`: the file's bytes in its parent,
+    None when the parent held none); None when no commit did. A history that cannot be read is a ValueError, not None:
+    "no commit" and "could not look" are different answers."""
     try:
-        for s in history.log(root, limit=60):
-            if not str(s.get("message", "")).startswith(SAY):
-                continue
-            parent = s["parents"][0] if s.get("parents") else None
-            before = history.snap(root, parent)["files"].get(rel) if parent else None
-            if s["files"].get(rel) != before:
-                return {"id": s["id"], "parent": parent, "before": before, "at": str(s.get("time", ""))[:16].replace("T", " "),
-                        "who": s.get("author", ""), "said": str(s["message"]).removeprefix(SAY + ": ").removeprefix(rel + ": ")}
-    except (SystemExit, OSError, ValueError, KeyError):
-        pass
-    return None
+        got = vcsread.log(root, "HEAD", 1, paths=[rel])
+        if not got:
+            return None
+        s = got[0]
+        parent = s["parents"][0] if s.get("parents") else None
+        before = vcsread.blobs(root, parent, [rel]).get(rel) if parent else None
+        return {"id": s["sha"], "parent": parent, "before": before, "at": str(s.get("time", ""))[:16].replace("T", " "),
+                "who": s.get("author", ""), "said": s["subject"]}
+    except (OSError, ValueError, KeyError, vcsread.VcsError) as e:
+        raise ValueError(f"could not read the history, so the last change to this file is unknown: {e}") from None
 
 
 def revert(root, file: str, who: str | None = None) -> str:
@@ -420,16 +417,14 @@ def revert(root, file: str, who: str | None = None) -> str:
     if not got:
         raise ValueError("nothing to revert: the page has not changed this file")
     p = root / f.rel
-    if got["before"]:
-        p.write_bytes(history.get(root, got["before"]))
+    if got["before"] is not None:
+        p.write_bytes(got["before"])
     elif p.is_file():
         p.unlink()
     icons._cache.clear()
     if f.rebuild:
         ubuild.build(root)
-    said = f"{f.rel}: back to before “{got['said']}”"
-    history.auto(root, f"{SAY}: {said}", who=who)
-    return said
+    return f"{f.rel}: back to before “{got['said']}”"
 
 
 # ---- the panes ------------------------------------------------------------------------------------------------------------
@@ -475,7 +470,10 @@ class _Ctx:
 
     def hist(self, f: _File):
         if f.rel not in self._hist:
-            h = last_change(self.root, f.rel)
+            try:
+                h = last_change(self.root, f.rel)
+            except ValueError:                           # unreadable history: no last change to show; Revert itself says why
+                h = None
             self._hist[f.rel] = {x: h[x] for x in ("at", "who", "said")} if h else None
         return self._hist[f.rel]
 

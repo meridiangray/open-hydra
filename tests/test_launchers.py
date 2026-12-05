@@ -113,7 +113,7 @@ def test_pageflow_command_is_the_driver_and_its_config(arch, tmp_path):
                               "model": "claude-sonnet-5-5", "budget": "120"}, now=NOW)
     assert c["run"] == "2026-11-22-pageflow-0930"
     cfg_path = str(Path(c['folder']) / 'config.yaml')                      # the run folder is the host's: its separators follow the host
-    assert c["command"] == f"~/.venvs/hydra/bin/python {launchers.DRIVER} run {shlex.quote(cfg_path)}"
+    assert c["command"] == f"{launchers.PYTHON} {shlex.quote(launchers.DRIVER)} run {shlex.quote(cfg_path)}"
     assert c["files"][0]["name"] == cfg_path
     cfg = yaml.safe_load(c["files"][0]["text"])
     assert cfg["source"] == {"file": "/s/report.pdf", "title": "A Report"} and cfg["pages"] == {"from": 20, "to": 49}
@@ -296,7 +296,7 @@ def test_launch_preview_and_trace_routes_only_read(arch, served):
     (tasks.tasks_dir(arch) / f"{tid}.calls.jsonl").write_text(json.dumps({"at": "2026-11-22T04:50:00Z", "tool": "task_step", "ok": False, "ms": 5}) + "\n", encoding="utf-8")
     before = (tasks.tasks_dir(arch) / f"{tid}.md").read_text(encoding="utf-8")
     code, d = post("/tasks/launch/preview", {"recipe": "pageflow", "asked": {"pages": [20, 30], "source": {"title": "T", "file": "/s.pdf"}}})
-    assert code == 200 and d["ok"] and "pageflow.py run" in d["command"] and "from: 20" in d["files"][0]["text"]
+    assert code == 200 and d["ok"] and "pageflow.py" in d["command"] and " run " in d["command"] and "from: 20" in d["files"][0]["text"]
     assert post("/tasks/launch/preview", {"recipe": "nope"})[0] == 400
     code, d = post("/tasks/trace/preview", {"id": tid})
     assert code == 200 and d["kind"] == "calls" and d["rows"][0]["tool"] == "task_step" and d["rows"][0]["ok"] is False
@@ -324,12 +324,28 @@ def test_a_read_only_wiki_still_previews_a_launch_but_cannot_release(arch):
 
 
 def test_a_run_folder_gives_its_pages_for_the_strip(tmp_path):
-    """CY53: [[page, status, records]] from progress.json (live status) and state.json (records), in page order."""
+    """CY53: [[page, status, records, redaction]] from progress.json (live status) and state.json (records, triage), in page order."""
     from hydra.wiki.pages import tasksview
     pf = tmp_path / "pageflow"
     pf.mkdir()
-    (pf / "state.json").write_text(json.dumps({"pages": {"10": {"status": "done", "records": 4}, "9": {"status": "empty"},
-                                                         "11": {"status": "todo"}}}), encoding="utf-8")
+    (pf / "state.json").write_text(json.dumps({"profile": {"pages": 40}, "pages": {
+        "10": {"status": "done", "records": 4}, "9": {"status": "empty"}, "11": {"status": "todo"},
+        "12": {"status": "done", "records": 2, "triage": {"redacted_share": 0.1}},
+        "13": {"status": "done", "records": 0, "triage": {"redacted_share": 0.4}},
+        "14": {"status": "redacted", "triage": {"redacted_share": 0.9}}}}), encoding="utf-8")
     (pf / "progress.json").write_text(json.dumps({"pages": {"11": "doing"}}), encoding="utf-8")
-    assert tasksview._pages(tmp_path) == [[9, "empty", 0], [10, "done", 4], [11, "doing", 0]]
+    assert tasksview._pages(tmp_path) == [[9, "empty", 0, ""], [10, "done", 4, ""], [11, "doing", 0, ""], [12, "done", 2, "partial"],
+                                          [13, "done", 0, "mostly"], [14, "redacted", 0, "entire"]]
     assert tasksview._pages(tmp_path / "missing") == []
+
+
+def test_the_strip_reads_levels_by_the_one_redaction_rule(tmp_path):
+    """A text read in parts: a share under MIN_SHARE is noise, as in Apollo's run view (hydra.sources.sourceindex.redaction)."""
+    from hydra.sources import sourceindex
+    from hydra.wiki.pages import tasksview
+    pf = tmp_path / "pageflow"
+    pf.mkdir()
+    (pf / "state.json").write_text(json.dumps({"pages": {"1": {"status": "done", "records": 1, "triage": {"redacted_share": 0.05}},
+                                                         "2": {"status": "done", "records": 1, "triage": {"redacted_share": 0.5}}}}), encoding="utf-8")
+    assert [r[3] for r in tasksview._pages(tmp_path)] == ["", "mostly"]
+    assert sourceindex.redaction(0.5, "", False) == "mostly" and sourceindex.redaction(0.05, "", False) is None

@@ -55,7 +55,7 @@ def run(root, action: dict, who: str | None = None) -> dict:
     if do == "pin":
         out = pin_upstream(root, action["collection"], action["record"], action["h"], True)
         return {k: out.get(k) for k in ("record", "h", "entity", "pinned")}
-    if do == "split":                                    # one value into its parts: one amend, one history step
+    if do == "split":                                    # one value into its parts: one amend
         schema.ensure_for(root)                          # a caller that has not loaded the archive's schema (Apollo) can check the record
         rec = split_record(root, action["collection"], action["record"], action["field"], action["old"], action.get("parts"))
         out = amend_records(root, action["collection"], [rec], [], confirm=True)

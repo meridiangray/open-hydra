@@ -8,8 +8,7 @@ import yaml
 
 from _template import copy_template  # noqa: E402
 from hydra.api import mint  # noqa: E402
-from hydra.archive import layout, manifest, resources, upgrade, writelock  # noqa: E402
-from hydra.archive.history import branches, store as history  # noqa: E402
+from hydra.archive import layout, manifest, resources, upgrade, vcs, vcsread, writelock  # noqa: E402
 from hydra.build import freshness, run as build  # noqa: E402
 from hydra.records import entities  # noqa: E402
 from hydra.review import ids, verdicts as vd  # noqa: E402
@@ -96,7 +95,6 @@ def test_an_old_id_written_again_takes_the_id_it_took_before(archive):
     upgrade.run(root, True, say=lambda *_: None)
     first = upgrade.reminted(root)
     _write(root, "collections/late.json", json.dumps([TIES[0]]))                         # an old run saves its working id again
-    history.snapshot(root, "an old run saved")
     assert upgrade.run(root, True, say=lambda *_: None) == 0
     late = json.loads((root / "collections" / "late.json").read_text(encoding="utf-8"))
     assert late[0]["id"] == first["p3-t1"] and upgrade.reminted(root) == first
@@ -115,17 +113,18 @@ def test_the_remint_refuses_while_another_writer_holds_the_archive(archive):
     assert (root / "collections" / "people.json").read_bytes() == before and set(upgrade.bespoke_ids(root)) == OLD
 
 
-def test_an_upgrade_after_a_history_restore_judges_by_the_archive_not_its_last_build(archive):
-    """Restored to before an upgrade, the files hold the old ids while the last build still holds the new ones: the
+def test_an_upgrade_after_a_checkout_of_an_older_commit_judges_by_the_archive_not_its_last_build(archive):
+    """Checked out to before an upgrade, the files hold the old ids while the last build still holds the new ones: the
     upgrade builds again first, so the decisions follow (no orphan) and a stored computed H is published (CZ337)."""
     root, tag, _ = archive
     acme = next(r["body"] for r in _canon(root).values() if f"self/{tag}:acme" in r["members"])
     layer.set_pin(root, f"{archetypes.KEY}{acme}", {next(iter(archetypes.definitions(root)), "x"): "yes"})
-    pre = history.snapshot(root, "before the upgrade")
+    vcs.init(root)
+    pre = vcs.commit(root, "before the upgrade", kind="edits") or vcsread.head(root)
     hs = _canon(root)
     assert upgrade.run(root, True, say=lambda *_: None) == 0
     build.build_archive(root)                                                            # the last build: the upgraded archive
-    branches.restore(root, pre)
+    vcs.run(root, "reset", "--hard", pre)
     assert set(upgrade.bespoke_ids(root)) == OLD and not freshness.up_to_date(root)
     said = []
     assert upgrade.run(root, True, say=said.append) == 0
@@ -154,7 +153,6 @@ def test_a_decision_on_records_written_after_the_last_build_follows_the_re_mint(
     old = ids.merge_key(f"{tag}:person-zed-quill", f"{tag}:person-zed-quill-2")
     vd.set_verdict(root / layout.VERDICTS, old, "rejected")
     manifest.set_top(manifest.path(root), "format", 2)
-    history.snapshot(root, "two more, decided before a build")
     assert old not in resources.review_rows(root)                                       # the last build never saw them
     assert upgrade.run(root, True, say=lambda *_: None) == 0
     new = upgrade.reminted(root)
@@ -177,7 +175,6 @@ def test_a_record_whose_id_is_its_own_key_elsewhere_keeps_it(archive):
                                                                   "sourceUrl": ["https://www.wikidata.org/wiki/Q42"]}}],
         indent=1), encoding="utf-8")
     before = f.read_bytes()
-    history.snapshot(root, "a Wikidata read")
     assert set(upgrade.bespoke_ids(root)) == OLD
     assert upgrade.run(root, True, say=lambda *_: None) == 0
     assert "Q42" not in upgrade.reminted(root) and f.read_bytes() == before
@@ -190,7 +187,6 @@ def test_a_key_in_a_declared_namespace_is_not_an_id_even_when_a_record_shares_it
     recs.append({"id": "Q42", "schema": "Person", "properties": {"name": ["Dee Ray"]}})                 # a record id that is a Q-number
     recs[0]["properties"]["upstream"] = ["wikidata:Q42"]                                                  # another record pinned to the key
     f.write_text(json.dumps(recs, indent=1), encoding="utf-8")
-    history.snapshot(root, "a Q record")
     assert upgrade.run(root, True, say=lambda *_: None) == 0
     new = upgrade.reminted(root)
     after = {r["id"]: r for r in json.loads(f.read_text(encoding="utf-8"))}

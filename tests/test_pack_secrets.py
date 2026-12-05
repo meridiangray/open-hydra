@@ -5,7 +5,6 @@ import pytest
 
 from hydra.machine import packages as P
 from hydra.archive import secretfiles
-from hydra.archive.history import store as history, saves
 from hydra.cli import pack as hpack
 from test_packages import make
 
@@ -67,19 +66,6 @@ def test_pack_refuses_a_secret_by_name(arch):
         hpack.pack(root, tmp / "e.hydra")
     assert "collections/credentials.json" in str(e.value) and "secret" in str(e.value) and "\n" not in str(e.value)
     assert not (tmp / "e.hydra").exists()
-
-
-def test_history_snapshot_refuses_a_secret_by_name(arch):
-    tmp, root = arch
-    assert history.snapshot(root, "first") is not None
-    (root / ".hydra" / "deploy.pem").write_text("-----BEGIN-----", encoding="utf-8")
-    with pytest.raises(SystemExit) as e:
-        history.snapshot(root, "second")
-    assert ".hydra/deploy.pem" in str(e.value)
-    with pytest.raises(SystemExit):
-        saves.save(root, "a save")
-    (root / ".hydra" / "deploy.pem").unlink()
-    assert history.snapshot(root, "third", force=True)
 
 
 def test_citation_period_sits_inside_the_closing_quote():

@@ -6,8 +6,7 @@ import pytest
 from hand_workflows import install
 
 from hydra.agents import guides, tasks, workflows
-from hydra.archive import layout
-from hydra.archive.history import store as history
+from hydra.archive import layout, vcs, vcsread
 from hydra.cli import init as hinit, main as cli
 from hydra.geo import bind, query as gquery
 from hydra.wiki.views import viewcheck
@@ -90,8 +89,9 @@ def test_task_parser_round_trips_and_enforces_locks_and_evidence(arch):
     raw = (arch / created["file"]).read_text(encoding="utf-8")
     assert tasks.render_task(tasks.parse_task(raw)) == raw
 
+    vcs.init(arch)
     checked = tasks.checkout_task(arch, tid, holder="agent:one")
-    assert checked["status"] == "checked-out" and f"task/{tid}/start" in history.tags(arch)
+    assert checked["status"] == "checked-out" and checked["start_snapshot"] == vcsread.head(arch)
 
     # Exclusive lock: a second session cannot check out without force
     with pytest.raises(tasks.TaskError, match="already checked out by 'agent:one'.*idle.*stale after 2 h.*force=true"):
@@ -106,7 +106,7 @@ def test_task_parser_round_trips_and_enforces_locks_and_evidence(arch):
         arch, tid, "G1", status="done",
         result="1 place reference found",
         claim="Verified initial geo_report and source doc-abc1234567",
-        evidence=["doc-abc1234567", "c:per1"],
+        evidence=["doc-abc1234567", "c:per1", checked["start_snapshot"][:10]],
         holder="agent:one",
     )
     assert stepped["counts"]["done"] == 1 and len(stepped["claims"]) == 1
@@ -120,8 +120,11 @@ def test_task_parser_round_trips_and_enforces_locks_and_evidence(arch):
         if s["status"] == "open":
             tasks.step_task(arch, tid, s["code"], status="skipped", reason="fixture test", holder="agent:one")
     closed = tasks.close_task(arch, tid, summary="completed test pass", holder="agent:one")
-    assert closed["closed"] and closed["status"] == "done" and f"task/{tid}/done" in history.tags(arch)
-    assert closed["counts"]["open"] == 0 and closed["changes_since_start"] is not None
+    assert closed["closed"] and closed["status"] == "done" and closed["counts"]["open"] == 0
+    end = tasks.get_task(arch, tid)["end_snapshot"]
+    assert end == vcsread.head(arch) and end != checked["start_snapshot"]
+    assert vcsread.log(arch, end, 1)[0]["trailers"]["Kind"] == "task"
+    assert closed["changes_since_start"]["sid"] == end
 
 
 def test_step_needs_result_and_check_gates_done(arch):
@@ -132,9 +135,9 @@ def test_step_needs_result_and_check_gates_done(arch):
     assert t["next_step"]["code"] == "V1" and t["next_step"]["tool"] == "collections" and t["next_step"]["done"]
     with pytest.raises(tasks.TaskError, match="result"):
         tasks.step_task(arch, tid, "V1", holder="agent:one")
-    snaps = len(history.log(arch))
+    snaps = len(vcsread.log(arch, "HEAD", 500))
     tasks.step_task(arch, tid, "V1", result="7 records, no views", holder="agent:one")
-    assert len(history.log(arch)) == snaps                      # a tick takes no snapshot
+    assert len(vcsread.log(arch, "HEAD", 500)) == snaps        # a tick makes no commit
     # O5 runs view_check org, which still finds undated tenure: refused without a reason
     with pytest.raises(tasks.TaskError, match="org.undated-tenure"):
         tasks.step_task(arch, tid, "O5", result="checked", holder="agent:one", check_view=viewcheck.check_view)

@@ -14,7 +14,7 @@ Every enrichment applied to an entry (Compare, Lead, Portrait, Match, Footnotes)
     entries(root, body)                     -> newest first, each with `hidden`
     hide(root, body, id, on=True)           -> the verdict `hdn-<body>.<id>` (reversible; the data stays)
     plan(root, body, id)                    -> what a delete would remove and restore (writes nothing)
-    delete(root, body, id)                  -> removes exactly that, one history step
+    delete(root, body, id)                  -> removes exactly that
     reset_plan / reset(root, body)          -> forget the entry's dismissed suggestions and kept probe answers
     suppress(root, pages)                   -> the pages with the hidden values left out (the wiki reads pages through this)
     snapshot(root) / diff(before, after)    -> the collection files' records, and what changed between two reads
@@ -34,7 +34,6 @@ from hydra.enrich import suggeststate
 from hydra.build import run as build
 from hydra.records import articles, entities, keeping
 from hydra.archive import collections_io, layout
-from hydra.archive.history import store as history
 from hydra.review import decide, verdicts as vd
 from hydra.review.verdicts import set_verdict
 from hydra.universe import hid, redirects, review, build as ubuild
@@ -126,7 +125,6 @@ def hide(root, body: str, eid: str, on: bool = True) -> dict:
     for b in redirects.gathered(root, body)[1:]:           # one kept under a body merged into this one: moved here
         set_verdict(root / layout.VERDICTS, hide_key(b, eid), None)
     line = set_verdict(root / layout.VERDICTS, key, "rejected" if on else None)
-    history.auto(root, f"{'hide' if on else 'show'} enrichment {eid} on {body}", who="enrich")
     return {"id": eid, "hidden": bool(on), "key": key, "written": line}
 
 
@@ -261,8 +259,7 @@ def _drop_rule(root: Path, rule: dict) -> bool:
 
 
 def delete(root, body: str, eid: str) -> dict:
-    """Remove exactly what one enrichment wrote (see `plan`), forget its ledger line and any hide, rebuild, and take
-    one history step. Undo with `history restore`."""
+    """Remove exactly what one enrichment wrote (see `plan`), forget its ledger line and any hide, and rebuild."""
     root = Path(root)
     p = plan(root, body, eid)
     by_coll: dict[str, dict] = {}
@@ -288,7 +285,7 @@ def delete(root, body: str, eid: str) -> dict:
         if out:
             collections_io.write(f, out, lns)
         else:
-            f.unlink(missing_ok=True)                     # a collection with no record is no collection
+            collections_io.restore(f, None)                     # a collection with no record is no collection
     store = media.archive_store(root)
     for rel in p["files"]:
         if not store.delete(rel):                         # a file the store does not hold: a named file in resources/
@@ -307,14 +304,11 @@ def delete(root, body: str, eid: str) -> dict:
         build.build_archive(root)
     ubuild.build(root)
     suggeststate._CACHE.clear()
-    msg = f"delete enrichment {p['label']} ({eid})"
     if p["sections"]:
         for sid in p["sections"][:-1]:
             articles.delete(root, body, sid)
-        articles.delete(root, body, p["sections"][-1])        # saves, and takes the step
+        articles.delete(root, body, p["sections"][-1])
         ubuild.build(root)
-    else:
-        history.auto(root, msg, who="enrich")
     return {"deleted": eid, **{k: p[k] for k in ("claims", "records", "files", "rules", "sections")}}
 
 
@@ -347,11 +341,8 @@ def reset(root, body: str) -> dict:
         else:
             merges.append(d["key"])
     suggeststate._CACHE.clear()
-    if merges:
-        for key in merges:
-            decide.answer(root, key, "clear")          # rebuilds, and takes the history step
-    elif p["dismissed"] or p["probes"] or p["decided"]:
-        history.auto(root, f"reset suggestions on {body}", who="enrich")
+    for key in merges:
+        decide.answer(root, key, "clear")              # rebuilds
     return p
 
 
@@ -459,7 +450,7 @@ def purge_lines(p: dict) -> list[str]:
 
 
 def purge(root, body: str, forget_match: bool = True) -> dict:
-    """Remove what `purge_plan` lists, in one history step (undo with `history restore`). The entry's H is published
+    """Remove what `purge_plan` lists, The entry's H is published
     first, so it holds when the key goes."""
     root = Path(root)
     p = purge_plan(root, body, forget_match)
@@ -495,7 +486,7 @@ def purge(root, body: str, forget_match: bool = True) -> dict:
         if out:
             collections_io.write(f, out, lns)
         else:
-            f.unlink(missing_ok=True)
+            collections_io.restore(f, None)
     ids = set(p["ledger"])
     _write(root, body, [r for r in read(root, body) if r["id"] not in ids])
     for eid in ids:
@@ -509,7 +500,6 @@ def purge(root, body: str, forget_match: bool = True) -> dict:
     build.build_archive(root)
     ubuild.build(root)
     suggeststate._CACHE.clear()
-    history.auto(root, f"purge Wikidata from {body}", who="enrich")
     return p
 
 

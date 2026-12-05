@@ -23,6 +23,7 @@ import yaml
 
 
 from hydra.archive import layout, yamlcache
+from hydra.archive.io import write_atomic
 from hydra.review import ids
 
 STATUSES = ("confirmed", "rejected")
@@ -188,6 +189,6 @@ def set_verdict(path: Path, key: str, value) -> str | None:
     parsed = yaml.safe_load(text) or {}
     if value is not None and parsed.get(key) != value or value is None and key in parsed:
         raise SystemExit(f"hydra: could not write {key} to {path} safely; file left unchanged")
-    path.write_text(text, encoding="utf-8")
+    write_atomic(path, text)
     return line
 

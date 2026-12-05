@@ -2,7 +2,7 @@
 column. A reader preference, not a fact: one ordered list of entity ids (the pages' `body`, the id `#sel=` carries) in
 `.hydra/ui/favorites.json`, per archive, so it outlives a rebuild and the desktop app's changing port. No record,
 nothing the build reads. An id no page resolves any more is dropped when listing. An entry whose H the last build only
-computed has it published when it is added (`entities.keep`, one history step), so the id it is kept under cannot
+computed has it published when it is added (`entities.keep`), so the id it is kept under cannot
 move; an archive this process may not write (read-only, or another writer's) keeps the favourite all the same."""
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import threading
 from pathlib import Path
 
 from hydra.archive import layout, writelock
-from hydra.archive.history import store as history
 from hydra.records import entities
 from hydra.universe import hid, redirects
 
@@ -29,7 +28,7 @@ def _keep(root, body: str) -> None:
     if not hid.BODY.match(body) or not entities.computed(root, body):
         return
     try:
-        with writelock.hold(root, "favorites", wait=0), history.hold(root, f"favorite: H-{body} published", "favorites"):
+        with writelock.hold(root, "favorites", wait=0):
             entities.keep(root, body, by="favorite")
     except (writelock.Busy, OSError, RuntimeError):
         pass                                     # not writable now: `check` names a favourite on a computed H

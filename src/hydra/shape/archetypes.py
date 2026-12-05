@@ -33,7 +33,7 @@ from pathlib import Path
 
 from hydra.machine import userdirs, packages
 from hydra.schema import loader as hschema
-from hydra.archive import layout, resources, rulekeys as rk, yamlcache
+from hydra.archive import layout, resources, upstream, rulekeys as rk, yamlcache
 from hydra.records import keeping
 from hydra.rarity import layer as rlayer
 from hydra.universe import backdrop, layer, redirects
@@ -199,11 +199,7 @@ def _raw(root) -> set[str]:
 
 def _wikidata_item(root, qid: str, cache: dict) -> dict | None:
     if qid not in cache:
-        f = Path(root) / layout.CACHE_DIR / "wikidata" / "items" / f"{qid}.json"
-        try:
-            cache[qid] = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
-        except (OSError, ValueError):
-            cache[qid] = None
+        cache[qid] = upstream.entry(root, f"wikidata:{qid}")
     return cache[qid]
 
 

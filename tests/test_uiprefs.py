@@ -47,9 +47,9 @@ def test_a_broken_file_reads_as_empty(env):
     assert uiprefs.load(root) == {}
 
 
-def test_history_leaves_the_ui_folder_out(env):
-    from hydra.archive.history import store as history
+def test_git_leaves_the_ui_folder_out(env):
+    from hydra.archive import tracked
     _, root = env
     (root / "hydra.yaml").write_text("name: x\n", encoding="utf-8")
     uiprefs.update(root, {"set": {"hydra-list": "favs"}})
-    assert not any(r.startswith(".hydra/ui/") for r in history.tracked(root))
+    assert not any(r.startswith(".hydra/ui/") for r in tracked.tracked(root))

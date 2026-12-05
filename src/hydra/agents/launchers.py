@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -38,9 +39,9 @@ READS = {"": ("launchers",),
                          "triage", "collections", "authorized", "tools", "toolsets", "brief", "rate", "ask", "readonly",
                          "rubric", "driver", "base", "runs")}
 ID = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,40}$")
-DRIVER = "/mnt/e/Documents/development/stable/hydra-mcp-testing/pageflow/pageflow.py"
-PYTHON = "~/.venvs/hydra/bin/python"
-MCP = "~/.venvs/hydra/bin/hydra-mcp"
+DRIVER = str(Path(__file__).resolve().parents[4] / "hydra-mcp-testing" / "pageflow" / "pageflow.py")   # beside hydra-git in the repo; a recipe's `driver:` replaces it
+PYTHON = shlex.quote(sys.executable)
+MCP = "hydra-mcp"                                                                  # the console script on PATH
 READONLY_TOOLS = ["ToolSearch", "Read", "Glob", "Grep", "Write"]
 
 

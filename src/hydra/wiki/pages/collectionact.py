@@ -10,8 +10,8 @@
     {op: "scope",  collection, on}                     a seed of the archive's scope (scope.yaml seeds.collections), or background
 
 Every op but title, icon and views previews first: without `confirm` it returns {preview: [lines]} and writes nothing;
-with it, it writes (one history step) and returns {said}. Title, icon and views are one small hydra.yaml change each and
-write at once (one history step each)."""
+with it, it writes (written at once) and returns {said}. Title, icon and views are one small hydra.yaml change each and
+write at once (each)."""
 from __future__ import annotations
 
 import re
@@ -21,7 +21,6 @@ from hydra.machine import iconlib
 from hydra.records import collectionops as ops, entities, scope as sc
 from hydra.schema import loader as schema
 from hydra.archive import collmeta, manifest, collections_io, layout
-from hydra.archive.history import store as history
 
 
 VIEWS = ("org", "graph", "radial", "map", "timeline")
@@ -61,7 +60,6 @@ def act(root, data: dict) -> dict:
         if op == "title":
             title = str(value or "").strip()
             manifest.set_collection(root, name, title=title or None)
-            history.auto(root, f"Collection title: {name} → {title or '(the key)'}")
             return {"said": f"Title: {title or name}"}
         if op == "icon":
             icon = str(value or "").strip()
@@ -69,7 +67,6 @@ def act(root, data: dict) -> dict:
                 if not iconlib.split(icon) or (iconlib.available() and not iconlib.path(icon)):
                     raise Refused(f"“{icon}” is not an icon in the library.")
             manifest.set_collection(root, name, icon=icon or None)
-            history.auto(root, f"Collection icon: {name} → {icon or '(the folder)'}")
             return {"said": f"Icon: {icon or 'folder'}"}
         if op == "views":
             view = str(data.get("view") or "")
@@ -164,7 +161,7 @@ def _scope(root: Path, name: str, on: bool, confirm: bool) -> dict:
         f.write_text("# .hydra/rules/scope.yaml — what this archive is about (see hydra's template for every key)\n"
                      + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True), encoding="utf-8")
     try:
-        ops._apply(root, f"Scope: {name} {'in scope' if on else 'background'}", [f], work, None, keep_geo=True)
+        ops._apply(root, [f], work, keep_geo=True)
     except ops.OpError as e:
         raise Refused(f"{e.why}; {e.do}.") from None
     return {"said": lines[0]}

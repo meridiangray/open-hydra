@@ -36,7 +36,6 @@ from hydra.schema import loader as schema, propgroups, wdlayer, wdprops, dates
 from hydra.archive import layout
 from hydra.build import run as build
 from hydra.archive import collections_io
-from hydra.archive.history import store as history
 from hydra.wikidata import catalog
 
 CONFIG = Path(__file__).resolve().parent / "props.yaml"
@@ -330,7 +329,7 @@ def _extension_edit(root, sname: str, name: str, ftype: str, label: str) -> None
 def assign_field(root, field: str, schema_name: str, to: str, wd: str | None = None, confirm: bool = False,
                  rebuild: bool = True, who: str | None = None) -> dict:
     """Move an extra field's values on. `to` is `Schema.prop` (an FtM field; refused if a value does not fit its type),
-    `new:<name>` (a property of this archive's own, with `wd`: P…), or `drop`. Previews unless `confirm`. One history step."""
+    `new:<name>` (a property of this archive's own, with `wd`: P…), or `drop`. Previews unless `confirm`."""
     root = Path(root)
     _ready(root)
     sname = _check_schema(schema_name)
@@ -410,10 +409,7 @@ def assign_field(root, field: str, schema_name: str, to: str, wd: str | None = N
             out["build"] = build.report(root, build.build_archive(root), verb="Rebuilt")
         except Exception as e:                       # put the files back as they were
             for f, b in old.items():
-                f.write_bytes(b) if b is not None else f.unlink(missing_ok=True)
+                collections_io.restore(f, b)
             schema.load(root=root)
             raise PropsError(f"the build failed, so nothing was kept: {e}") from None
-    snap = history.auto(root, f"assign extra field {field} ({sname}) to {to}", who=who)
-    if snap:
-        out["snapshot"] = snap
     return out

@@ -194,7 +194,7 @@ def test_site_previews_then_writes_and_is_idempotent(estate):
     assert pre["written"] == 0 and not pre["errors"] and len(pre["records"]) == 2
     assert not (estate / "collections" / "geo.json").read_text(encoding="utf-8").count("fea-")
     done = bind.site(estate, [item], confirm=True)
-    assert done["written"] == 2 and done["snapshot"]
+    assert done["written"] == 2
     r = rows(estate)["Glympton House|RealEstate"]
     assert {p["role"] for p in r["primary"]} == {"footprint"} and len(r["primary"]) == 2   # both footprints
     again = bind.site(estate, [item], confirm=True)

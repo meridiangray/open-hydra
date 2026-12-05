@@ -2,7 +2,7 @@
 
     kinds(root)                    -> the archetypes that carry a geometry, and the plain point / line / area, as the Atlas lists them
     plan(root, data)               -> what `write` would do: lines, warnings, the records; nothing is written
-    write(root, data, who)         -> the same, written (`data["confirm"]`), the archive rebuilt, a history step taken
+    write(root, data, who)         -> the same, written (`data["confirm"]`), the archive rebuilt
     edit(root, feature, geometry, confirm, who)   a drawn shape for a Feature already there: its geometry is replaced
                                    (the old one stays in history, as `bind.transform` leaves it)
 
@@ -30,7 +30,6 @@ from hydra.shape import archetypes
 from hydra.records import entities, scope
 from hydra.schema import loader as hschema
 from hydra.archive import collections_io, layout
-from hydra.archive.history import store as history
 from hydra.geo import bind, conf as gconf, shapes
 from hydra.geo.query import GeoError, load
 
@@ -113,7 +112,7 @@ def plan(root, data: dict) -> dict:
         if not isinstance(new, dict) or not str(new.get("name") or "").strip():
             raise GeoError("new: {name, schema?}: a new entry needs a name")
         schema = str(new.get("schema") or spec["schema"])
-        hschema.load(root)
+        hschema.ensure_for(root)
         if schema not in hschema.SCHEMA or hschema.is_a(schema, "Document"):
             raise GeoError(f"'{schema}' is not a kind of entry")
         role = str(data.get("aspect") or spec["role"] or (gconf.primary_roles(conf, schema) or ["location"])[0])
@@ -235,7 +234,7 @@ def write(root, data: dict, who: str | None = None) -> dict:
         if fb:
             bind.set_primary(root, entity, [fb], confirm=True, who=who)       # the new shape is the place, not the old one
         row["primary_after"] = [{"location": x["location"]} for x in (load(root).rows.get(entity) or {}).get("primary") or ()]
-    return {**shown, "written": done["written"], "snapshot": done.get("snapshot"), "geolink": row["geolink"], "body": row["entity"]["body"],
+    return {**shown, "written": done["written"], "geolink": row["geolink"], "body": row["entity"]["body"],
             "feature_record": row["location"]["record"], "primary": row.get("primary_after") or []}
 
 
@@ -267,5 +266,4 @@ def edit(root, feature, geometry, confirm: bool = False, who: str | None = None)
         props.pop(k, None)
     collections_io.upsert(root, name, [new])
     bind._rebuild(root)
-    snap = history.auto(root, f"geo: redrew {m.title(fb)}", who=who)
-    return {**out, "written": 1, "snapshot": snap}
+    return {**out, "written": 1}

@@ -4,8 +4,8 @@ becomes a Review card for the person").
     ask_person        an agent asks; the question waits on the Review page as a card
     answer_question   the person answers it (an option or their own words), dismisses it, or reopens it
 
-Both are writes through the pipeline: a preview, then with `confirm` the write under the archive's lock, as one
-history step. The questions live in `.hydra/review/questions.yaml` (hydra.review.questions); nothing is rebuilt, as a
+Both are writes through the pipeline: a preview, then with `confirm` the write under the archive's lock.
+The questions live in `.hydra/review/questions.yaml` (hydra.review.questions); nothing is rebuilt, as a
 question changes no record. Import this module to register the operations."""
 from __future__ import annotations
 

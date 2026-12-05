@@ -33,7 +33,6 @@ READERS: dict[str, str] = {
     "hydra.universe.compose": "home: writes the build (pages.jsonl, geo/, the swap) and checks it is current",
     "hydra.records.entities": "home: catalog(), the entities of the last build, kept current per build stamp; built()",
     # the folder as a path, not its contents
-    "hydra.archive.history.store": "leaves the build folder out of a save",
     "hydra.archive.packer": "leaves the build folder out of a pack",
     "hydra.archive.upgrade": "leaves the build folder out of a re-key (it is rebuilt after)",
     "hydra.archive.resources": "knows which folders only a build writes (damaged-file messages)",

@@ -8,7 +8,7 @@ POST /labelling/new.
 A new entity is a fact or a decision, never a guess. With a kept source it is a record (its name and properties, citing the source)
 plus one relationship record per link. With no source (owner, 2026-11-19: "not ideal, but reasonable") it is a record of its
 name and type only, citing nothing, so the Sources page lists it under Zero Citations; properties and links need a source.
-Shown `bg` puts its H in scope.yaml `exclude`; `wiki` adds it to `include` when the scope has seeds. One history step; the
+Shown `bg` puts its H in scope.yaml `exclude`; `wiki` adds it to `include` when the scope has seeds. The
 caller holds the write lock and reloads the wiki after."""
 from __future__ import annotations
 
@@ -21,8 +21,7 @@ from hydra.enrich import labels
 from hydra.build import run as build
 from hydra.records import entities, scope as sc, stubs
 from hydra.schema import propgroups, loader as schema, wdprops
-from hydra.archive import layout, manifest
-from hydra.archive.history import store as history
+from hydra.archive import collections_io, layout
 from hydra.api import records as rec_api
 from hydra.api.recordcheck import storable
 from hydra.enrich.labels import LabelError, STATES
@@ -178,61 +177,58 @@ def create(root, data: dict) -> dict:
         if d["links"]:
             raise LabelError("Links need a source")
     pages, recs = labels._pages(root), labels._records(root)
-    msg = f"labelling: new {schema.SCHEMA[d['schema']]['label'].lower()} {d['name']}" + ("" if d["source"] else f" [{basis}]")
-    with history.hold(root, msg, WHO) as held:
-        if not d["source"]:
-            # owner (2026-11-19): an entity may be made without a source. It holds its name and type only, cites
-            # nothing, and so stands on the Sources page under Zero Citations until a source is given. (A graduated
-            # stub would be a red link in a universe, not an entity.)
-            rid = _unique_id(recs, f"{d['schema'].lower()}-{stubs.slug(d['name']) or 'new'}")
-            rec = {"id": rid, "schema": d["schema"],
-                   "properties": {"name": [d["name"]], **_entity_values(root, d["props"], pages, recs, d["schema"])}}
-            for p in d["props"]:
-                wdprops.stamp(rec, p, d["schema"], root)
-            if d["basis"]:
-                rec.setdefault("_meta", {})["basis"] = dict(d["basis"])
-            report = rec_api.check_records(root, [rec])
-            if not report["ok"]:
-                raise LabelError("; ".join(report["errors"])[:300])
-            stem = f"labelling-{basis}-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
-            name, n = stem, 1
-            while (root / layout.COLLECTIONS_DIR / f"{name}.json").exists():
-                n += 1
-                name = f"{stem}-{n}"
-            cfile = root / layout.COLLECTIONS_DIR / f"{name}.json"
-            cfile.parent.mkdir(parents=True, exist_ok=True)
-            storable(report["records"])
-            cfile.write_text(json.dumps(report["records"], indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-            manifest.pin_prefix(root, name)
-        else:
-            if d["source"] not in labels._titles(root):
-                raise LabelError("That source is not kept in this archive")
-            rid = _unique_id(recs, f"{d['schema'].lower()}-{stubs.slug(d['name']) or 'new'}")
-            rec = {"id": rid, "schema": d["schema"],
-                   "properties": {"name": [d["name"]], **_entity_values(root, d["props"], pages, recs, d["schema"])}}
-            for p in d["props"]:
-                wdprops.stamp(rec, p, d["schema"], root)
-            if d["basis"]:                              # W1: a value the source does not state outright says so
-                rec.setdefault("_meta", {})["basis"] = dict(d["basis"])
-            batch = [rec, *(_link_record(root, d, l, rid, pages, recs) for l in d["links"])]
-            stem = f"labelling-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
-            name, n = stem, 1
-            while (root / layout.COLLECTIONS_DIR / f"{name}.json").exists():
-                n += 1
-                name = f"{stem}-{n}"
-            out = rec_api.ingest(root, batch, {"id": d["source"]}, name)
-            if not out.get("saved"):
-                raise LabelError("; ".join(out.get("errors") or ["not saved"])[:300])
-        if not d["source"]:
-            build.build_archive(root)
-        ubuild.build(root)                              # its page, so the next step (and the caller) can find it
-        page = _page_of(root, rid)
-        if not page:
-            raise LabelError("It was saved, but its page is not built yet: reload the wiki")
-        entities.keep(root, page["body"], by=WHO)           # scope.yaml may name it next (include or exclude)
+    if not d["source"]:
+        # owner (2026-11-19): an entity may be made without a source. It holds its name and type only, cites
+        # nothing, and so stands on the Sources page under Zero Citations until a source is given. (A graduated
+        # stub would be a red link in a universe, not an entity.)
+        rid = _unique_id(recs, f"{d['schema'].lower()}-{stubs.slug(d['name']) or 'new'}")
+        rec = {"id": rid, "schema": d["schema"],
+               "properties": {"name": [d["name"]], **_entity_values(root, d["props"], pages, recs, d["schema"])}}
+        for p in d["props"]:
+            wdprops.stamp(rec, p, d["schema"], root)
+        if d["basis"]:
+            rec.setdefault("_meta", {})["basis"] = dict(d["basis"])
+        report = rec_api.check_records(root, [rec])
+        if not report["ok"]:
+            raise LabelError("; ".join(report["errors"])[:300])
+        stem = f"labelling-{basis}-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
+        name, n = stem, 1
+        while (root / layout.COLLECTIONS_DIR / f"{name}.json").exists():
+            n += 1
+            name = f"{stem}-{n}"
+        cfile = root / layout.COLLECTIONS_DIR / f"{name}.json"
+        cfile.parent.mkdir(parents=True, exist_ok=True)
+        storable(report["records"])
+        collections_io.write(cfile, report["records"], False)      # pins the new collection's prefix
+    else:
+        if d["source"] not in labels._titles(root):
+            raise LabelError("That source is not kept in this archive")
+        rid = _unique_id(recs, f"{d['schema'].lower()}-{stubs.slug(d['name']) or 'new'}")
+        rec = {"id": rid, "schema": d["schema"],
+               "properties": {"name": [d["name"]], **_entity_values(root, d["props"], pages, recs, d["schema"])}}
+        for p in d["props"]:
+            wdprops.stamp(rec, p, d["schema"], root)
+        if d["basis"]:                              # W1: a value the source does not state outright says so
+            rec.setdefault("_meta", {})["basis"] = dict(d["basis"])
+        batch = [rec, *(_link_record(root, d, l, rid, pages, recs) for l in d["links"])]
+        stem = f"labelling-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
+        name, n = stem, 1
+        while (root / layout.COLLECTIONS_DIR / f"{name}.json").exists():
+            n += 1
+            name = f"{stem}-{n}"
+        out = rec_api.ingest(root, batch, {"id": d["source"]}, name)
+        if not out.get("saved"):
+            raise LabelError("; ".join(out.get("errors") or ["not saved"])[:300])
+    if not d["source"]:
+        build.build_archive(root)
+    ubuild.build(root)                              # its page, so the next step (and the caller) can find it
+    page = _page_of(root, rid)
+    if not page:
+        raise LabelError("It was saved, but its page is not built yet: reload the wiki")
+    entities.keep(root, page["body"], by=WHO)           # scope.yaml may name it next (include or exclude)
+    page = _page_of(root, rid) or page
+    if _scope(root, page.get("h") or page["body"], d["shown"]):
+        build.build_archive(root)
+        ubuild.build(root)
         page = _page_of(root, rid) or page
-        if _scope(root, page.get("h") or page["body"], d["shown"]):
-            build.build_archive(root)
-            ubuild.build(root)
-            page = _page_of(root, rid) or page
-    return {"body": page["body"], "h": page.get("h") or page["body"], "title": page["title"], "snapshot": held.snapshot}
+    return {"body": page["body"], "h": page.get("h") or page["body"], "title": page["title"]}

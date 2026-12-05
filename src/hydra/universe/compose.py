@@ -31,7 +31,7 @@ from hydra import media as media_mod
 from hydra.build import freshness, gencache
 from hydra.sources import citations
 from hydra.schema import keys, loader as schema
-from hydra.archive import layout, writelock
+from hydra.archive import layout, upstream, writelock
 from hydra.geo import located
 from hydra.records import scope as scope_mod
 from hydra.universe import identity, layer, pages as pages_mod, redirects, table
@@ -95,11 +95,15 @@ def _build(root: Path, capture, pages: bool, now, keep_geo: bool, progress, inpu
         report["pages_inputs"] = inputs                  # what the pages were made from: `pages_current` compares it
     prev_geo = _geo_summary(root) if keep_geo else None
     kept = prev_geo is not None
-    _write(root, canon_out, pgs, report, media, keep=layout.GEO_PARSED if kept else None, fill=fill)
+    geo = {}
+    place = None
+    if pgs is not None and not kept:                     # the places are made inside the new folder, before the swap
+        place = lambda out: geo.update(located.write(root, I, pgs, out=out))
+    _write(root, canon_out, pgs, report, media, keep=layout.GEO_PARSED if kept else None, fill=fill, geo=place)
     if pgs is not None:
         if kept:                                         # the places stay; the names in them follow the pages (a rename)
             located.retitle(root, {p["body"]: p["title"] for p in pgs})
-        report["geo"] = prev_geo if kept else located.write(root, I, pgs)
+        report["geo"] = prev_geo if kept else geo
     gencache.advance(root)                               # the live wiki's kept values of the last pages go together (P2)
     return report
 
@@ -139,10 +143,10 @@ def mark_scope(root, pgs: list[dict]) -> int:
     return sum(1 for p in pgs if p["scope"]["in"])
 
 
-def _write(root: Path, canon_out, pgs, report, media, keep: str | None = None, fill=None) -> None:
+def _write(root: Path, canon_out, pgs, report, media, keep: str | None = None, fill=None, geo=None) -> None:
     """Write `.parsed/` as a sibling folder and swap it in, so a reader never meets it emptied (M5). What this build
     does not remake (everything, for a canon-only build; the `keep` folder otherwise) is copied from the old one.
-    When the swap fails the old folder stays."""
+    `geo(folder)` writes the places into the new `geo/` before the swap. When it or the swap fails the old folder stays."""
     final = root / layout.UNIVERSE_PARSED
     new = final.with_name(f"{final.name}.new-{os.getpid()}")
     shutil.rmtree(new, ignore_errors=True)
@@ -154,6 +158,8 @@ def _write(root: Path, canon_out, pgs, report, media, keep: str | None = None, f
                 shutil.copytree(root / keep, new / (root / keep).relative_to(final))
         new.mkdir(parents=True, exist_ok=True)
         (fill or _fill)(new, root, canon_out, pgs, report, media)
+        if geo:
+            geo(new / (root / layout.GEO_PARSED).relative_to(final))
         _swap(new, final)
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
@@ -270,7 +276,8 @@ def pages_inputs(root) -> dict:
                       (layout.PARSED_DIR, True),                     # what the archive build compiled
                       (layout.SCHEMA_DIR, True),                     # the schema shapes the infobox and the edges
                       (layout.RESOURCES_DIR, True),                  # icons and images the pages inline
-                      (layout.RULES_DIR, True)):                     # scope.yaml, keys.yaml... shape the pages
+                      (layout.RULES_DIR, True),                      # scope.yaml, keys.yaml... shape the pages
+                      *((f"{layout.UPSTREAM_DIR}/{ns}", False) for ns in upstream.PLACES)):    # where the places are
         for f in _files_in(root / rel, deep):
             out[f.relative_to(root).as_posix()] = f
     for name in [n for n in out if n.startswith(layout.WIKIDATA_LAYER + "/")]:

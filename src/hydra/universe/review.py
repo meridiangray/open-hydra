@@ -13,17 +13,34 @@ shows the effect.
 from __future__ import annotations
 
 from hydra.universe import hid, layer, table
-from hydra.archive import layout
+from hydra.archive import layout, writelock
+
+
+def _read(root) -> dict:
+    return {r["body"]: r for r in layer.read_parsed(root, "canon.jsonl")}
 
 
 def _built(root) -> dict:
-    return {r["body"]: r for r in layer.read_parsed(root, "canon.jsonl")}
+    """The parsed canon a writer promotes from. Its freshness check is not here yet: this layer sits below the build,
+    so it can neither ask compose nor rebuild (B358, identity-C1 left open; see session/b358/README.md)."""
+    return _read(root)
 
 
 def last_build(root) -> dict | None:
     """{body: parsed canon row} of the last universe build; None when there is none (records/keeping.py judges by it)."""
     from pathlib import Path
-    return _built(root) if (Path(root) / layout.UNIVERSE_PARSED / "canon.jsonl").is_file() else None
+    return _read(root) if (Path(root) / layout.UNIVERSE_PARSED / "canon.jsonl").is_file() else None
+
+
+def _locked(fn):
+    """A table writer: the archive's write lock around read, rebuild and save, so two writers cannot drop each other's rows."""
+    import functools
+
+    @functools.wraps(fn)
+    def run(root, *a, **kw):
+        with writelock.hold(root):
+            return fn(root, *a, **kw)
+    return run
 
 
 def resolve(built: dict, ref: str) -> str:
@@ -45,6 +62,7 @@ def resolve(built: dict, ref: str) -> str:
     return body
 
 
+@_locked
 def merge(root, a: str, b: str, *, by: str = "", source: str = "") -> str:
     built, rows = _built(root), table.load(root)
     ba, bb = resolve(built, a), resolve(built, b)
@@ -64,6 +82,7 @@ def merge(root, a: str, b: str, *, by: str = "", source: str = "") -> str:
     return keep
 
 
+@_locked
 def reject(root, a: str, b: str, *, by: str = "", source: str = "") -> tuple[str, str]:
     built, rows = _built(root), table.load(root)
     ba, bb = resolve(built, a), resolve(built, b)
@@ -77,6 +96,7 @@ def reject(root, a: str, b: str, *, by: str = "", source: str = "") -> tuple[str
     return ba, bb
 
 
+@_locked
 def split(root, h: str, records: list[str], *, by: str = "") -> tuple[str, str]:
     """Take `records` (refs) out of H `h` into an H of their own; the two are never one again."""
     built, rows = _built(root), table.load(root)
@@ -101,6 +121,7 @@ def split(root, h: str, records: list[str], *, by: str = "") -> tuple[str, str]:
     return body, new
 
 
+@_locked
 def publish(root, bodies, *, by: str = "") -> int:
     built, rows = _built(root), table.load(root)
     n = 0
@@ -156,6 +177,7 @@ def publish_pinned(root, records, *, by: str = "") -> int:
     return publish(root, sorted(bodies), by=by) if bodies else 0
 
 
+@_locked
 def caption(root, h: str, text: str | None) -> str:
     """A universe caption pin `cap-<body>`, kept as `records/entities.keep` keeps a body (that layer sits above this
     one): the live H, through the build's redirects, published first when the build only computed it."""

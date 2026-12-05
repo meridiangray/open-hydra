@@ -99,6 +99,8 @@ class _Demos(type(__import__("pathlib").Path())):
                     if attempt == 2:
                         raise
             _current(dst)
+            from hydra.archive import recordindex
+            recordindex.rebuild(dst)                 # the demos keep no index of their own
 
     def __truediv__(self, name):
         from pathlib import Path
@@ -116,12 +118,9 @@ def _current(root):
     """A demo copy written by an older hydra, moved to this format (`hydra-ctl upgrade --confirm`, in the copy only):
     the owner's demos stay as they are until the owner upgrades them."""
     from hydra.archive import layout, resources, upgrade
-    from hydra.archive.history import store as history
     got = resources.archive_format(root) if resources.is_archive(root) else None
     if got is None or got >= layout.FORMAT_VERSION:
         return
-    if upgrade.refusal(root) == upgrade.UNSAVED:           # the demo's own unsaved edits: saved in the copy first
-        history.snapshot(root, "unsaved edits, before the upgrade")
     said = []
     if upgrade.run(root, confirm=True, say=said.append) != 0:
         raise RuntimeError(f"upgrading the demo copy {root} failed: " + " / ".join(said))

@@ -50,7 +50,7 @@ What is kept under a body (format-upgrade §2.4 rule 2, hid-coherence-audit §7 
     keep(root, ref, by)                 -> the body to store under: published first when the last build only computed it
     computed(root, body)                is it computed (no table row, not redirected) in the last build?
     unsafe(root)                        -> [(Use, "computed" | "dead")] the archive stores on a body that may move or is gone
-    rekey(root, old, new, confirm)      -> [Move] every store's file, key or value naming `old` moved to `new`; one history step
+    rekey(root, old, new, confirm)      -> [Move] every store's file, key or value naming `old` moved to `new`
     redirected(root) / rekey_redirected(root, confirm)
                                         the bodies kept under that are merged into another H now, and `rekey` for each
 
@@ -80,7 +80,7 @@ from hydra.records import articles, keeping, scope
 from hydra.records.keeping import computed, keep  # noqa: F401  (named here with the stores: entities.keep, entities.computed)
 from hydra.schema import loader as schema
 from hydra.archive import layout, writelock, yamlcache
-from hydra.archive.history import store as history
+from hydra.archive.io import write_atomic
 from hydra.build import gencache
 from hydra.enrich import suggeststate
 from hydra.geo import located
@@ -413,6 +413,20 @@ def built(root) -> Built:
     report = layer.read_parsed(root, "report.json", missing={})
     return _keep(root, "built", quick, True,
                  Built(rows, {r["body"]: r for r in rows}, report if isinstance(report, dict) else {}, quick))
+
+
+def record_hs(root) -> dict[str, str]:
+    """{record id as the build prefixes it: its H} from the last universe build (the first canon row holding the record)."""
+    if not layer.is_universe(root):
+        return {}
+    out: dict[str, str] = {}
+    for row in built(root).rows:
+        if row.get("redirect") or not row.get("h"):
+            continue
+        for m in row.get("members") or ():
+            if m.startswith(layer.SELF + "/"):
+                out.setdefault(m.split("/", 1)[1], row["h"])
+    return out
 
 
 def resolve(root, ref, kind: str | None = None, names: str = "refuse") -> Hit:
@@ -751,7 +765,7 @@ def _join_lines(dst: Path, src: Path) -> None:
             ids.add(i)
             more.append(line)
     if more:
-        dst.write_text(have.rstrip("\n") + "\n" + "".join(x + "\n" for x in more), encoding="utf-8")
+        write_atomic(dst, have.rstrip("\n") + "\n" + "".join(x + "\n" for x in more))
 
 
 def _apply(root: Path, m: Move, old: str, new: str) -> None:
@@ -784,7 +798,7 @@ def _apply(root: Path, m: Move, old: str, new: str) -> None:
     if u.store == "favorites":
         doc = json.loads(f.read_text(encoding="utf-8"))
         doc["ids"] = list(dict.fromkeys(new if x == old else x for x in doc.get("ids") or ()))
-        f.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_atomic(f, json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
     elif u.store == "geo-H value":
         v = _keys(f).get(u.key)
         if isinstance(v, str):
@@ -793,7 +807,7 @@ def _apply(root: Path, m: Move, old: str, new: str) -> None:
     else:                                                 # a list of Hs in a YAML file: each names the survivor
         text = f.read_text(encoding="utf-8")
         if old in text:
-            f.write_text(text.replace(old, new), encoding="utf-8")
+            write_atomic(f, text.replace(old, new))
 
 
 def rekey(root, old, new, *, confirm: bool = False, stores=None, by: str = "rekey", message: str | None = None) -> list[Move]:
@@ -801,7 +815,7 @@ def rekey(root, old, new, *, confirm: bool = False, stores=None, by: str = "reke
     named by the old body is renamed, a key that holds it is rewritten, a value that names it names the new one. Where
     the survivor keeps one too, the store's `join` decides (`Move`). Both caption grammars stay in their own files.
     `stores`: only these (by name). Without `confirm` nothing is written (the preview); with it, under the write lock,
-    the new H published first (`keep`), as one history step (inside a caller's `history.hold`: the caller's step).
+    the new H published first (`keep`).
     -> the moves. ValueError: `old` or `new` is no H, they are one, or `new` is itself merged into another H."""
     root = Path(root)
     old, new = _bare(old), _bare(new)
@@ -811,7 +825,7 @@ def rekey(root, old, new, *, confirm: bool = False, stores=None, by: str = "reke
         raise ValueError(f"H-{new} is merged into H-{redirects.live(root, new)}: rekey into that one")
     plan = _plan(root, old, new, stores)
     if confirm and plan:
-        with writelock.hold(root, "rekey"), history.hold(root, message or f"rekey H-{old} -> H-{new}", who=by):
+        with writelock.hold(root, "rekey"):
             keeping.keep(root, new, by=by)
             for m in plan:
                 _apply(root, m, old, new)
@@ -833,12 +847,12 @@ def redirected(root, into: str | None = None) -> list[tuple[str, str]]:
 def rekey_redirected(root, *, confirm: bool = False, into: str | None = None, by: str = "rekey",
                      message: str | None = None) -> list[Move]:
     """`rekey` for every pair `redirected` gives: after a merge (`universe merge`, the archive's Same answer) what was
-    kept under the merged H moves to the survivor. Preview without `confirm`; with it, one history step."""
+    kept under the merged H moves to the survivor. Preview without `confirm`."""
     root = Path(root)
     pairs = redirected(root, into)
     plan = [m for o, n in pairs for m in _plan(root, o, n)]
     if confirm and plan:
-        with writelock.hold(root, "rekey"), history.hold(root, message or f"rekey {len(pairs)} merged H(s)", who=by):
+        with writelock.hold(root, "rekey"):
             for o, n in pairs:
                 rekey(root, o, n, confirm=True, by=by)
     return plan

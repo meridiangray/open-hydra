@@ -34,7 +34,8 @@ from hydra.agents import tasks
 from hydra.build import gencache
 from hydra.schema import loader as hschema
 from hydra.archive import layout, collections_io, collmeta
-from hydra.archive.history import store as history, read, saves, savedialog
+from hydra.archive import vcsread
+
 from hydra.wiki.pages import uiprefs
 from hydra.wiki.look import icons
 
@@ -92,8 +93,8 @@ def _put(root, key: str, value: dict) -> None:
 
 def _head(root) -> str:
     try:
-        return history.head(root)[1] or ""
-    except (OSError, SystemExit):
+        return vcsread.head(root) or ""
+    except OSError:
         return ""
 
 
@@ -185,13 +186,18 @@ def _merge_mini(m: list) -> list:
 
 # ---- history: what each step did -------------------------------------------------------------------------------------
 
-def _recs(root, sha) -> dict:
-    if not sha:
-        return {}
+def _bytes(root, commit, rel) -> bytes:
+    """The file `rel` as commit `commit` holds it (b"" when it holds none)."""
+    if not commit:
+        return b""
     try:
-        return read._records(history.get(root, sha)) or {}
-    except (OSError, SystemExit):
-        return {}
+        return vcsread.blobs(root, commit, [rel]).get(rel) or b""
+    except (OSError, vcsread.VcsError, ValueError, IndexError):
+        return b""
+
+
+def _recs(root, commit, rel) -> dict:
+    return vcsread.records(_bytes(root, commit, rel)) or {} if commit else {}
 
 
 def _name(rec: dict | None, rid: str) -> str:
@@ -202,38 +208,36 @@ def _name(rec: dict | None, rid: str) -> str:
 
 def _classify(root, s: dict) -> dict:
     """What one snapshot did that a notification names: sources kept, collections added, geo records touched."""
-    k = (gencache.key(root), s["id"])
+    sha = s["sha"]
+    k = (gencache.key(root), sha)
     if k in _STEPS:
         return _STEPS[k]
     parent = s["parents"][0] if s.get("parents") else None
     try:
-        fa = history.snap(root, parent)["files"] if parent else {}
-    except SystemExit:
-        fa = {}
-    fb = s.get("files") or {}
+        fa = vcsread.tree(root, parent) if parent else {}
+        fb = vcsread.tree(root, sha)
+    except (OSError, vcsread.VcsError):
+        fa, fb = {}, {}
     src, cols, geo = [], [], []
     for rel in sorted(set(fa) | set(fb)):
         if fa.get(rel) == fb.get(rel) or not rel.endswith(".json"):
             continue
         if rel.startswith(layout.SOURCE_ENTRIES + "/"):
-            new, old = _recs(root, fb.get(rel)), _recs(root, fa.get(rel))
+            new, old = _recs(root, sha if rel in fb else None, rel), _recs(root, parent if rel in fa else None, rel)
             src += [{"id": rid, "t": _name(new[rid], rid)} for rid in new if rid not in old]
             continue
         if not (rel.startswith(layout.COLLECTIONS_DIR + "/") and rel.count("/") == 1):
             continue
         name = PurePosixPath(rel).stem
-        try:
-            nb = history.get(root, fb[rel]) if rel in fb else b""
-            ob = history.get(root, fa[rel]) if rel in fa else b""
-        except SystemExit:
-            continue
+        nb = _bytes(root, sha, rel) if rel in fb else b""
+        ob = _bytes(root, parent, rel) if rel in fa else b""
         geo_hit = any(f'"{g}"'.encode() in nb or f'"{g}"'.encode() in ob for g in GEO)     # no geo record in either: not parsed
-        new = (read._records(nb) or {}) if rel not in fa or geo_hit else {}
+        new = (vcsread.records(nb) or {}) if rel not in fa or geo_hit else {}
         if rel not in fa:
             cols.append({"name": name})                      # its records are counted as it holds them now (_held)
         if not geo_hit:
             continue
-        old = (read._records(ob) or {}) if ob else {}
+        old = (vcsread.records(ob) or {}) if ob else {}
         added = Counter(r["schema"] for i, r in new.items() if i not in old and r.get("schema") in GEO)
         changed = sum(1 for i, r in new.items() if i in old and r != old[i] and r.get("schema") in GEO)
         removed = sum(1 for i, r in old.items() if i not in new and r.get("schema") in GEO)
@@ -245,7 +249,7 @@ def _classify(root, s: dict) -> dict:
         places = {_name(r, r["id"]) for r in touched if r.get("schema") == "Place"}
         who = ""
         if len(refs) == 1:
-            who = _ref_name(root, s["id"], next(iter(refs)))
+            who = _ref_name(root, sha, next(iter(refs)))
         elif not refs and len(places) == 1:
             who = next(iter(places))
         m = [[{"Place": "map-pin", "GeoLink": "link", "Feature": "tabler-polygon"}[g], added[g], True] for g in GEO if added[g]]
@@ -264,10 +268,7 @@ def _ref_name(root, sid: str, ref: str) -> str:
     coll, _, rid = ref.partition(":")
     if not rid or "/" in coll:
         return ""
-    try:
-        rec = read.records_at(root, sid, f"{layout.COLLECTIONS_DIR}/{coll}.json").get(rid)
-    except (OSError, SystemExit):
-        return ""
+    rec = _recs(root, sid, f"{layout.COLLECTIONS_DIR}/{coll}.json").get(rid)
     return _name(rec, "") if rec else ""
 
 
@@ -296,16 +297,12 @@ def _held(root) -> tuple[dict, dict]:
 
 def _history(root, marks: dict) -> dict:
     out = {k: [] for k in HISTORY_KINDS}
-    if not history.enabled(root):
-        return out
-    sid, n, passed = _head(root), 0, {k: False for k in HISTORY_KINDS}
+    passed = {k: False for k in HISTORY_KINDS}
     now = None
-    while sid and n < WALK and any(len(out[k]) < LINES for k in HISTORY_KINDS):
-        try:
-            s = history.snap(root, sid)
-        except SystemExit:
+    for s in vcsread.log(root, "HEAD", WALK):
+        if not any(len(out[k]) < LINES for k in HISTORY_KINDS):
             break
-        n += 1
+        sid = s["sha"]
         got = _classify(root, s)
         for k in HISTORY_KINDS:
             if (marks.get(k) or {}).get("h") == sid:
@@ -322,7 +319,6 @@ def _history(root, marks: dict) -> dict:
         for x in got["geo"]:
             out["geo"].append({"t": x["who"] or collmeta.collection_title(root, x["name"]), "m": x["m"], "at": s["time"],
                                "href": href, "u": _unread(marks.get("geo"), s["time"], passed=passed["geo"])})
-        sid = s["parents"][0] if s.get("parents") else None
     return {k: v[:LINES] for k, v in out.items()}
 
 
@@ -435,20 +431,19 @@ def _rebuild(root, marks: dict) -> tuple[list, list]:
 
 
 def _save(root) -> tuple[int, list]:
-    """The steps since the last save, when the window bar's dot is lit (the same check: hydra_desktop.app.Desktop.pending)."""
+    """The commits since the last save, and the files not committed yet: the window bar's dot is lit by either."""
     try:
-        if not history.enabled(root):
+        steps = []
+        for s in vcsread.log(root, "HEAD", WALK):
+            if (s.get("trailers") or {}).get("Kind") == "save":
+                break
+            if s.get("parents"):                        # the first commit is the archive's start, not an edit
+                steps.append(s)
+        if not (steps or vcsread.dirty(root)):
             return 0, []
-        top, last = history.head(root)[1], saves.last_save(root)
-        moved = bool(top) and (not last or history.snap(root, top)["files"] != history.snap(root, last)["files"])
-        if not (moved or savedialog.held_open(root)):
-            return 0, []
-        out, steps = [], saves.steps_since(root, last)
-        for s in steps[:LINES]:
-            d = read.describe(root, s["id"])
-            out.append({"t": d.get("message") or d["headline"], "m": [], "at": s["time"], "href": f"/changes/{s['id']}", "u": False})
+        out = [{"t": s["subject"], "m": [], "at": s["time"], "href": f"/changes/{s['sha']}", "u": False} for s in steps[:LINES]]
         return max(1, len(steps)), out or [{"t": "Save", "m": [], "at": "", "href": None, "u": False}]
-    except (OSError, SystemExit, KeyError):
+    except (OSError, vcsread.VcsError, KeyError):
         return 0, []
 
 
@@ -482,7 +477,7 @@ def state(root, writable: bool = True) -> dict:
 
     def authored():
         prefs = uiprefs.load(root)
-        return (_head(root), prefs.get(SEEN_KEY), prefs.get(REBUILD_KEY),
+        return (_head(root), bool(writable and vcsread.dirty(root)), prefs.get(SEEN_KEY), prefs.get(REBUILD_KEY),
                 gencache.files_stamp(sorted(tdir.glob("*.md"))) if tdir.is_dir() else ())
     return gencache.kept(root, f"notify.state.{int(bool(writable))}", lambda: _make(root, writable),
                          built=lambda: _build_stamp(root), authored=authored)

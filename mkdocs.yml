@@ -48,6 +48,7 @@ nav:
       - How Hydra works: concepts/how-hydra-works.md
       - Hydra Archives: concepts/archive.md
       - Records and collections: concepts/records.md
+      - Categories: concepts/categories.md
       - Sources: concepts/sources.md
   - Guides:
       - Reviewing: guides/reviewing.md

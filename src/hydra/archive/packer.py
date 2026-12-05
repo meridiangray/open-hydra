@@ -5,14 +5,15 @@ import hashlib
 import json
 import re
 import shutil
+import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
 import yaml
 
 from hydra.machine import packages
-from hydra.archive import layout, resources, secretfiles
-from hydra.archive.packfile import (MIMETYPE, MIMETYPE_ENTRY, PACK_FORMAT, PACK_INDEX, STORED_SUFFIXES, SUFFIX, _safe, _sha, root_hash, unpack)  # noqa: F401
+from hydra.archive import layout, resources, secretfiles, vcs, vcsread
+from hydra.archive.packfile import (BUNDLE, MIMETYPE, MIMETYPE_ENTRY, PACK_FORMAT, PACK_INDEX, STORED_SUFFIXES, SUFFIX, _safe, _sha, root_hash, unpack)  # noqa: F401
 
 _EPOCH = (1980, 1, 1, 0, 0, 0)                 # zip's earliest date: packs do not depend on mtimes
 _SKIP_DIRS = {"__pycache__"}
@@ -28,10 +29,7 @@ def _files(root: Path, with_parsed: bool, with_history: bool = True, with_ui: bo
     else:
         stray = tuple(layout.UNIVERSE_PARSED + s for s in (".old-", ".new-"))   # a killed pages swap's leftovers
         left_out += list(stray)
-    if not with_history:
-        left_out.append(layout.HISTORY_DIR + "/")
-    else:
-        left_out.append(layout.HISTORY_DIR + "/index.json")      # the history stat index is a machine-local cache
+    left_out += [layout.HISTORY_DIR + "/", ".git/"]              # history travels as history.bundle; the old store is not packed
     if not with_ui:
         left_out.append(layout.UI_DIR + "/")
     for p in sorted(root.rglob("*")):
@@ -77,10 +75,35 @@ def pack(root, out=None, with_parsed: bool = True, force: bool = False,
     files, links = _files(root, with_parsed, with_history, with_ui)
     secretfiles.refuse(files, "a pack")
     files = [f for f in files if (root / f).resolve() != out_abs]       # never pack the pack itself
+    with tempfile.TemporaryDirectory() as scratch:
+        bundle = _bundle(root, Path(scratch)) if with_history else None
+        return _write(root, out, tmp_name=name, files=files, links=links, bundle=bundle, with_parsed=with_parsed,
+                      compress=compress)
+
+
+def _bundle(root: Path, scratch: Path) -> Path | None:
+    """The archive's git history as one bundle file in `scratch`; None when it is not a repository or has no commit."""
+    if not vcsread.is_repo(root):
+        return None
+    path = scratch / BUNDLE
+    try:
+        vcs.run(root, "bundle", "create", str(path), "--all")
+    except RuntimeError:                                 # no commit yet: nothing to carry
+        return None
+    return path
+
+
+def _write(root: Path, out: Path, tmp_name: str, files: list[str], links: list[str], bundle: Path | None,
+           with_parsed: bool, compress: bool) -> tuple[Path, int, list[str]]:
+    name = tmp_name
+    where = {rel: root / rel for rel in files}
+    if bundle:
+        where[BUNDLE] = bundle
+        files = sorted(files + [BUNDLE])
     index = {"format": PACK_FORMAT, "name": name, "parsed": with_parsed, "files": {}}
     for rel in files:                                    # sizes and hashes first: the manifest is written before the files
         h, n = hashlib.sha256(), 0
-        with open(root / rel, "rb") as f:
+        with open(where[rel], "rb") as f:
             while chunk := f.read(1 << 20):
                 h.update(chunk)
                 n += len(chunk)
@@ -91,7 +114,7 @@ def pack(root, out=None, with_parsed: bool = True, force: bool = False,
         index["layers"] = ["archive", "universe"]
         index["members"] = {rel[len(members_dir):]: index["files"][rel]["sha256"]
                             for rel in files if rel.startswith(members_dir) and rel.endswith(SUFFIX)}
-    if with_history and any(f.startswith(layout.HISTORY_DIR + "/") for f in files):
+    if bundle:
         index["history"] = True
     tmp = out.with_name(out.name + ".part")
     with zipfile.ZipFile(tmp, "w") as z:
@@ -102,7 +125,7 @@ def pack(root, out=None, with_parsed: bool = True, force: bool = False,
             info = _info(rel, zipfile.ZIP_DEFLATED if compress and Path(rel).suffix.lower() not in STORED_SUFFIXES
                          else zipfile.ZIP_STORED)
             info.file_size = index["files"][rel]["size"]
-            with open(root / rel, "rb") as src, z.open(info, "w") as dst:
+            with open(where[rel], "rb") as src, z.open(info, "w") as dst:
                 shutil.copyfileobj(src, dst, 1 << 20)
     tmp.replace(out)
     return out, len(files), links

@@ -34,7 +34,7 @@ from hydra.api import questions  # noqa: F401  (registers the ask_person operati
 from hydra.api import registry
 from hydra.api.ctx import Ctx
 from hydra.api.suggestions import run_tool as _run_tool
-from hydra.archive import collections_io, io, layout
+from hydra.archive import io, layout, recordindex
 from hydra.enrich import suggest
 from hydra.identity import coref
 from hydra.universe import build as ubuild
@@ -54,13 +54,8 @@ ASSEMBLE = ("merge", "resolve", "cast")
 
 def record_ids(root, collections) -> set[str]:
     """The ids of the records the named collections hold, as local ids (no archive prefix)."""
-    root = Path(root)
-    out = set()
-    for c in collections or ():
-        f = collections_io.path(root, c)
-        if f.is_file():
-            out |= {str(r.get("id")).split(":", 1)[-1] for r in collections_io.read(f)[0] or [] if isinstance(r, dict)}
-    return out
+    ix = recordindex.index(root)
+    return {r["bare"].split(":", 1)[-1] for c in collections or () for r in ix.records(c)}
 
 
 def bodies(root, collections) -> list[str]:

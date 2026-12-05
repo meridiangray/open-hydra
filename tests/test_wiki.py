@@ -7,6 +7,7 @@ import urllib.request
 
 import pytest
 
+from hydra.archive import recordindex
 from hydra.cli import init as hinit
 from hydra.universe import build
 from hydra.wiki import site
@@ -44,6 +45,7 @@ def _make_dynasty(root):
         P("f4", "Family", person="Amira Two", relative="Nobody Recorded", relationship="mother"),
     ]
     (root / "collections" / "dyn.json").write_text(json.dumps(recs), encoding="utf-8")
+    recordindex.rebuild(root)
     build.build(root)
     return root
 

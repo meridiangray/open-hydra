@@ -1,5 +1,5 @@
 """hydra.api.records (plans/imports.md I2b): `check_records` and `amend_records` as registry operations on a scratch
-archive (a preview writes nothing; confirm writes one history step), hydra-mcp's names as re-exports of the moved
+archive (a preview writes nothing; confirm writes), hydra-mcp's names as re-exports of the moved
 functions, a relationship's notes checked against the sources it is saved or cited with (gap a), and a basis state
 removed with `null` (gap b)."""
 import json
@@ -7,8 +7,7 @@ import json
 import pytest
 
 from hydra.schema import loader as schema
-from hydra.archive import layout
-from hydra.archive.history import store as history
+from hydra.archive import layout, vcs, vcsread
 from hydra.api import ApiError, Ctx, hooks, recordcheck, records, registry
 from hydra.cli import init as hinit
 
@@ -16,7 +15,7 @@ TEXT = "Ann Lee married Bo Grant in 1990. Ann Lee was born in 1952."
 
 
 def steps(root):
-    return [s["id"] for s in history.log(root, limit=500)]
+    return [s["sha"] for s in vcsread.log(root, "HEAD", 500)]
 
 
 def tree(root) -> dict:
@@ -40,7 +39,7 @@ def arch(tmp_path):
                                                           "notes": ["Ann Lee married Bo Grant in 1990."]}},
     ], {"text": TEXT, "title": "Lee notes"}, "people", rebuild=False)
     assert out["saved"], out
-    history.snapshot(root, "start", force=True)
+    vcs.commit(root, "start", kind="edits")
     return root
 
 
@@ -83,16 +82,14 @@ def test_amend_preview_writes_nothing(arch):
     assert tree(arch) == before and steps(arch) == top
 
 
-def test_amend_confirm_writes_one_step(arch):
+def test_amend_confirm_writes_the_file(arch):
     top = steps(arch)
     out = registry.get("amend_records")(ctx_for(arch, confirm=True), {
         "collection": "people", "records": [{"id": "bo", "schema": "Person", "properties": {"name": ["Bo Grant"],
                                                                                            "nationality": ["us"]}}]})
     assert out["applied"] is True and out["changed"] == ["collections/people.json"]
     assert out["result"] == {"collection": "people", "changed": ["bo"], "added": [], "removed": [], "warnings": []}
-    now = steps(arch)
-    assert len(now) == len(top) + 1 and out["step"] == now[0]
-    assert history.log(arch, limit=1)[0]["message"] == "amend people: 1 changed, 0 added, 0 removed (run mcp#t1)"
+    assert steps(arch) == top
     bo = next(r for r in collection(arch) if r["id"] == "bo")
     assert bo["properties"]["nationality"] == ["us"] and bo["properties"]["sources"]        # its source stays cited
 

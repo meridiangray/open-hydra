@@ -1,7 +1,7 @@
 """tasks.py — versioned workflow checklists, session locks, tracked claims, and round-trip checks.
 
 Tasks live inside the archive as `.hydra/tasks/<id>.md` (Markdown with YAML front matter), so
-every `history` snapshot and `.hydra` pack preserves what was planned, checked out, claimed, and logged.
+every git commit and `.hydra` pack preserves what was planned, checked out, claimed, and logged.
 
     list_tasks(root, ...)
     create_task(root, title, workflow=None, collection=None, views=None, subjects=None, confirm=False, who=None,
@@ -32,7 +32,7 @@ from hydra.agents import contexts, workflows
 from hydra.machine import userdirs
 from hydra.sources import citations as hcite
 from hydra.archive import layout, resources, manifest, collmeta
-from hydra.archive.history import store as history, branches, rewrite
+from hydra.archive import vcs, vcsread
 from hydra.geo import query as gquery
 from hydra.records.holders import PROCESS_ID, _cli_holder, process_holder  # noqa: F401  (moved down; kept here)
 from hydra.records import entities
@@ -47,6 +47,7 @@ STEP_MARKERS = {"open": "[ ]", "done": "[x]", "blocked": "[!]", "skipped": "[-]"
 MARKER_STATUS = {v: k for k, v in STEP_MARKERS.items()}
 STEP_RE = re.compile(r"^- (\[[ x!-]\])\s+([A-Za-z0-9._-]+)\s+(.+?)(?:\s+=>\s*(.*))?$")
 HEADING_RE = re.compile(r"^##\s+(.+)$")
+COMMIT_ID_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
 FRONT_ORDER = ("id", "title", "workflow", "context", "route", "model", "client", "collection", "views", "guides", "authorized",
                "status", "holder", "since", "last_activity", "closed_by", "closed_at", "start_snapshot", "end_snapshot", "sources", "claims")
@@ -396,8 +397,7 @@ def create_task(root, title: str, workflow=None, collection: str | None = None,
                         "create it with confirm=true once they agree"}
     p = task_path(root, tid)
     _write(p, task)
-    snap = history.auto(root, f"task {tid}: created ({route_text})", who=who)
-    return {**preview, "written": True, "file": p.relative_to(root).as_posix(), "snapshot": snap}
+    return {**preview, "written": True, "file": p.relative_to(root).as_posix()}
 
 
 def _route_blocks(wfs: list[dict], views, subjects) -> tuple[list[dict], list[str]]:
@@ -473,20 +473,7 @@ def set_context(root, task_id: str, name: str, reason: str, confirm: bool = Fals
     task["log"].append(f"- {_now()} context {ctx['name']}: {reason}")
     _touch(task)
     _write(p, task)
-    history.auto(root, f"task {task_id}: context {ctx['name']}", who=who)
     return get_task(root, task_id)
-
-
-def _baseline_snapshot(root: Path, task_id: str, holder: str) -> str | None:
-    if not history.enabled(root):
-        return None
-    _, cur = history.head(root)
-    if cur is None or history.dirty(root):
-        cur = history.auto(root, f"task {task_id}: start", who=holder)
-    tag_name = f"task/{task_id}/start"
-    if cur and tag_name not in history.tags(root):
-        branches.tag(root, tag_name, cur)
-    return cur
 
 
 def checkout_task(root, task_id: str, holder: str | None = None, force: bool = False, reason: str = "",
@@ -513,7 +500,7 @@ def checkout_task(root, task_id: str, holder: str | None = None, force: bool = F
     if cur_holder and cur_holder != holder:
         why = f" (forced: {str(reason).strip()})" if force and not took and str(reason or "").strip() else ""
         task["log"].append(f"- {_now()} taken over from {cur_holder}{took}{why}")
-    sid = _baseline_snapshot(root, task_id, holder)
+    sid = vcsread.head(root)                  # the task's start: the commit the archive is at
     now = _now()
     m["status"] = "checked-out"
     m["holder"] = holder
@@ -526,7 +513,6 @@ def checkout_task(root, task_id: str, holder: str | None = None, force: bool = F
         m["start_snapshot"] = sid
     task["log"].append(f"- {now} checkout by {holder}")
     _write(p, task)
-    history.auto(root, f"task {task_id}: checkout", who=holder)
     return get_task(root, task_id)
 
 
@@ -625,7 +611,7 @@ def get_task(root, task_id: str) -> dict:
 
 
 def _known_evidence_ids(root: Path) -> set[str]:
-    """All valid source, record, canonical H, and history tag/snapshot references in `root`."""
+    """All valid source, record, canonical H, and references in `root` (a commit id is checked apart, in `_validate_evidence`)."""
     known: set[str] = set()
     for grp in resources.record_files(root):
         for f in grp:
@@ -650,7 +636,6 @@ def _known_evidence_ids(root: Path) -> set[str]:
             for k in ("h", "body"):
                 if row.get(k):
                     known.add(str(row[k]))
-    known.update(history.tags(root))
     return known
 
 
@@ -663,11 +648,8 @@ def _validate_evidence(root: Path, evidence: list[str] | None) -> list[str]:
     for item in items:
         if item in known or item.split(":", 1)[-1] in known:
             continue
-        try:
-            history.resolve(root, item)
+        if COMMIT_ID_RE.match(item) and vcsread.log(root, item, 1):      # a commit id
             continue
-        except history.HistoryError:
-            pass
         missing.append(item)
     if missing:
         raise TaskError(f"evidence references unknown archive ID(s): {', '.join(missing)}")
@@ -926,12 +908,12 @@ def verify_task(root, task_id: str, check_view=None) -> dict:
     root = Path(root)
     info = get_task(root, task_id)
     start_ref = info.get("start_snapshot")
-    head_sid = history.head(root)[1]
+    head_sid = vcsread.head(root)
     diff_summary = None
     if start_ref and head_sid:
         try:
-            diff_summary = rewrite.describe_range(root, start_ref, head_sid)
-        except history.HistoryError:
+            diff_summary = vcsread.describe(root, start_ref, head_sid)
+        except (vcsread.VcsError, ValueError):
             diff_summary = None
     view_reports = {}
     if layer.is_universe(root) and check_view is not None:
@@ -994,7 +976,6 @@ def release_task(root, task_id: str, holder: str | None = None, force: bool = Fa
                        + (f" (was {cur_holder})" if cur_holder else ""))
     m.pop("last_activity", None)
     _write(p, task)
-    history.auto(root, f"task {task_id}: released", who=holder or cur_holder)
     return get_task(root, task_id)
 
 
@@ -1024,14 +1005,11 @@ def close_task(root, task_id: str, status: str = "done", summary: str = "",
     else:
         task["log"].append(f"- {now} close ({status})")
     _write(p, task)
-    end_sid = history.auto(root, f"task {task_id}: {status}", who=holder or cur_holder)
+    end_sid = vcs.commit(root, f"task {task_id}: {status}", kind="task", author=holder or cur_holder or "hydra") \
+        or vcsread.head(root)                 # the task's end: the commit its close made (or the one the archive is at)
     if end_sid:
         m["end_snapshot"] = end_sid
         _write(p, task)
-        end_sid = history.auto(root, f"task {task_id}: record end_snapshot", who=holder or cur_holder) or end_sid
-        tag_name = f"task/{task_id}/{status}"
-        if tag_name not in history.tags(root):
-            branches.tag(root, tag_name, end_sid)
     rep = verify_task(root, task_id, check_view)
     rep["closed"] = True
     rep["end_snapshot"] = m.get("end_snapshot")

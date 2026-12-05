@@ -23,7 +23,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from hydra.archive import layout, resources
+from hydra.archive import layout, recordindex, resources, vcs
 from hydra.build.run import ensure_built
 from hydra.records.ingest import default_prefix, valid_prefix
 from hydra.cli import pack as pack_cli, style
@@ -47,6 +47,8 @@ def create(dest, name: str = "", prefix: str = "", universe: bool = True) -> Pat
     manifest.write_text(text, encoding="utf-8")
     if universe:
         layer.init(dest)
+    recordindex.rebuild(dest)                          # a new archive has its (empty) record index from the start
+    vcs.init(dest)                                     # its history: a git repository at the root
     return dest
 
 

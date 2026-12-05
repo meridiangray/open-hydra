@@ -1,4 +1,4 @@
-"""history/found.py and categories.py: what a kept source gave the archive, placed in the document (plans/trace.md §10).
+"""sources/found.py and categories.py: what a kept source gave the archive, placed in the document (plans/trace.md §10).
 
 Small archives built here cover the placing rules and the cache; the Draft's Tarbell book and mapsaud's Al Waleed and
 Kingdom Holding sources (copies in C:/b78, or HYDRA_FOUND_DATA) are read when the copies are there."""
@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from _template import copy_template  # noqa: E402
-from hydra.api.sources import text_of, verbatim  # noqa: E402
+from hydra.api.sources import backfill, text_of, verbatim  # noqa: E402
 from hydra.archive import layout  # noqa: E402
-from hydra.archive.history import categories, found as foundmod  # noqa: E402
+from hydra.sources import categories, found as foundmod  # noqa: E402
 from hydra.schema import loader as schema  # noqa: E402
 
 TEXT = ("Intro words that name nobody in particular. Mr. Rockefeller said \u201cwe sold at a sacrifice, and we were "
@@ -142,6 +142,7 @@ real = pytest.mark.skipif(not (DATA / "draft").is_dir() or not (DATA / "mapsaud"
 def draft(tmp_path_factory):
     dst = tmp_path_factory.mktemp("d") / "draft"
     shutil.copytree(DATA / "draft", dst, ignore=shutil.ignore_patterns("found"))
+    backfill(dst)
     return dst
 
 
@@ -149,6 +150,7 @@ def draft(tmp_path_factory):
 def mapsaud(tmp_path_factory):
     dst = tmp_path_factory.mktemp("m") / "mapsaud"
     shutil.copytree(DATA / "mapsaud", dst, ignore=shutil.ignore_patterns("found"))
+    backfill(dst)
     return dst
 
 
@@ -170,7 +172,6 @@ def test_the_al_waleed_article_gives_the_drafts_rows(mapsaud):
     assert out["counts"]["quote"] >= 17 and out["counts"]["name"] >= 11 and out["counts"]["unplaced"] >= 3
     assert any(r["cat"] == "org" and r["schema"] == "Ownership" and r["by"] == "url" and r["placed"] == "quote"
                for r in out["rows"])
-    assert all(r["saved"] for r in out["rows"])
 
 
 @real

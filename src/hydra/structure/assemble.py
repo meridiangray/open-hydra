@@ -25,7 +25,7 @@ Consolidate (plans/assemble.md §4): a merge someone judged, written into the co
                                       it moves there (`entities.rekey`, S4); reads the H-table only, never builds
 
 The engine flows (hydra-mcp-testing pageflow/engine.py) fold the merges a reader settled with a quote, write the changed
-collections with `amend_records` and join the Hs, in one history step. `run(consolidate=True)` still refuses: it has
+collections with `amend_records` and join the Hs. `run(consolidate=True)` still refuses: it has
 no merges to fold (the build's pairs are names, never proof).
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 
-from hydra.archive import collections_io, layout, resources
+from hydra.archive import collections_io, layout, resources, writelock
 from hydra.checks import graph as cgraph, rules as crules
 from hydra.checks.common import View, local_id
 from hydra.enrich import links
@@ -300,8 +300,13 @@ def join_hs(root, keep: str, absorb: str, by: str = "assemble") -> dict | None:
     merge` writes it: the survivor decided, holding both), and what the archive kept under the absorbed H moves to the
     survivor (`entities.rekey`). When only the absorbed record has a row, that row becomes the kept record's. Reads and
     writes the H-table only; no universe build. None when the absorbed record has no row (a computed H keeps nothing).
-    Inside a caller's `history.hold` it is the caller's step."""
+    Holds the archive write lock from load to save (B358)."""
     root = Path(root)
+    with writelock.hold(root):
+        return _join_hs(root, keep, absorb, by)
+
+
+def _join_hs(root: Path, keep: str, absorb: str, by: str) -> dict | None:
     rows = table.load(root)
     held = lambda rid: next((b for b, r in rows.items() if not r.get("redirect")
                              and any(str(m).startswith(layer.SELF + "/") and _tail(m) == rid for m in r.get("members") or ())), None)

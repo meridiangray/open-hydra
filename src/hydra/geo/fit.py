@@ -30,7 +30,6 @@ from collections import Counter
 from pathlib import Path
 
 from hydra.archive import collections_io, layout
-from hydra.archive.history import store as history
 from hydra.geo import conf as gconf, countries, register, shapes
 from hydra.review import verdicts as vd
 
@@ -231,11 +230,11 @@ def rank(cands: list[dict], sig: Signals | None = None, lone_ok=None) -> dict:
 
 def chain_parts(reg, c: dict) -> dict:
     """{parts, region, cc, lat, lon} for a register candidate: its name, the region and country that hold it (as far as
-    the installed layers know)."""
+    the installed layers know). A place the archive holds (archive/upstream.py) carries its `chain`: no register is asked."""
     parts = [c["name"]]
     at = c.get("at")
-    chain = []
-    if at:
+    chain = list(c.get("chain") or ())
+    if at and "chain" not in c:
         try:
             chain = reg.contains(at)
         except Exception:                                  # a missing layer only leaves the label shorter

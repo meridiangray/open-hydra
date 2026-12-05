@@ -23,7 +23,7 @@ Wikidata is done by tools: `suggestions`, `probe`, `apply_suggestion` (`guide("e
 | `package_install`, and any context install | Adds what the archive looks things up in |
 | `wikidata_purge`, `enrichment_delete` | Removes data |
 | `answer` on a merge or split | Changes who is one entity |
-| `set_scope`, `publish`, `history_restore` | Changes what the archive is, shows or holds |
+| `set_scope`, `publish` | Changes what the archive is, shows or holds |
 | `collection_merge` | Joins collections; always the person's decision, even on an authorized task |
 
 ## 3. Always the person's decision

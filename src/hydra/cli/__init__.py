@@ -4,6 +4,7 @@ Each command is its own module with a `main(argv)`; this only dispatches.
 Commands that read `.hydra/parsed/` never build; `build` writes `.hydra/parsed/`."""
 from __future__ import annotations
 
+import re
 import sys
 
 # The command list, grouped in the order a person meets the commands. Each entry:
@@ -19,6 +20,7 @@ GROUPS = {
         "wikidata": ("hydra.cli.wikidata", "Read Wikidata items into the archive by its map; find what the map misses"),
         "build": ("hydra.cli.build", "Compile collections/ into .hydra/parsed/"),
         "check": ("hydra.cli.check", "Find problems in the archive's files, without building"),
+        "index": ("hydra.cli.index", "Write the source or record index of an archive from before them"),
         "citepages": ("hydra.cli.citepages", "Move a source's PDF pages from a citation's `pages` to `pdfPages` (previews first)"),
     },
     "Explore": {
@@ -43,7 +45,8 @@ GROUPS = {
         "wiki": ("hydra.cli.wiki", "Read the universe as a wiki: serve it, or write it as a static site"),
     },
     "History": {
-        "history": ("hydra.cli.history", "Snapshots and branches of the authored files: log, diff, restore, merge"),
+        "history": ("hydra.cli.history", "Read the archive's git history: log, diff"),
+        "merge-file": ("hydra.cli.mergefile", "Git's merge driver: merge one archive file by its own rules"),
     },
     "Share": {
         "package": ("hydra.cli.package", "Build, install and share packages of geo layers, icons, archetypes and themes"),
@@ -67,7 +70,7 @@ GROUPS = {
 COMMANDS = {name: entry for group in GROUPS.values() for name, entry in group.items()}
 SHOWN = {"node": "node find"}
 ALIASES = {"position": "positions"}
-READ_ONLY = {"check", "details", "tree", "positions", "todo", "node", "claims", "sources", "export", "guide", "env"}   # commands that write no archive file (env keeps keys in this machine's keystore)
+READ_ONLY = {"merge-file", "check", "details", "tree", "positions", "todo", "node", "claims", "sources", "export", "guide", "env"}   # commands that write no archive file (env keeps keys in this machine's keystore)
 
 
 # commands that may write authored files: a snapshot follows each that succeeds (none when nothing changed)
@@ -91,10 +94,15 @@ WRITE_SUBS = {"collections": {"prefix"}, "defaults": {"off", "on", "restore"}, "
               "view": {"set"}, "sources": {"structure"}}
 
 
+def _positional(args: list[str]) -> list[tuple[str, bool]]:
+    """The arguments after the command that are no flag, each with whether it names an archive."""
+    from hydra.archive import resources  # lazy: startup
+    return [(x, resources.names_archive(x)) for x in args[1:] if not x.startswith("-")]
+
+
 def _sub(args: list[str]) -> str:
     """The subcommand: the first argument that is no flag and no archive name."""
-    from hydra.archive import resources  # lazy: startup
-    return next((x for x in args[1:] if not x.startswith("-") and not resources.names_archive(x)), "")
+    return next((x for x, arc in _positional(args) if not arc), "")
 
 
 def _writes(args: list[str]) -> bool:
@@ -110,21 +118,28 @@ def _writes(args: list[str]) -> bool:
     return sub not in READ_SUBS.get(cmd, {"__never__"})
 
 
+def _archive_arg(args: list[str]):
+    """The archive the command acts on: its first positional argument that names one, wherever it stands after
+    the command and subcommand (`wiki build <dir>`, `task new <dir>`), else None (the archive here)."""
+    return next((x for x, arc in _positional(args) if arc), None)
+
+
 def _snapshot_after(args: list[str]) -> None:
-    import hydra.archive.history.store as history, hydra.archive.history.read as read, hydra.archive.resources as resources  # lazy: startup
-    where = next((x for x in args[1:3] if not x.startswith("-") and resources.names_archive(x)), None)
+    import hydra.archive.vcs as vcs, hydra.archive.resources as resources  # lazy: startup
+    where = _archive_arg(args)
     try:
         root = resources.archive(where)
     except SystemExit:                    # a .hydra file, or no archive here: nothing of ours was written
         return
-    history.auto(root, read.plain_command("hydra-ctl " + " ".join(args))[:200])
+    names = [re.split(r"[\\/]", x.rstrip("\\/"))[-1] or x if re.match(r"([A-Za-z]:)?[\\/]", x) else x for x in args]   # absolute paths carry user names
+    vcs.commit(root, ("hydra-ctl " + " ".join(names))[:200], kind="command", author="hydra-ctl")
 
 
 def _write_lock(args: list[str]):
     """The archive's write lock for a writing command; nothing when no archive is named yet (`init`, `unpack`)."""
     import contextlib
     from hydra.archive import resources, writelock  # lazy: startup
-    where = next((x for x in args[1:3] if not x.startswith("-") and resources.names_archive(x)), None)
+    where = _archive_arg(args)
     try:
         root = resources.archive(where)
     except SystemExit:
@@ -185,10 +200,9 @@ def main(argv: list[str] | None = None) -> int:
                 _snapshot_after(args)
         return rc
     except Exception as e:                        # any command that builds an archive with no records
-        from hydra.archive import writelock  # lazy: startup
+        import hydra.archive.writelock as writelock, hydra.build.run as brun  # lazy: startup
         if isinstance(e, writelock.Busy):
             raise SystemExit(f"hydra: busy: {e.payload['why']}. {e.payload['do']}") from None
-        from hydra.build.run import NothingToBuild  # lazy: startup
-        if isinstance(e, NothingToBuild):
+        if isinstance(e, brun.NothingToBuild):
             raise SystemExit(f"hydra: {e}") from None
         raise

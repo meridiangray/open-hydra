@@ -8,7 +8,6 @@ import pytest
 
 from hydra.records import articles
 from hydra.archive import layout
-from hydra.archive.history import store as history
 from hydra.wiki import site
 from hydra.wiki.links import Links
 from hydra.wiki.views import articleview
@@ -28,9 +27,8 @@ def king(root):
     return w, next(b for b, p in w.pages.items() if p["title"] == "Old King")
 
 
-def test_add_edit_move_delete_and_history(root):
+def test_add_edit_move_and_delete(root):
     w, b = king(root)
-    before = len(history.log(root))
     a = articles.add(root, b, "First", "Test text one.")
     c = articles.add(root, b, "Second", "Test text two.")
     assert (root / layout.ARTICLES_DIR / f"{b}.md").is_file()
@@ -40,7 +38,6 @@ def test_add_edit_move_delete_and_history(root):
     articles.delete(root, b, c["id"])
     got = articles.load(root, b)
     assert [(s["heading"], s["text"]) for s in got] == [("First renamed", "Changed.")]
-    assert len(history.log(root)) >= before + 5
     articles.delete(root, b, a["id"])
     assert not (root / layout.ARTICLES_DIR / f"{b}.md").exists()
     with pytest.raises(articles.Refused):

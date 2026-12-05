@@ -12,7 +12,7 @@ full path; or `folder` + `path`), `csl` (the metadata, CSL-JSON), optionally `id
     amend   the source the key names gets the metadata it lacks; a field that has a value is never changed
     skip    nothing
 
-The write is `import_sources`, a pipeline operation: a preview writes nothing, the apply is one history step named by
+The write is `import_sources`, a pipeline operation: a preview writes nothing, the apply's message is named by
 the operation (`import.folder: 2 kept`), and the pipeline asks for the archive rebuild (`rebuild`) when files changed."""
 from __future__ import annotations
 
@@ -32,8 +32,8 @@ from hydra.api.errors import IngestError
 from hydra.api.pipeline import Plan
 from hydra.api.recordcheck import VALID_NAME
 from hydra.api.registry import Registry, operation
-from hydra.api.sources import SOURCE_FILES, load_records, new_source, source_entries
-from hydra.archive import layout
+from hydra.api.sources import SOURCE_FILES, build_index, load_records, new_source, source_entries
+from hydra.archive import collections_io, layout
 from hydra.schema import dates
 
 KEY_PROP = "importKey"               # the Document property (template schema, extensions/artifact.yaml) holding the keys
@@ -100,7 +100,7 @@ def _file_of(data: dict) -> Path:
 class ImportArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     items: list[dict] = Field(description="the proposed items: {key, action, data, label}")
-    operation: str = Field("import.folder", description="the operation that proposed them; it names the history step")
+    operation: str = Field("import.folder", description="the operation that proposed them; it names the change")
     collection: str = Field("import", description="the collection the new sources are kept in")
 
 
@@ -265,13 +265,17 @@ def import_sources(ctx: Ctx, args: ImportArgs) -> Plan:
         for coll, docs in by_coll.items():
             f = root / layout.SOURCE_ENTRIES / f"{coll}.json"
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(json.dumps([*load_records(f), *docs], indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+            collections_io.write(f, [*load_records(f), *docs], False)
         for entry in amended:
             f = root / layout.SOURCE_ENTRIES / f"{entry['collection']}.json"
             row = {k: v for k, v in entry.items() if k != "collection"}
             rows = [row if r.get("id") == entry["id"] else r for r in load_records(f)]
-            f.write_text(json.dumps(rows, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+            collections_io.write(f, rows, False)
         for _, doc, _, _ in added:
+            try:
+                build_index(root, doc["id"])          # the source index, written with the kept source
+            except IngestError:
+                pass                                   # a scan has no text to index (`hydra index sources` says so)
             hooks.emit("source", root, doc["id"], f"{args.operation} {doc['id']}")
         return {"kept": len(added), "amended": len(amended), "skipped": skipped, "ids": ids, "problems": problems}
     return Plan(would={"keep": [d["id"] for _, d, _, _ in added], "amend": [e["id"] for e in amended], "skip": skipped,
@@ -283,9 +287,9 @@ def import_sources(ctx: Ctx, args: ImportArgs) -> Plan:
 
 def apply_sources(root, items: list[dict], actor: str = "person", operation: str = "import.folder",
                   collection: str = "import", rebuild=None) -> dict:
-    """Keep, amend or skip `items` (dicts) in the archive at `root`: one history step named by `operation`.
+    """Keep, amend or skip `items` (dicts) in the archive at `root`: named by `operation`.
     `rebuild`: called once when files changed (Apollo passes the archive's Rebuilder.request), so the wiki shows the new
-    sources. -> {kept, amended, skipped, ids, problems, step, rebuild}."""
+    sources. -> {kept, amended, skipped, ids, problems, rebuild}."""
     ctx = Ctx(Path(root), actor=actor, confirm=True, rebuild=rebuild)
     out = import_sources(ctx, {"items": items, "operation": operation, "collection": collection})
-    return {**out["result"], "step": out["step"], "rebuild": out.get("rebuild")}
+    return {**out["result"], "rebuild": out.get("rebuild")}

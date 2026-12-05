@@ -9,11 +9,11 @@ from pathlib import Path
 import yaml
 
 from hydra.archive import layout
+from hydra.archive.io import write_atomic
 from hydra.api import hooks
 from hydra.api.errors import IngestError
 from hydra.api.records import _rebuild
 from hydra.api.sources import AGENT
-from hydra.archive.history import store as history
 from hydra.records import entities
 from hydra.review import answer as hanswer, verdicts as hverdicts
 from hydra.universe import build as ubuild
@@ -42,8 +42,7 @@ def _keep_evidence(root: Path, key: str, quote: str | None, source: str | None) 
     else:
         return
     f = _evidence_file(root)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(yaml.safe_dump(doc, sort_keys=True, allow_unicode=True, width=10 ** 9), encoding="utf-8")
+    write_atomic(f, yaml.safe_dump(doc, sort_keys=True, allow_unicode=True, width=10 ** 9))
 
 
 def answer(root: Path, key: str, choice: str, confirm: bool = False, quote: str | None = None,
@@ -57,16 +56,14 @@ def answer(root: Path, key: str, choice: str, confirm: bool = False, quote: str 
            **({"evidence": {k: v for k, v in (("quote", quote), ("source", source)) if v}} if quote or source else {})}
     if not confirm:
         return {**out, "next": "confirm with the person, then call again with confirm=true"}
-    with history.hold(root, f"hydra-mcp answer {key}: {choice}", who=AGENT) as step:    # one step, the moves with it
-        if value is None:                             # clear: from every verdicts file that holds it, as the Review page does
-            hverdicts.clear_everywhere(root, key, target)
-        line = hverdicts.set_verdict(root / layout.VERDICTS, target, value)
-        _keep_evidence(root, target, quote if value is not None else None, source if value is not None else None)
-        rep = _rebuild(root)
-        moved = entities.rekey_redirected(root, confirm=True, by=AGENT)    # a Same that merged two kept Hs
-        if key.startswith("end-"):                    # an open end is drawn from the pages, so they are rebuilt too
-            ubuild.build(root)
+    if value is None:                                 # clear: from every verdicts file that holds it, as the Review page does
+        hverdicts.clear_everywhere(root, key, target)
+    line = hverdicts.set_verdict(root / layout.VERDICTS, target, value)
+    _keep_evidence(root, target, quote if value is not None else None, source if value is not None else None)
+    rep = _rebuild(root)
+    moved = entities.rekey_redirected(root, confirm=True, by=AGENT)    # a Same that merged two kept Hs
+    if key.startswith("end-"):                        # an open end is drawn from the pages, so they are rebuilt too
+        ubuild.build(root)
     hooks.emit("log", root, f"answer {key}: {choice}")
-    return {**out, "recorded": line, "build": rep, **({"moved": [m.line() for m in moved]} if moved else {}),
-            "snapshot": step.snapshot}
+    return {**out, "recorded": line, "build": rep, **({"moved": [m.line() for m in moved]} if moved else {})}
 

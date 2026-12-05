@@ -23,7 +23,7 @@ How a lock is taken and judged (hydra-docs plans/health-check.md M3; tracker CZ3
   lock from another host is judged by that alone: it is dead when its last touch is more than `DEAD_AFTER` seconds
   old by the clock, and, before a waiter clears it, its file has also stayed unchanged for `CONFIRM` seconds while
   the waiter watched (so a clock that runs ahead on one side never clears a live writer's lock).
-- **Release** deletes the lock only while it still carries this holder's token."""
+- **Release** deletes the lock unless it carries another writer's token."""
 from __future__ import annotations
 
 import contextlib
@@ -288,13 +288,11 @@ def _beat(p: Path, token: str, stop: threading.Event) -> None:
 
 
 def _release(p: Path, token: str) -> None:
-    """Delete the lock if it still names this holder (a lock another writer took over stays theirs)."""
-    for i in range(20):
+    """Delete the lock unless another writer's token is in it (a lock another writer took over stays theirs). A file that
+    cannot be read at this moment is this holder's own, just touched: it goes, with no waiting."""
+    for _ in range(20):
         d = _read(p)
-        if d is None and _stat(p) is not None and i < 19:
-            time.sleep(0.02)                              # a reader had it open: look again
-            continue
-        if (d or {}).get("token") != token:
+        if d is not None and d.get("token") != token:
             return
         try:
             p.unlink()

@@ -14,8 +14,7 @@ Front matter lists the sections; each section's Markdown follows under a marker 
     Text...
 
 A section with `from` and no `forked` arrived from outside and cannot be edited; editing forks it (it becomes the
-archive's own text, keeping `from` and the licence). Keyed by the H body, so it survives merges. Each write takes
-one history step. Rendering is in hydra/wiki/articleview.py.
+archive's own text, keeping `from` and the licence). Keyed by the H body, so it survives merges. Rendering is in hydra/wiki/articleview.py.
 """
 from __future__ import annotations
 
@@ -26,7 +25,7 @@ from urllib.parse import quote
 import yaml
 
 from hydra.archive import layout
-from hydra.archive.history import store as history
+from hydra.archive.io import write_atomic
 from hydra.records import keeping
 from hydra.universe import hid, redirects
 
@@ -88,7 +87,7 @@ def read(f: Path) -> list[dict]:
 
 def save(root, body: str, sections: list[dict], message: str) -> None:
     """The entry's whole article, as `load` read it, under its live body (kept by `entities.keep`); the files of the
-    bodies redirected to it go, since `load` joined their sections into these. One history step."""
+    bodies redirected to it go, since `load` joined their sections into these."""
     path(root, body)
     olds = redirects.gathered(root, body)
     body = keeping.keep(root, body, by="article") if sections else olds[0]   # kept: it outlives a new key or record
@@ -98,11 +97,10 @@ def save(root, body: str, sections: list[dict], message: str) -> None:
     write(root, body, sections)
     for f in gone:
         f.unlink()
-    history.auto(root, message)
 
 
 def write(root, body: str, sections: list[dict]) -> None:
-    """One article file, written whole (deleted when there are no sections); no history step (the caller takes it)."""
+    """One article file, written whole (deleted when there are no sections)."""
     f = path(root, body)
     if not sections:
         if f.is_file():
@@ -111,8 +109,7 @@ def write(root, body: str, sections: list[dict]) -> None:
     meta = [{k: s[k] for k in ("id", "heading", "from", "licence", "forked") if s.get(k)} for s in sections]
     head = yaml.safe_dump({"sections": meta}, sort_keys=False, allow_unicode=True, default_flow_style=False)
     text = "".join("<!-- section %s -->\n%s\n" % (s["id"], s["text"].strip("\n")) for s in sections)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(f"---\n{head}---\n{text}", encoding="utf-8", newline="\n")
+    write_atomic(f, f"---\n{head}---\n{text}".encode("utf-8"))   # bytes: the file keeps "\n"
 
 
 def is_imported(s: dict) -> bool:

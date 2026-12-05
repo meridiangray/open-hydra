@@ -1,4 +1,4 @@
-"""history/categories.py — the Trace's categories, written once (hydra-docs plans/trace.md §10's table).
+"""sources/categories.py — the Trace's categories, written once (hydra-docs plans/trace.md §10's table).
 
 The Documents Trace (`found`) and the selected entity's compact Trace (§11) both sort what an archive holds into these
 twelve categories; each has one icon and one accent token (`--tc-<key>` in the wiki's CSS). A category is a row (a

@@ -7,8 +7,7 @@ import re
 import pytest
 
 from hydra.api import Ctx, records, registry
-from hydra.archive import layout
-from hydra.archive.history import store as history
+from hydra.archive import layout, vcs
 from hydra.build import run as hbuild
 from hydra.cli import init as hinit
 from hydra.records import reading
@@ -85,7 +84,7 @@ def arch(tmp_path):
     out = records.ingest(root, [_union(reading={"notes": READ})], {"text": TEXT, "title": "Loans"}, "loans",
                          rebuild=False)
     assert out["saved"], out
-    history.snapshot(root, "start", force=True)
+    vcs.commit(root, "start", kind="edits")
     return root
 
 

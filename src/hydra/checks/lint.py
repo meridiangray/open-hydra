@@ -23,10 +23,11 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from hydra.schema import dates, loader as schema
-from hydra.archive import archivespec, layout, resources, rulekeys, yamlcache, collmeta, manifest as manifest_mod
+from hydra.archive import archivespec, layout, vcs, resources, rulekeys, yamlcache, collmeta, manifest as manifest_mod
 from hydra.agents import launchers
 from hydra.enrich import castrules, suggeststate
 from hydra.geo import atlasstyle, conf as geo_conf
+from hydra.clusters import layer as clusters_layer
 from hydra.rarity import layer as rarity_layer
 from hydra.records import entities, scope, stubs
 from hydra.schema import keys as keys_mod, kinship, standards, vocab
@@ -171,7 +172,7 @@ RULE_KEYS = ((layout.KEYS, keys_mod.READS), (layout.KINSHIP, kinship.READS), (la
              (layout.GEO, geo_conf.READS), (archetypes.OWN, archetypes.READS), (domains.OWN, domains.READS),
              (launchers.OWN, launchers.READS), (castrules.CASTS, castrules.CAST_READS),
              (castrules.ENRICHERS, castrules.ENRICHER_READS), (source_kinds.OWN, source_kinds.READS),
-             (layout.RARITY, rarity_layer.READS), (layout.ATLAS_STYLE, atlasstyle.READS))
+             (layout.RARITY, rarity_layer.READS), (layout.CLUSTERS, clusters_layer.READS), (layout.ATLAS_STYLE, atlasstyle.READS))
 
 
 def _rule_keys(root: Path) -> list[dict]:
@@ -204,7 +205,7 @@ def _unknown_files(root: Path) -> list[dict]:
         dirs[:] = sorted(d for d in dirs if d not in (".git", "__pycache__") and f"{rel_dir}{d}/" not in whole)
         for n in sorted(names):
             rel = rel_dir + n
-            if not n.endswith((".bak", ".part")) and archivespec.lookup(rel) is None:
+            if not n.endswith((".bak", ".part")) and rel not in vcs.ROOT_FILES and archivespec.lookup(rel) is None:
                 out.append(issue("warning", "archive.unknown-file", rel, "",
                                  "not a file of the archive format (archive/files.yaml names no such file); hydra does not read it"))
     return out

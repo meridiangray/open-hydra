@@ -3,6 +3,7 @@ archive: a history step that adds a collection, a source, a geo link; a new open
 rebuild behind the reader; steps not saved. A list opened is read; the badge is the first waiting type."""
 import json
 import shutil
+import subprocess
 import threading
 import urllib.error
 import urllib.request
@@ -10,14 +11,24 @@ import urllib.request
 import pytest
 
 from hydra.agents import tasks
-from hydra.archive import layout
-from hydra.archive.history import store as history, saves
+from hydra.archive import layout, vcs
 from hydra.cli import init as hinit
 from hydra.cli import main as cli
 from hydra.wiki.pages import notifications as N
 from hydra.wiki.look import assets
 
 P = lambda i, s, **p: {"id": i, "schema": s, "properties": {k: v if isinstance(v, list) else [v] for k, v in p.items()}}
+
+
+def git(root, *args):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+                          cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit(root, msg):
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "--allow-empty", "-m", msg)
+    return git(root, "rev-parse", "HEAD")
 
 
 @pytest.fixture(scope="module")
@@ -29,7 +40,9 @@ def built(tmp_path_factory):
     (root / "collections" / "nt.json").write_text(json.dumps(recs), encoding="utf-8")
     assert cli(["build", str(root)]) == 0
     assert cli(["universe", str(root), "build"]) == 0
-    history.snapshot(root, "start", auto=True)
+    git(root, "init", "-q")
+    (root / ".gitignore").write_text(vcs.ignore_text(), encoding="utf-8")
+    commit(root, "start")
     return root
 
 
@@ -44,7 +57,7 @@ def write(root, name, recs, rel=None):
     f = root / (rel or f"{layout.COLLECTIONS_DIR}/{name}.json")
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(recs), encoding="utf-8")
-    return history.snapshot(root, f"wrote {name}", auto=True)
+    return commit(root, f"wrote {name}")
 
 
 def minis(line):
@@ -172,7 +185,7 @@ def test_save_waits_until_saved_and_seen_does_not_clear_it(root):
     assert "save" not in N.state(root, writable=False)["types"]
     N.seen(root, ["save"])
     assert "save" in N.state(root)["types"]
-    saves.save(root, "Saved", who="tester")
+    commit(root, "Saved\n\nKind: save")
     assert "save" not in N.state(root)["types"]
 
 

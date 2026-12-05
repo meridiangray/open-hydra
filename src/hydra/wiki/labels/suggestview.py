@@ -16,7 +16,6 @@ from pathlib import Path
 from hydra.enrich import suggest, enrichlog, labels
 from hydra.records import articles, entities
 from hydra.schema import loader as schema, dates
-from hydra.archive.history import store as history
 from hydra import text as htext
 from hydra.wiki.views import pagectx
 from hydra.wiki.look import icons, assets
@@ -522,9 +521,6 @@ def apply(root, body: str, sid: str, picks: dict | None = None):
     entities.keep(root, page["body"], by="suggestion")       # a key or record it gains must not move the body
     out = suggest.perform(root, page["body"], sid, tool, args,
                           (lambda: suggest.run(root, tool, args)) if tool in suggest.LOCAL else (lambda: _run(root, tool, args)))
-    if tool not in suggest.LOCAL:
-        if tool == "archetypes.decide":
-            history.auto(root, f"suggestion {sid} applied on {page['title']}")
     _settle(root)
     return out
 

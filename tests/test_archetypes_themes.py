@@ -61,7 +61,7 @@ def test_a_score_is_the_weight_of_the_signs_shown_and_unknown_wikidata_is_left_o
 
 
 def test_a_cached_wikidata_item_counts(root):
-    items = root / ".hydra" / "cache" / "wikidata" / "items"
+    items = root / ".hydra" / "upstream" / "wikidata"
     items.mkdir(parents=True)
     (items / "Q9.json").write_text(json.dumps({"claims": {"P31": [{"mainsnak": {"datavalue": {"value": {"id": "Q2"}}}}]}}))
     pages = {"s": page("s", "PublicBody", "Office of Intelligence", keys=[("wikidata", "Q9")])}

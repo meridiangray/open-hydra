@@ -7,8 +7,7 @@ import time
 import pytest
 
 from hydra.enrich import enrichlog, suggest
-from hydra.archive import layout, writelock
-from hydra.archive.history import store as history
+from hydra.archive import layout, vcsread, writelock
 from hydra.geo import basemap
 from hydra.archive.safepath import safe_join
 from hydra.wiki import site
@@ -156,11 +155,11 @@ def test_the_posts_that_fetch_take_no_outer_lock(served, monkeypatch):
 
 def test_archive_save_that_is_refused_changes_nothing(tmp_path):
     root = dynasty(tmp_path)
-    before_name, steps = ac.read(root)["name"], len(history.log(root))
+    before_name, dirty = ac.read(root)["name"], vcsread.dirty(root)
     with pytest.raises(ac.Refused):
         ac.save(root, {"name": "Renamed", "about": "New line", "view": "nonsense"})
     got = ac.read(root)
-    assert got["name"] == before_name and got["about"] == "" and len(history.log(root)) == steps
+    assert got["name"] == before_name and got["about"] == "" and vcsread.dirty(root) == dirty
     with pytest.raises(ac.Refused):
         ac.save(root, {"name": "Renamed"}, logo=(b"not a png", None))
     assert ac.read(root)["name"] == before_name
@@ -229,15 +228,16 @@ def test_building_a_wiki_never_shows_half_cleared_badge_rules(tmp_path):
 
 # ---- 9: hide and reset are recorded ------------------------------------------------------------------------------------
 
-def test_hide_and_reset_publish_the_h_and_take_a_step(arch):
+def test_hide_and_reset_publish_the_h_and_write_the_decision(arch):
     from test_suggest_enrich import compare
     ann = body(arch, "Ann Lee")
     compare(arch, ann, {"birthDate"})
     (row,) = enrichlog.read(arch, ann)
-    steps = len(history.log(arch))
+    decisions = lambda: (arch / layout.VERDICTS).read_text(encoding="utf-8") if (arch / layout.VERDICTS).is_file() else ""
+    was = decisions()
     enrichlog.hide(arch, ann, row["id"])
-    assert len(history.log(arch)) == steps + 1 and "hide" in history.log(arch)[0]["message"]
+    assert decisions() != was and "hdn-" in decisions()
     suggest.dismiss(arch, ann, "wkp")
-    steps = len(history.log(arch))
+    was = decisions()
     enrichlog.reset(arch, ann)
-    assert len(history.log(arch)) == steps + 1
+    assert decisions() != was

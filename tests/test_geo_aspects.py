@@ -8,9 +8,10 @@ import urllib.request
 
 import pytest
 
-from hydra.geo import aspects, bind, conf as gconf, located, query, register, registerdata
+from hydra.geo import aspects, bind, countries, conf as gconf, located, query, register, registerdata
 from hydra.wiki import site
 from hydra.wiki.links import Links
+from hydra.wiki.views import geomap
 from hydra.wiki.pages import geopost
 
 from test_geo import P, make
@@ -36,16 +37,22 @@ def reg(tmp_path, monkeypatch):
     (home / "admin1.json.gz").write_bytes(registerdata.pack_admin1(ADMIN1))
     monkeypatch.setenv("HYDRA_REGISTER_DIR", str(home))
     monkeypatch.setattr(register, "_STORE", None)
+    adm0 = {e["p"]["key"].split(":", 1)[1].lower(): [e["p"]["name"], *e["p"]["at"]]
+            for e in register.store().layer("adm0").entries if e["p"]["key"].startswith("iso3166:")}
+    monkeypatch.setattr(countries, "countries", lambda: adm0)      # the stand-in's countries, as hydra's own table would give them
+    monkeypatch.setattr(geomap, "countries", lambda: adm0)
     return home
 
 
 @pytest.fixture
 def post(tmp_path, reg):
-    return make(tmp_path, [
+    root = make(tmp_path, [
         P("amb", "Position", name="Ambassador to Eastland", country="wl"),
         P("gov", "Position", name="Governor of Northmark", country="wl"),
         P("who", "Person", name="Some Person"),
     ], name="posts")
+    register.store().keep(root, ["iso3166:WL"])               # what binding a Place to it would have kept
+    return root
 
 
 def by_role(out):

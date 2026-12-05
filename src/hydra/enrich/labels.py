@@ -46,8 +46,7 @@ import yaml
 from hydra.shape import archetypes as A
 from hydra.build import run as build, gencache
 from hydra.schema import kinship, loader as schema, wdprops
-from hydra.archive import layout, manifest, resources
-from hydra.archive.history import store as history
+from hydra.archive import collections_io, layout, resources, upstream
 from hydra.records import entities, ingest as hingest, scope as sc
 from hydra.api import mint, recordcheck, records as rec_api
 from hydra.api.records import amend_records
@@ -336,7 +335,6 @@ def _save(ctx, recs: list[dict], name: str) -> dict:
     same way and written citing nothing, into a collection named for the basis."""
     if not ctx.basis:
         return rec_api.ingest(ctx.root, recs, {"id": ctx.source}, name)
-    import json as _json
     report = rec_api.check_records(ctx.root, recs)
     if not report["ok"]:
         return {"saved": False, "errors": report["errors"]}
@@ -348,8 +346,7 @@ def _save(ctx, recs: list[dict], name: str) -> dict:
         cfile = cfile.with_name(f"{name}-{n}.json")
     cfile.parent.mkdir(parents=True, exist_ok=True)
     rec_api._publish_pinned(ctx.root, report["records"])
-    cfile.write_text(_json.dumps(recordcheck.storable(report["records"]), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    manifest.pin_prefix(ctx.root, cfile.stem)
+    collections_io.write(cfile, recordcheck.storable(report["records"]), False)      # pins the new collection's prefix
     build.build_archive(ctx.root)
     if layer.is_universe(ctx.root):
         ubuild.build(ctx.root)
@@ -499,7 +496,7 @@ def _place_on(ctx: _Ctx, t: dict) -> dict:
         return {**out, **{p["body"]: {"ok": False, "error": planned["errors"][0]["error"]} for p in rows}}
     row = planned["geolinks"][0]
     where = row["location"].get("title") if isinstance(row.get("location"), dict) else None
-    text = f"{target['title']}: {_role_label(ctx.root, role)}: " + _chain_text(row, where or item["location"].get("register", ""))
+    text = f"{target['title']}: {_role_label(ctx.root, role)}: " + _chain_text(ctx.root, row, where or item["location"].get("register", ""))
     return {**out, **{p["body"]: {"ok": True, "line": text, "item": item, **({"wd": item["wd"]} if item.get("wd") else {"nocode": True})} for p in rows}}
 
 
@@ -538,21 +535,16 @@ def _place(ctx: _Ctx, t: dict) -> dict:
         where = row["location"].get("title") if isinstance(row.get("location"), dict) else None
         pt = (row.get("feature") or {}).get("centroid")
         text = f"{label}: " + (f"a point at {pt[1]:.4f}, {pt[0]:.4f}" if pt and "point" in it["location"]
-                               else _chain_text(row, where or it["location"].get("register", "")))
+                               else _chain_text(ctx.root, row, where or it["location"].get("register", "")))
         out[p["body"]] = {"ok": True, "line": text, "item": it, **({"wd": it["wd"]} if it.get("wd") else {"nocode": True})}
     return out
 
 
-def _chain_text(row: dict, name: str) -> str:
-    """`Jeddah · Makkah Province · Saudi Arabia`: the place and what holds it, from the register."""
+def _chain_text(root, row: dict, name: str) -> str:
+    """`Jeddah · Makkah Province · Saudi Arabia`: the place and what holds it, as the archive kept it (archive/upstream.py)."""
     key = (row.get("register") or {}).get("key")
-    if not key:
-        return name
-    try:
-        hit = register.store().entry(key)
-        return " · ".join(c["name"] for c in reversed(aspects._chain(register.store(), hit))) if hit else name
-    except Exception:
-        return name
+    hit = upstream.entry(root, key) if key else None
+    return " · ".join(c["name"] for c in reversed(aspects._chain(lambda k: upstream.entry(root, k), hit))) if hit else name
 
 
 def _role_label(root, role: str) -> str:
@@ -841,7 +833,6 @@ def _do_post(ctx: _Ctx, t: dict, got: dict) -> str:
                  + yaml.safe_dump({"positions": pos}, sort_keys=False, allow_unicode=True), encoding="utf-8")
     build.build_archive(ctx.root)
     ubuild.build(ctx.root)
-    history.auto(ctx.root, f"labelling: {render(t)} on {len(ctx.rows)}", who=WHO)
     return f"{render(t)}: {len(ctx.rows)} post(s) in {layout.POSITIONS}"
 
 
@@ -1653,7 +1644,7 @@ def _do_drop(ctx: _Ctx, t: dict, got: dict) -> str:
         elif t["mod"] == "rec":
             f = next(x[1] for x in _rec_links(ctx, p) if x[0] == t["value"])
             if [rid for rid, (ff, _r) in ctx.recs.items() if ff == f] == [t["value"]]:
-                f.unlink()                                  # its last record: an empty collection does not build, so the file goes
+                collections_io.restore(f, None)                   # its last record: an empty collection does not build, so the file goes
                 build.build_archive(ctx.root)
                 out = {"saved": True}
             else:
@@ -1718,7 +1709,7 @@ DOERS = {"place": _do_place, "org": _do_org, "post": _do_post, "country": _do_co
 # ---- applying ------------------------------------------------------------------------------------------------
 
 def apply(root, refs, tokens, source: str | None = None, who: str = WHO, shapes: dict | None = None) -> dict:
-    """Write what `plan` shows, token by token. Refuses unless every row of the plan is ok. `who` signs the history snapshot."""
+    """Write what `plan` shows, token by token. Refuses unless every row of the plan is ok."""
     root = Path(root)
     toks = tokens if isinstance(tokens, list) else parse(str(tokens))
     got = plan(root, refs, toks, source, shapes)
@@ -1727,24 +1718,19 @@ def apply(root, refs, tokens, source: str | None = None, who: str = WHO, shapes:
                                                                   for r in e["rows"] if not r["ok"]])[0])
     pages = _pages(root)
     rows = _resolve(root, refs, pages)
-    basis = BASES.get(source)
-    message = (f"labelling: {' '.join(render(t) for t in toks)} on {len(rows)} entry(ies)"
-               + (f" [{basis.lower()}]" if basis else ""))
     written = []
-    with history.hold(root, message, who) as step:          # one step for the whole apply, not one per token
-        for p in rows:                                      # whatever is stored under an H body keeps the H
-            entities.keep(root, p["body"], by=WHO)
-        for t in toks:
-            pages = _pages(root)                            # an earlier token may have rebuilt the pages
-            rows = _resolve(root, [p["body"] for p in rows], pages)
-            ctx = _Ctx(root, pages, rows, source, shapes)
-            per = HANDLERS[t["kind"]](ctx, t)
-            bad = [r["error"] for r in per.values() if not r.get("ok")]
-            if bad:
-                raise LabelError(f"{render(t)}: {bad[0]} (after the tokens before it were written: {'; '.join(written) or 'none'})")
-            written.append(DOERS[t["kind"]](ctx, t, per))
-    snap = step.snapshot
-    return {"written": written, "entries": [p["title"] for p in rows], **({"snapshot": snap} if snap else {})}
+    for p in rows:                                      # whatever is stored under an H body keeps the H
+        entities.keep(root, p["body"], by=WHO)
+    for t in toks:
+        pages = _pages(root)                            # an earlier token may have rebuilt the pages
+        rows = _resolve(root, [p["body"] for p in rows], pages)
+        ctx = _Ctx(root, pages, rows, source, shapes)
+        per = HANDLERS[t["kind"]](ctx, t)
+        bad = [r["error"] for r in per.values() if not r.get("ok")]
+        if bad:
+            raise LabelError(f"{render(t)}: {bad[0]} (after the tokens before it were written: {'; '.join(written) or 'none'})")
+        written.append(DOERS[t["kind"]](ctx, t, per))
+    return {"written": written, "entries": [p["title"] for p in rows]}
 
 
 def vocabulary(root) -> dict:

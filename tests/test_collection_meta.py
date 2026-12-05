@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 from hydra.checks import lint
-from hydra.archive import collmeta, layout
+from hydra.archive import collmeta, layout, recordindex
 from hydra.wiki.views import viewcheck
 
 
@@ -47,6 +47,7 @@ def _archive(tmp_path, extra):
     (root / "collections" / "main.json").write_text(json.dumps(
         [{"id": "person-x", "schema": "Person", "properties": {"name": ["X"]}}]), encoding="utf-8")
     (root / "hydra.yaml").write_text(yaml.safe_dump({"name": "a", "format": layout.FORMAT_VERSION, **extra}), encoding="utf-8")
+    recordindex.rebuild(root)
     return root
 
 

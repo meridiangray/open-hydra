@@ -12,8 +12,7 @@ so a rename carries it to the new name; a merge or a move between collections of
 ids and is refused. Before any record is stored somewhere new, the Hs of the records involved are published
 (`review.publish_one`), so a computed H, which derives from the entry's first record, cannot move with them.
 
-Every function previews (writes nothing) unless `confirm=True`; a confirmed one rebuilds, takes ONE history step
-(`who` is the author) and restores every file it touched if the rebuild fails. Refusals raise `OpError`
+Every function previews (writes nothing) unless `confirm=True`; a confirmed one rebuilds, and restores every file it touched if the rebuild fails. Refusals raise `OpError`
 (`.error`, `.why`, `.do`: the shape agents get). The result of each is a dict; `changed` says whether anything was written.
 """
 from __future__ import annotations
@@ -24,12 +23,10 @@ from pathlib import Path
 import yaml
 
 from hydra.agents import tasks, tasks as T
-from hydra.build import gencache, run as build
-from hydra.archive import collections_io, collmeta, layout, manifest, resources, archivespec, yamlcache
-from hydra.archive.history import store as history
+from hydra.build import run as build
+from hydra.archive import collections_io, collmeta, layout, manifest, recordindex, resources, archivespec, yamlcache
 from hydra.schema.prefixes import resolve_prefixes
 from hydra.records import entities
-from hydra.records.recparse import parse_records
 from hydra.universe import layer, review, build as ubuild
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -118,7 +115,7 @@ def _set_groups(root, groups: dict) -> None:
      else manifest.drop_top(manifest.path(root), "collection_groups"))
 
 
-# ---- applying: one history step, undone on failure --------------------------------------
+# ---- applying: undone on failure --------------------------------------
 
 class _Files:
     """The bytes of every file an operation may change, to put back if it fails."""
@@ -133,11 +130,7 @@ class _Files:
 
     def restore(self) -> None:
         for p, data in self.saved.items():
-            if data is None:
-                p.unlink(missing_ok=True)
-            else:
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(data)
+            collections_io.restore(p, data)
 
 
 def _rebuild(root, keep_geo: bool = False) -> None:
@@ -152,8 +145,8 @@ def _rebuild(root, keep_geo: bool = False) -> None:
         ubuild.build(root, capture=cap, keep_geo=keep_geo)
 
 
-def _apply(root, message: str, files: list, work, who: str | None, keep_geo: bool = False) -> str | None:
-    """Run `work()` (the writes), rebuild, one history step; any failure puts every file in `files` back."""
+def _apply(root, files: list, work, keep_geo: bool = False) -> None:
+    """Run `work()` (the writes) and rebuild; any failure puts every file in `files` back."""
     keep = _Files(root)
     keep.keep(manifest.path(root), *files)
     try:
@@ -168,19 +161,15 @@ def _apply(root, message: str, files: list, work, who: str | None, keep_geo: boo
         if isinstance(e, (OpError, KeyboardInterrupt)):
             raise
         raise OpError("failed", f"{e}", "nothing was changed; check the archive with `check`") from None
-    return history.auto(root, message, who=who)
 
 
 def _task_ids(root, name: str) -> list[str]:
     return [t["id"] for t in tasks.list_tasks(root, collection=name) if t["status"] != "done"]
 
 
-def _result(op: str, confirm: bool, out: dict, snap=None) -> dict:
+def _result(op: str, confirm: bool, out: dict) -> dict:
     out = {"op": op, **out, "changed": bool(confirm)}
-    if confirm:
-        out["snapshot"] = snap
-        out["undo"] = f"history_restore {snap[:12]}~1" if snap else None
-    else:
+    if not confirm:
         out["next"] = "confirm with the person, then call again with confirm=true"
     return out
 
@@ -201,8 +190,8 @@ def create(root, name: str, title: str | None = None, confirm: bool = False, who
         collections_io.write(collections_io.path(root, name), [], False)
         if title:
             manifest.set_collection(root, name, title=str(title).strip())
-    snap = _apply(root, f"collection create {name}", [collections_io.path(root, name)], work, who)
-    return _result("collection_create", True, out, snap)
+    _apply(root, [collections_io.path(root, name)], work)
+    return _result("collection_create", True, out)
 
 
 def rename(root, old: str, new: str, confirm: bool = False, who: str | None = None) -> dict:
@@ -230,7 +219,8 @@ def rename(root, old: str, new: str, confirm: bool = False, who: str | None = No
         manifest.pin_prefix(root, old)
         entry_now = _entry(root, old)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        src.replace(dst)
+        collections_io.restore(dst, src.read_bytes())
+        collections_io.restore(src, None)
         if entry_now:
             manifest.set_collection(root, new, **entry_now)
             manifest.set_collection(root, old, **{k: None for k in entry_now})
@@ -245,8 +235,8 @@ def rename(root, old: str, new: str, confirm: bool = False, who: str | None = No
                 t["meta"]["collection"] = new
                 T._write(p, t)
     task_files = [Path(root) / layout.TASKS_DIR / f"{t}.md" for t in tasks]
-    snap = _apply(root, f"collection rename {old} -> {new}", [src, dst, *task_files], work, who)
-    return _result("collection_rename", True, out, snap)
+    _apply(root, [src, dst, *task_files], work)
+    return _result("collection_rename", True, out)
 
 
 def merge(root, into: str, from_: str, confirm: bool = False, who: str | None = None) -> dict:
@@ -279,7 +269,7 @@ def merge(root, into: str, from_: str, confirm: bool = False, who: str | None = 
 
     def work():
         collections_io.write(fa, [*a, *add], lines)
-        fb.unlink()
+        collections_io.restore(fb, None)
         gone = _entry(root, from_)
         if gone:
             manifest.set_collection(root, from_, **{k: None for k in gone})
@@ -294,8 +284,8 @@ def merge(root, into: str, from_: str, confirm: bool = False, who: str | None = 
                 t["meta"]["collection"] = into
                 T._write(p, t)
     task_files = [Path(root) / layout.TASKS_DIR / f"{t}.md" for t in out["tasks"]]
-    snap = _apply(root, f"collection merge {from_} into {into}", [fa, fb, *task_files], work, who)
-    return _result("collection_merge", True, out, snap)
+    _apply(root, [fa, fb, *task_files], work)
+    return _result("collection_merge", True, out)
 
 
 def move(root, ids: list[str], to: str, confirm: bool = False, who: str | None = None) -> dict:
@@ -345,8 +335,8 @@ def move(root, ids: list[str], to: str, confirm: bool = False, who: str | None =
             recs, lines = collections_io.read(f)
             gone = {r["id"] for r in plan[k]}
             collections_io.write(f, [r for r in recs if r.get("id") not in gone], lines)
-    snap = _apply(root, f"move {n} record(s) to {to}", [tf, *srcs.values()], work, who)
-    return _result("move_records", True, out, snap)
+    _apply(root, [tf, *srcs.values()], work)
+    return _result("move_records", True, out)
 
 
 def set_group(root, group: str, collections: list[str], title: str | None = None, confirm: bool = False,
@@ -370,11 +360,11 @@ def set_group(root, group: str, collections: list[str], title: str | None = None
            "was": before["collections"] if before else None, "removes": not names}
     if not confirm:
         return _result("set_collection_group", False, out)
-    snap = _apply(root, f"collection group {group}", [], lambda: _set_groups(root, allg), who)
-    return _result("set_collection_group", True, out, snap)
+    _apply(root, [], lambda: _set_groups(root, allg))
+    return _result("set_collection_group", True, out)
 
 
-def set_group_description(root, group: str, text: str, step: bool = True) -> None:
+def set_group_description(root, group: str, text: str) -> None:
     """`collection_groups.<group>.description` in hydra.yaml, a few lines shown on the Collections page under the group's title
     (a Complex Collection's own text, as `archiveconf.set_description` is the archive's). Line breaks stay; empty drops the key."""
     root = Path(root)
@@ -387,8 +377,6 @@ def set_group_description(root, group: str, text: str, step: bool = True) -> Non
     entry = {k: v for k, v in allg[group].items() if k != "description"}
     allg[group] = {**entry, **({"description": text} if text else {})}
     _set_groups(root, allg)
-    if step:
-        history.auto(root, f"Group {group} description")
 
 
 def delete(root, name: str, confirm: bool = False, who: str | None = None) -> dict:
@@ -418,7 +406,7 @@ def delete(root, name: str, confirm: bool = False, who: str | None = None) -> di
     f = collections_io.path(root, name)
 
     def work():
-        f.unlink()
+        collections_io.restore(f, None)
         if entry:
             manifest.set_collection(root, name, **{k: None for k in entry})
         if groups:
@@ -430,8 +418,8 @@ def delete(root, name: str, confirm: bool = False, who: str | None = None) -> di
                 else:
                     allg.pop(g)
             _set_groups(root, allg)
-    snap = _apply(root, f"collection delete {name}", [f], work, who, keep_geo=True)
-    return _result("collection_delete", True, out, snap)
+    _apply(root, [f], work)      # the located layer is rebuilt: the places of a deleted collection go
+    return _result("collection_delete", True, out)
 
 
 # ---- collection view settings (moved from wiki/viewcheck.py; viewcheck re-exports them) ------------------------
@@ -451,17 +439,6 @@ def _manifest(root: Path) -> dict:
     return doc if isinstance(doc, dict) else {}
 
 
-_COUNTS: dict = {}                                  # collection file -> ((size, time), records): Collections asks on every visit
-
-
-def _count(f: Path, root=None) -> int:
-    """len(parse_records(f)), parsed again only when the file changes: compared once per request under a live wiki of
-    `root` (gencache), on every call otherwise."""
-    return gencache.kept(root if root is not None else f.parent, f"viewcheck.count:{f}",
-                         lambda: len(parse_records(f.read_text(encoding="utf-8"))),
-                         authored=lambda: gencache.files_stamp([f]))
-
-
 def collections_overview(root) -> list[dict]:
     """Each collection in the archive: prefix, prefix source, record count, wiki override flag, and views toggles."""
     root = Path(root)
@@ -471,6 +448,7 @@ def collections_overview(root) -> list[dict]:
     cman = manifest.prefix_conf(root)
     prefixes = resolve_prefixes(cols, cman, resources.archive_prefix(root))
     chosen = {c for c, v in (cman.get("collections") or {}).items() if isinstance(v, dict) and v.get("prefix")}
+    counts = recordindex.index(root).counts()
     meta_colls = meta.get("collections") if isinstance(meta.get("collections"), dict) else {}
     all_names = sorted(set(cols) | set(meta_colls))
     out = []
@@ -478,7 +456,7 @@ def collections_overview(root) -> list[dict]:
         spec = meta_colls.get(name) if isinstance(meta_colls.get(name), dict) else {}
         raw_views = spec.get("views") if isinstance(spec.get("views"), dict) else {}
         views = {v: collmeta.enabled(raw_views.get(v)) for v in COLLECTION_VIEWS}
-        recs = _count(cols[name], root) if name in cols else 0
+        recs = counts[name]['count'] if name in cols else 0
         src = ("archive" if prefixes.get(name) == resources.archive_prefix(root)
                else "manifest" if name in chosen else "name") if name in cols else None
         out.append({
@@ -566,6 +544,4 @@ def set_collection_views(root, collection: str, views: dict | None = None, confi
     meta.setdefault("collections", {})[collection] = col_entry
     p = root / layout.MANIFEST
     p.write_text(yaml.safe_dump(meta, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    snap = history.auto(root, f"collection {collection}: {', '.join(on) or 'no views'}"
-                              + (f"; title {title.strip()!r}" if title is not None else ""), who=who)
-    return {**out, "written": p.relative_to(root).as_posix(), "snapshot": snap}
+    return {**out, "written": p.relative_to(root).as_posix()}

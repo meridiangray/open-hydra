@@ -1,6 +1,6 @@
-"""secretfiles.py — files that look like secrets never go into a pack or a history snapshot (format-gaps G12).
+"""secretfiles.py — files that look like secrets never go into a pack (format-gaps G12).
 
-One list, one check, used by `pack` and by history's `current_files`. A secret never sits in an archive, a pack,
+One list, one check, used by `pack`. A secret never sits in an archive, a pack,
 history or an export; API keys and tokens live in the OS credential store or the environment, not in the archive.
 """
 from __future__ import annotations

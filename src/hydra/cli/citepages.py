@@ -88,4 +88,5 @@ def main(argv: list[str]) -> None:
     with f.open("a", encoding="utf-8") as fh:
         for row in p["rows"]:
             fh.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+    citations.cited(root, p["rows"])
     print(f"wrote {len(p['rows'])} rows to {f}")

@@ -5,7 +5,9 @@
     api   (linked)    "C. Vale", pinned upstream to Cy's H
 """
 import json
+import os
 import shutil
+import stat
 import zipfile
 
 import pytest
@@ -139,7 +141,7 @@ def test_redirect_and_orphan(uni):
     bo = by_title(case, "Bo Grant")
     keep = review.merge(case, bo[0]["h"], bo[1]["h"])
     gone = next(b["body"] for b in bo if b["body"] != keep)
-    shutil.rmtree(api)
+    shutil.rmtree(api, onexc=lambda fn, p, e: (os.chmod(p, stat.S_IWRITE), fn(p)))     # .git's object files are read-only on Windows
     r = build.build(case)
     assert any("api" in w for w in r["warnings"])
     w = site.Wiki(case)

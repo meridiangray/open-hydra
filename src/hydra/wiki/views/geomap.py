@@ -41,7 +41,7 @@ from hydra.wiki.views import viewside, viewurl, radial
 from hydra.wiki.look import assets, flags, icons, mapvendor
 
 
-from hydra.geo.countries import _COUNTRIES, _KEPT, _from_file, _from_register, countries, countries_now  # noqa: F401  (moved to geo/countries.py)
+from hydra.geo.countries import countries  # noqa: F401  (moved to geo/countries.py)
 
 
 def _outlines() -> str | None:

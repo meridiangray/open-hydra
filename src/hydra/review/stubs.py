@@ -28,7 +28,7 @@ def graduated(root) -> list[dict]:
     p = root / layout.CLAIMS_JSONL
     rows = [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()] \
         if p.is_file() else []
-    schema.load(root=root)
+    schema.ensure_for(root)
     names: dict[str, Counter] = {}
     links: dict[str, Counter] = {}
     for r in rows:
@@ -55,7 +55,7 @@ def graduate(root, name: str, as_: str, no_build: bool, say) -> int:
             raise SystemExit(f"hydra: '{name}' is already graduated (`stubs drop` undoes it)")
         raise SystemExit(f"hydra: no link names '{name}' without a record (`stubs` lists the names)")
     e = found[s]
-    schema.load(root=root)
+    schema.ensure_for(root)
     sname = as_ or e["fits"]
     if not sname:
         raise SystemExit(f"hydra: the fields naming '{name}' ({' '.join(e['fields'])}) fit no one schema; "

@@ -12,7 +12,7 @@ from hydra.checks import lint  # noqa: E402
 from hydra.build import run as build  # noqa: E402
 from hydra.schema import loader as schema  # noqa: E402
 from hydra.archive import layout, manifest, resources  # noqa: E402
-from hydra.archive.history import store as history  # noqa: E402  # noqa: E402
+from hydra.archive import vcs, vcsread  # noqa: E402
 import test_fold as t  # noqa: E402
 
 
@@ -132,14 +132,14 @@ def test_a_format_2_archive_is_refused_and_says_how_to_move_it(old):
     assert not m.prefix_conf(root)["collections"]                      # manifest.json is the upgrade's to read
 
 
-def test_upgrade_previews_then_moves_everything_in_one_history_step(old, capsys):
+def test_upgrade_previews_then_moves_everything(old, capsys):
     root, names = old
     before = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
     assert cli.main(["upgrade", str(root)]) == 0
     said = capsys.readouterr().out
     assert "Nothing changed" in said and "manifest.json" in said and "session/" in said
     assert {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()} == before
-    steps = len(history.log(root)) if history.head(root)[1] else 0
+    steps = len(vcsread.log(root)) + (0 if vcsread.is_repo(root) else 1)           # the upgrade makes the repository first
     assert cli.main(["upgrade", str(root), "--confirm"]) == 0
     out = capsys.readouterr().out
     assert "notes.txt" in out                                          # what cannot be placed is named, not deleted
@@ -156,8 +156,8 @@ def test_upgrade_previews_then_moves_everything_in_one_history_step(old, capsys)
     assert not (root / "universe/review/archetypes.yaml").exists()
     hints = (root / layout.HINTS).read_text(encoding="utf-8")
     assert "set:   {badges: [crown]}" in hints and "# set: {badge: x}" in hints     # comments are not rewritten
-    snaps = history.log(root)
-    assert len(snaps) == steps + 1 and snaps[0]["message"] == "Upgrade to format 4" and snaps[0]["author"] == "unknown"
+    snaps = vcsread.log(root)
+    assert len(snaps) == steps + 1 and snaps[0]["subject"] == "Upgrade to format 4" and snaps[0]["trailers"]["Kind"] == "upgrade"
     assert cli.main(["upgrade", str(root), "--confirm"]) == 0
     assert "already format 4" in capsys.readouterr().out
     got = build.build_archive(root, write=False)
@@ -186,17 +186,18 @@ def test_upgrade_refuses_while_another_writer_holds_the_lock(old, capsys):
     assert (root / layout.OLD_COLLECTIONS_MANIFEST).is_file()
 
 
-def test_upgrade_refuses_while_history_has_unsaved_changes(old, capsys):
+def test_upgrade_commits_unsaved_edits_first(old, capsys):
     from hydra.archive import upgrade
     root, _ = old
-    history.snapshot(root, "before the upgrade")
-    assert upgrade.refusal(root) is None                                  # saved: free to go
+    vcs.init(root)                                                        # a no-op when the fixture already made it
+    vcs.commit(root, "before the upgrade", kind="edits")
+    assert upgrade.refusal(root) is None                                  # committed: free to go
     write(root, "collections/extra.json", "[]")
-    assert history.dirty(root)
-    assert upgrade.run(root, True) == 1
-    assert "not saved in history" in capsys.readouterr().out
-    assert (root / layout.OLD_COLLECTIONS_MANIFEST).is_file()
-    assert yaml.safe_load((root / layout.MANIFEST).read_text(encoding="utf-8"))["format"] == 2
+    assert vcsread.dirty(root)
+    assert upgrade.run(root, True) == 0
+    log = vcsread.log(root, "HEAD", 10)
+    assert [s["subject"] for s in log[:2]] == [f"Upgrade to format {layout.FORMAT_VERSION}", "Edits before upgrade"]
+    assert "collections/extra.json" in vcsread.tree(root, log[1]["sha"]) and not vcsread.dirty(root)
 
 
 def test_the_ids_survive_the_upgrade(old):

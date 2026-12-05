@@ -1,5 +1,5 @@
 """doctrace.py — the Documents Trace's rows (B81): what the kept source gave the archive, read from
-`hydra.archive.history.found` and named for the rail, which draws the ledger (assets/doctrace.js).
+`hydra.sources.found` and named for the rail, which draws the ledger (assets/doctrace.js).
 
     found(wiki, body) -> {source, chars, rows, by_time, by_date, counts, cats, icons}
 
@@ -18,7 +18,7 @@ from pathlib import Path
 from hydra.api import sources as kept
 from hydra.api.errors import IngestError
 from hydra.archive import resources
-from hydra.archive.history import categories, found as history
+from hydra.sources import categories, found as history
 from hydra.schema import loader as schema
 from hydra.wiki.look import icons
 from hydra.wiki.views import eventdates

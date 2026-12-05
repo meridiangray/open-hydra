@@ -5,7 +5,7 @@
 Every operation takes a Ctx first: no globals, no current directory, no printing. Fields:
 
 - `root`: the archive folder (a Path).
-- `actor`: who acts, written as the history step's author: `person`, `cli`, `agent:<client>` (an MCP client's name,
+- `actor`: who acts, written as the commit's author: `person`, `cli`, `agent:<client>` (an MCP client's name,
   lowercased) or `tool:<name>` (`enrich`, `portrait`).
 - `run`, `task`: the session (`mcp#k3f9`, a window id) and the checked-out task, or None; they go in the step.
 - `confirm`: True applies a write; False (the default) previews it. Only a real bool is taken: `"true"` is refused

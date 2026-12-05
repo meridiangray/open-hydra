@@ -8,8 +8,7 @@ from typing import Literal
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from hydra.archive import io, layout, writelock
-from hydra.archive.history import store as history
+from hydra.archive import io, layout, vcs, writelock
 from hydra.api import Ctx, Plan, Registry, operation
 from hydra.cli import init as hinit
 
@@ -34,7 +33,6 @@ class NoteArgs(BaseModel):
     tags: list[str] = []
     kind: Literal["note", "todo"] = "note"
     fail: Literal["", "apply", "after_write"] = ""
-    inner_auto: bool = False
     nested: bool = False
 
 
@@ -67,8 +65,6 @@ def note_op(ctx: Ctx, args: NoteArgs) -> Plan:
         SEEN["lock"] = writelock.status(ctx.root)
         SEEN["applies"] = SEEN.get("applies", 0) + 1
         io.write_json(f, recs + [rec])
-        if args.inner_auto:                                # legacy code inside an apply takes its own step today
-            history.auto(ctx.root, "inner step")
         if args.nested:
             OPS.get("test_note")(ctx, {"text": args.text + " (inner)", "collection": "inner"})
         if args.fail == "after_write":
@@ -88,7 +84,7 @@ def fixed_clock():
 @pytest.fixture
 def arch(tmp_path):
     root = hinit.create(tmp_path / "case", name="case", prefix="c")
-    history.snapshot(root, "start", force=True)
+    vcs.commit(root, "start", kind="edits")
     SEEN.clear()
     return root
 

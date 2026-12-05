@@ -12,13 +12,14 @@ import yaml
 from hydra.records import entities, query
 from hydra.sources import citations as hcite
 from hydra.schema import standards, vocab
-from hydra.archive import layout, resources
+from hydra.archive import layout, recordindex, resources
 from hydra.schema import keys as hkeys
 from hydra.schema import props as hprops
 from hydra.api.recordcheck import (Seen, _is_relationship, _relationship_sources, _source_ids, canon_row_of,
                                    existing_names, facts_of)
 from hydra.api import files as _files
-from hydra.api.sources import load_records, resolve_file, source_entries, text_of
+from hydra.api.errors import IngestError
+from hydra.api.sources import index as source_index, load_records, resolve_file, source_entries, text_of
 from hydra.shape import rules
 from hydra.universe import layer
 
@@ -114,15 +115,8 @@ def _existing_names(root: Path) -> dict[str, list[dict]]:
 
 
 def _ids_in(root: Path, skip: str | None = None) -> dict[str, str]:
-    """id -> the collection (or source entry) file holding it, as the files write them."""
-    files, entries = resources.record_files(root)
-    out = {}
-    for f in files + entries:
-        if f.stem == skip:
-            continue
-        for r in load_records(f):
-            out.setdefault(str(r["id"]), f.relative_to(root).as_posix())
-    return out
+    """id -> the collection (or source entry) file holding it, as the files write them (the record index)."""
+    return recordindex.index(root).ids(skip)
 
 
 def _batch_source_text(root: Path, source: dict | None) -> str | None:
@@ -157,9 +151,19 @@ def _citation_sources(root: Path) -> dict[str, list[str]]:
     return out
 
 
+def _text_sha1(root: Path, sid: str) -> str | None:
+    """The sha1 of a kept source's text (its source index); None when it has no index."""
+    try:
+        si = source_index(root, sid)
+    except IngestError:
+        return None
+    return si.text_sha1 if si else None
+
+
 def look(root: Path, recs: list[dict], collection: str | None = None, source: dict | None = None,
-         used: dict[str, str] | None = None) -> Seen:
-    """Everything `check` reads from the archive at `root` for the records `recs`, read once."""
+         used: dict[str, str] | None = None, context: frozenset = frozenset()) -> Seen:
+    """Everything `check` reads from the archive at `root` for the records `recs`, read once. The records in `context` are
+    only there for the others to link to: their sources are not read."""
     off = resources.defaults_off(root)
     compiled = rules.compile_rules(None if "generic" in off else _yaml(root / layout.DEFAULT_POSITIONS) or None,
                                    None if "hierarchy" in off else _yaml(root / layout.POSITIONS) or None)
@@ -169,11 +173,20 @@ def look(root: Path, recs: list[dict], collection: str | None = None, source: di
                 positions=compiled["positions"], vocabs=vocab.load(root), keyconf=hkeys.load(root),
                 std=standards.load(root), batch_text=_batch_source_text(root, source), entries=source_entries(root),
                 route_extras=lambda sname, props, rec, skip=(): hprops.route_extras(root, sname, props, rec, skip=skip))
+    ix = recordindex.index(root)
+    shas: dict[str, str | None] = {}
+    sha = lambda sid: shas[sid] if sid in shas else shas.setdefault(sid, _text_sha1(root, sid))
+    seen.located = lambda rid, note, sid: ix.located(collection or "", rid, note, sid, sha(sid))
     batch_ids = {r["id"] for r in recs}
-    wanted = _source_ids(recs)
-    if any(_is_relationship(r["schema"]) and r["properties"].get("notes") for r in recs):
+    mine = [r for r in recs if r["id"] not in context]
+    wanted: set[str] = set()
+    for r in mine:                                # a source is read for a note of its own not found in it before
+        cites = _source_ids([r]) - batch_ids
+        if any(not any(seen.located(r["id"], n, sid) for sid in cites) for n in r["properties"].get("notes") or ()):
+            wanted |= cites
+    if any(_is_relationship(r["schema"]) and r["properties"].get("notes") for r in mine):
         seen.cited, seen.saved_with = _citation_sources(root), _saved_with(root, collection)
-        for r in recs:
+        for r in mine:
             if _is_relationship(r["schema"]) and r["properties"].get("notes"):
                 wanted.update(_relationship_sources(seen, r["id"], r["properties"]))
     seen.texts = {sid: text_of(root, sid) for sid in sorted(wanted - batch_ids)}

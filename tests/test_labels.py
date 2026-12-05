@@ -478,10 +478,9 @@ def test_family_words_come_from_the_kinship_rules_and_a_second_tie_needs_other_d
     assert labels.family_map(arch2)[cy]["child"][0]["b"] == bo
 
 
-def test_a_fact_may_rest_on_sourceless_or_assumed_kept_with_the_step_never_cited(arch):
-    """V3 (owner 2026-11-19): "Sourceless" and "Assumed" sit beside the kept sources. Not shown, never cited, but the
-    history step says it and new records go to a collection named for it."""
-    from hydra.archive.history import store as history
+def test_a_fact_may_rest_on_sourceless_or_assumed_never_cited(arch):
+    """V3 (owner 2026-11-19): "Sourceless" and "Assumed" sit beside the kept sources. Not shown, never cited, and
+    new records go to a collection named for it."""
     ann, vale = body(arch, "Ann Lee"), body(arch, "Vale Holdings")
     assert labels.plan(arch, [ann], f"org:Chair@{vale}", "~assumed")["ok"]
     out = labels.apply(arch, [ann], f"org:Chair@{vale}", "~assumed")
@@ -489,8 +488,6 @@ def test_a_fact_may_rest_on_sourceless_or_assumed_kept_with_the_step_never_cited
     mine = sorted((arch / layout.COLLECTIONS_DIR).glob(f"{labels.COLLECTION}-assumed-*.json"))
     recs = json.loads(mine[0].read_text(encoding="utf-8"))
     assert recs[0]["schema"] == "Membership" and not recs[0]["properties"].get("sources")
-    if out.get("snapshot"):
-        assert "[assumed]" in history.log(arch, limit=1)[0]["message"]
     labels.apply(arch, [ann], "country:nationality@us", "~sourceless")                 # an amend: nothing cited
     base = json.loads((arch / layout.COLLECTIONS_DIR / "base.json").read_text(encoding="utf-8"))
     rec = next(r for r in base if r["properties"].get("name") == ["Ann Lee"])

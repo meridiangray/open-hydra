@@ -41,7 +41,7 @@ from pathlib import Path
 from hydra import media
 from hydra.api import images as aimages, sources as asrc, webtext
 from hydra.api.errors import IngestError
-from hydra.archive import layout
+from hydra.archive import layout, upstream
 from hydra.shape import hints
 from hydra.wiki.views import articleview
 
@@ -83,7 +83,7 @@ def title_of(url: str) -> str:
 
 
 def _file(root, body: str) -> Path:
-    return Path(root) / layout.CACHE_DIR / "wikipedia" / (hashlib.sha1(str(body).encode("utf-8")).hexdigest()[:16] + ".json")
+    return upstream.folder(root, "wikipedia") / (hashlib.sha1(str(body).encode("utf-8")).hexdigest()[:16] + ".json")
 
 
 def stored(root, body: str) -> dict | None:
@@ -638,7 +638,7 @@ def reclean_kept(root) -> list[str]:
     infobox rows from the article retrieved for the source when there is one. -> the ids of the sources rewritten. Citations are
     found by their quoted words, which the article's text keeps; the entry's id and checksum stay as they were."""
     done, cached = [], {}
-    for g in (Path(root) / layout.CACHE_DIR / "wikipedia").glob("*.json"):       # the retrieved articles, by their address
+    for g in upstream.folder(root, "wikipedia").glob("*.json"):       # the retrieved articles, by their address
         try:
             c = json.loads(g.read_text(encoding="utf-8"))
         except (OSError, ValueError):

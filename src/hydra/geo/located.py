@@ -44,7 +44,7 @@ from itertools import combinations
 from pathlib import Path
 
 from hydra.schema import keys as hkeys
-from hydra.archive import layout
+from hydra.archive import io, layout, upstream
 from hydra.geo import conf as gconf, fit, shapes, register
 from hydra.review import verdicts as vd
 from hydra.universe import hid, redirects
@@ -54,8 +54,7 @@ DEPTH = 4                           # how far a location is followed to find its
 FAR_KM = 50                         # two primary places of one entity further apart than this: reported
 COUNTRY_PROPS = ("country", "jurisdiction", "mainCountry", "flag")
 CONTEXT = "country"                 # the role a `country` geo link is drawn as: context, never primary
-REGISTER_KEYS = ("geonames", "geoboundaries", "iso3166")    # finest first: the key a Place's register shape is read by
-REGISTER_SIMPLIFY = 100             # metres: a register outline as the map draws it
+REGISTER_KEYS = upstream.PLACES    # finest first: the key a Place's outline is read by
 
 
 def choice_key(body: str) -> str:
@@ -95,24 +94,30 @@ def _first(props: dict, p: str):
     return v[0] if v else None
 
 
-def write(root, I, pages: list[dict]) -> dict:
+def write(root, I, pages: list[dict], out=None) -> dict:
+    """Write the located places. `out`: a folder to write them into (the universe build's new `.parsed/geo`, swapped in
+    whole); none: this archive's `.parsed/geo`, rewritten file by file."""
     root = Path(root)
     model = compute(root, I, pages)
-    out = root / layout.GEO_PARSED
-    if out.exists():
-        shutil.rmtree(out)
-    if not model["rows"] and not model["findings"]:
-        return {"located": 0, "findings": 0}
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "located.jsonl").write_text(
-        "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in model["rows"]), encoding="utf-8")
-    (out / "features.geojson").write_text(json.dumps(
-        {"type": "FeatureCollection", "features": model["features"]}, ensure_ascii=False, sort_keys=True), encoding="utf-8")
-    (out / "findings.json").write_text(json.dumps(model["findings"], ensure_ascii=False, indent=1, sort_keys=True),
-                                       encoding="utf-8")
-    if model.get("profiles"):                           # where each source's places are (geo/fit.py): read without a build
-        (out / "profiles.json").write_text(json.dumps(model["profiles"], ensure_ascii=False, sort_keys=True), encoding="utf-8")
-    return {"located": len(model["rows"]), "findings": len(model["findings"])}
+    own = out is None
+    out = root / layout.GEO_PARSED if own else Path(out)
+    files = {}
+    if model["rows"] or model["findings"]:
+        files = {"located.jsonl": "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in model["rows"]),
+                 "features.geojson": json.dumps({"type": "FeatureCollection", "features": model["features"]},
+                                                ensure_ascii=False, sort_keys=True),
+                 "findings.json": json.dumps(model["findings"], ensure_ascii=False, indent=1, sort_keys=True)}
+        if model.get("profiles"):                       # where each source's places are (geo/fit.py): read without a build
+            files["profiles.json"] = json.dumps(model["profiles"], ensure_ascii=False, sort_keys=True)
+    if own and out.exists():                            # files from an older write that this one does not make
+        for f in out.iterdir():
+            if f.name not in files:
+                shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink(missing_ok=True)
+        if not files:
+            shutil.rmtree(out, ignore_errors=True)
+    for name, text in files.items():
+        io.write_atomic(out / name, text)
+    return {"located": len(model["rows"]), "findings": len(model["findings"]) if files else 0}
 
 
 def compute(root, I, pages: list[dict]) -> dict:
@@ -180,19 +185,16 @@ def compute(root, I, pages: list[dict]) -> dict:
                 own[body] = {**own[fb], "via": "osm", "feature": fb}
                 break
 
-    reg = None
-    for body in sorted(props):                          # a Place known by key: its shape from the register
+    for body in sorted(props):                          # a Place known by key: its shape, kept in the archive (archive/upstream.py)
         if body in own or schema_of(body) != "Place":
             continue
         ks = sorted((k for k in keys_of(body) if k.split(":", 1)[0] in REGISTER_KEYS),
                     key=lambda k: REGISTER_KEYS.index(k.split(":", 1)[0]))
         if not ks:
             continue
-        if reg is None:
-            reg = register.store()
         for k in ks:
-            hit = reg.entry(k)
-            g = reg.shape(k, REGISTER_SIMPLIFY) if hit else None
+            hit = upstream.entry(root, k)
+            g = (hit or {}).get("shape")
             if g:
                 town = hit["level"] == "settlement"
                 own[body] = {"geometry": g, "via": "register", "key": hit["key"], "at": hit.get("at"),
@@ -510,10 +512,10 @@ def _context_check(root, page, own, geolinks, countries, schema_of, title, keys_
         o = own[b]
         try:
             if o["via"] == "register":
-                hit = reg.entry(o["key"])
+                hit = upstream.entry(root, o["key"])
                 if not hit or hit["level"] == "adm0":
                     continue
-                info = fit.chain_parts(reg, hit)
+                info = fit.chain_parts(None, hit)
             else:
                 chain = reg.contains(_pin(o, o["geometry"]))
                 by = {c["level"]: c for c in chain}
@@ -597,10 +599,10 @@ def retitle(root, titles: dict) -> None:
     if f.is_file():
         rows = [json.loads(line) for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
         walk(rows)
-        f.write_text("".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows), encoding="utf-8")
+        io.write_atomic(f, "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows))
     for name in ("features.geojson", "findings.json"):
         g = d / name
         if g.is_file():
             doc = json.loads(g.read_text(encoding="utf-8"))
             walk(doc)
-            g.write_text(json.dumps(doc, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+            io.write_atomic(g, json.dumps(doc, ensure_ascii=False, sort_keys=True))

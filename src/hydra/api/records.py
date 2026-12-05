@@ -50,8 +50,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from hydra.build import run as build
 from hydra.records import collectionops
 from hydra.schema import loader as schema
-from hydra.archive import collections_io, layout, manifest
-from hydra.archive.history import store as history
+from hydra.archive import collections_io, layout, manifest, recordindex
 from hydra.api import hooks
 from hydra.api.ctx import Ctx
 from hydra.api.errors import ApiError, IngestError
@@ -59,13 +58,13 @@ from hydra.api.pipeline import Plan
 from hydra.api.recordcheck import VALID_NAME, _about, _diff, _slug, amended, check, normalize, storable
 from hydra.api.recordread import _h_of, _ids_in, look
 from hydra.api.registry import operation
-from hydra.api.sources import AGENT, SOURCE_FILES, load_records, new_source
+from hydra.api.sources import AGENT, SOURCE_FILES, build_index, load_records, new_source
 from hydra.api.sources import existing_source as _existing_source
 from hydra.universe import review as ureview
 
 
 def check_records(root: Path, records: list[dict], collection: str | None = None, link_by: str = "id",
-                  source: dict | None = None) -> dict:
+                  source: dict | None = None, context: frozenset = frozenset()) -> dict:
     """Everything wrong or worth knowing about a proposed batch, without writing.
     `errors` block an ingestion; `warnings` and the rest are for the reader.
     `collection`: the one being replaced, whose ids are free to reuse.
@@ -78,10 +77,13 @@ def check_records(root: Path, records: list[dict], collection: str | None = None
     legal entity, an Ownership's `asset` an asset). A record's `notes` must be in
     the text of its sources, word for word: the batch's `source` and the kept
     sources the record cites in `sources` (`fetch_source` keeps one); a relationship's
-    also those it is cited with (citation rows, `sourceUrl`) or its collection was saved with."""
+    also those it is cited with (citation rows, `sourceUrl`) or its collection was saved with. A note the record index
+    already holds as found in its source (the source unchanged) is not looked for again.
+    `context`: ids of records of the batch that are only there for the others to link to (an amend lists the records it
+    leaves alone): they are not checked."""
     used = _ids_in(root, skip=collection)
     recs = normalize(records, used)
-    return check(recs, look(root, recs, collection, source, used=used), link_by)
+    return check(recs, look(root, recs, collection, source, used=used, context=context), link_by, context)
 
 
 # ---- writing -----------------------------------------------------------------------------------------------------
@@ -93,10 +95,6 @@ def _publish_pinned(root: Path, recs: list[dict]) -> int:
 
 def _rebuild(root: Path) -> str:
     return build.report(root, build.build_archive(root), verb="Rebuilt")
-
-
-def _snap(root: Path, message: str) -> str | None:
-    return history.auto(root, f"hydra-mcp {message}", who=AGENT)
 
 
 def ingest(root: Path, records: list[dict], source: dict, collection: str | None = None,
@@ -166,17 +164,18 @@ def ingest(root: Path, records: list[dict], source: dict, collection: str | None
     old = {f: f.read_bytes() for f in written if f.exists()}
     for f in written:
         f.parent.mkdir(parents=True, exist_ok=True)
-    if adding:
+    if ffile:
+        ffile.write_bytes(fpath.read_bytes())
+    if doc:
+        kept = [x for x in load_records(sfile) if x.get("id") != doc["id"]] if adding and sfile.exists() else []
+        collections_io.write(sfile, [*kept, doc], False)
+        build_index(root, doc["id"])                    # the source index: its text and pages, read once, here
+    if adding:                                          # the records last: the record index locates their notes in the source
         have, lines = collections_io.read(cfile)
         collections_io.write(cfile, [*have, *recs], lines)
     else:
-        cfile.write_text(json.dumps(recs, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    manifest.pin_prefix(root, collection)               # ids fixed with the first write, in this save's history step
-    if doc:
-        kept = [x for x in load_records(sfile) if x.get("id") != doc["id"]] if adding and sfile.exists() else []
-        sfile.write_text(json.dumps([*kept, doc], indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    if ffile:
-        ffile.write_bytes(fpath.read_bytes())
+        collections_io.write(cfile, recs, False)
+    manifest.pin_prefix(root, collection)               # ids fixed with the first write
     rel = [f.relative_to(root).as_posix() for f in written]
     out = {"saved": True, "collection": collection, "files": rel, "records": len(recs), "source_id": sid,
            **({"mode": "add", "added": len(recs)} if adding else {}),
@@ -192,24 +191,32 @@ def ingest(root: Path, records: list[dict], source: dict, collection: str | None
         summary = build.build_archive(root)
     except Exception as e:                            # put the archive back as it was
         for f in written:
-            f.write_bytes(old[f]) if f in old else f.unlink(missing_ok=True)
+            if f == ffile:
+                f.write_bytes(old[f]) if f in old else f.unlink(missing_ok=True)
+            else:
+                collections_io.restore(f, old.get(f))
         raise IngestError(f"the build failed, so nothing was kept: {e}") from None
     out.update({"build": build.report(root, summary, verb="Rebuilt"),
                 "issues": [i for i in summary.get("issues") or [] if i.get("file") in set(rel)
                            or i.get("code", "").startswith("facts.")],
                 "ambiguous_links": report["ambiguous_links"]})
-    snap = history.auto(root, f"hydra-mcp save: {collection} ({'added ' if adding else ''}{len(recs)} records)", who=AGENT)
-    if snap:
-        out["snapshot"] = snap
-        out["undo"] = f"history restore {snap[:12]}~1 (or: {out['undo']})"
     if sid:
         hooks.emit("source", root, sid)
     hooks.emit("log", root, f"save {collection}: {'added ' if adding else ''}{len(recs)} records")
     return out
 
 
+_PLANS: dict[tuple, dict] = {}
+
+
 def _plan_amend(root: Path, collection: str, records, remove, link_by: str, details: bool) -> dict:
-    """Read the collection, amend it (pure), check the result: everything amend_records needs to answer or write."""
+    """Read the collection, amend it (pure), check the changed and added records: everything amend_records needs to answer
+    or write. The plan of a preview is kept, and the confirm that follows with the same inputs on the same records is
+    written from it: nothing is checked twice."""
+    key = (str(root), collection, json.dumps([records, remove, link_by, details], sort_keys=True, default=str),
+           recordindex.index(root).stamp())
+    if key in _PLANS:
+        return _PLANS[key]
     f = root / layout.COLLECTIONS_DIR / f"{collection}.json"
     stored, lines = collections_io.read(f)
     if stored is None:
@@ -221,19 +228,14 @@ def _plan_amend(root: Path, collection: str, records, remove, link_by: str, deta
         pre = ""
     a = amended(stored, records, remove, pre, collection)
     report = check_records(root, [*[{k: v for k, v in x.items() if k in ("id", "schema", "properties", "_meta")}
-                                    for x in a.merged], *a.added], collection, link_by=link_by)
+                                    for x in a.merged], *a.added], collection, link_by=link_by,
+                           context=frozenset(x["id"] for x in a.merged) - set(a.changed))
     added_ids = [x["id"] for x in report["records"] if x["id"] not in by_id]
     touched = set(a.changed) | set(added_ids)
     mine = lambda m: (_about(m) in touched) or _about(m) is None
     errors = [m for m in report["errors"] if mine(m)]
     warns = [m for m in report["warnings"] if mine(m)]
-    elsewhere = {"errors": len(report["errors"]) - len(errors), "warnings": len(report["warnings"]) - len(warns)}
     out = {"collection": collection, "changed": a.changed, "added": len(a.added), "removed": sorted(a.removed)}
-    if elsewhere["errors"] or elsewhere["warnings"]:
-        out["elsewhere"] = (f"{elsewhere['errors']} error(s) and {elsewhere['warnings']} warning(s) concern other records "
-                            f"of {collection}; this change leaves them alone")
-        if details:
-            out["elsewhere_errors"] = [m for m in report["errors"] if not mine(m)]
     cap = 10
     out["warnings"] = warns if details else warns[:cap]
     if len(warns) > len(out["warnings"]):
@@ -245,8 +247,11 @@ def _plan_amend(root: Path, collection: str, records, remove, link_by: str, deta
                "added_records": [{"id": x["id"], "schema": x["schema"]} for x in report["records"] if x["id"] in added_ids],
                "next": "confirm with the person, then call again with confirm=true"}
     message = f"amend {collection}: {len(a.changed)} changed, {len(a.added)} added, {len(a.removed)} removed"
-    return {"file": f, "stored": stored, "lines": lines, "amended": a, "report": report, "added_ids": added_ids,
-            "touched": touched, "errors": errors, "out": out, "preview": preview, "message": message}
+    if len(_PLANS) > 8:
+        _PLANS.clear()
+    _PLANS[key] = {"file": f, "stored": stored, "lines": lines, "amended": a, "report": report, "added_ids": added_ids,
+                   "touched": touched, "errors": errors, "out": out, "preview": preview, "message": message}
+    return _PLANS[key]
 
 
 def _write_amend(root: Path, p: dict) -> list[dict]:
@@ -270,14 +275,15 @@ def _write_amend(root: Path, p: dict) -> list[dict]:
 
 def amend_records(root: Path, collection: str, records: list[dict] | None = None,
                   remove: list[str] | None = None, link_by: str = "id", confirm: bool = True,
-                  details: bool = False) -> dict:
+                  details: bool = False, rebuild: bool = True) -> dict:
     """Change an existing collection record by record: each of `records` with an `id`
     already in it replaces that record (the whole record: give every property it keeps);
     one with a new or no id is added; `remove` drops records by id. Checked as `save`
     checks, but only the records being changed count: what is wrong with the others is
     one summary line. Previews unless `confirm`; nothing is written if the changed
     records have errors. `details`: the full warnings and ambiguous links.
-    A basis state is kept for a value given again; `basis: {"<property>": null}` removes it."""
+    A basis state is kept for a value given again; `basis: {"<property>": null}` removes it.
+    `rebuild=False` (as `ingest`): the write only; the caller builds later (`build` is None)."""
     p = _plan_amend(root, collection, records, remove, link_by, details)
     if p["errors"]:
         return {"saved": False, "errors": p["errors"], **p["out"]}
@@ -286,15 +292,15 @@ def amend_records(root: Path, collection: str, records: list[dict] | None = None
     f = p["file"]
     before = f.read_bytes()
     _write_amend(root, p)
-    try:
-        rep = _rebuild(root)
-    except Exception as e:
-        f.write_bytes(before)
-        raise IngestError(f"the build failed, so nothing was kept: {e}") from None
-    snap = _snap(root, p["message"])
+    rep = None
+    if rebuild:
+        try:
+            rep = _rebuild(root)
+        except Exception as e:
+            collections_io.restore(f, before)
+            raise IngestError(f"the build failed, so nothing was kept: {e}") from None
     hooks.emit("log", root, p["message"])
-    return {"saved": True, **p["out"], "build": rep, "snapshot": snap,
-            "undo": f"history_restore {snap[:12]}~1" if snap else None}
+    return {"saved": True, **p["out"], "build": rep}
 
 
 # ---- the operations (hydra.api registry: one definition for every front end) --------------------------------------
@@ -329,7 +335,7 @@ class CheckResult(BaseModel):
 def _archive(ctx: Ctx) -> Path:
     if not (ctx.root / layout.MANIFEST).is_file():
         raise ApiError("not_found", f"no archive at {ctx.root}", "pass the archive folder")
-    schema.load(root=ctx.root)
+    schema.ensure_for(ctx.root)
     return ctx.root
 
 

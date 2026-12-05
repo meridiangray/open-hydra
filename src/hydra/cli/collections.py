@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 
 from hydra.build import run as build
-from hydra.archive import layout, manifest, resources
+from hydra.archive import layout, manifest, resources, writelock
 from hydra.cli import style
 from hydra.review.verdicts import set_verdict
 from hydra.records.ingest import RESERVED_SOURCES, parse_records, resolve_prefixes, source_of
@@ -132,15 +132,16 @@ def _rename_in_canon(root, mapping: dict) -> None:
     or decided H keeps its records (its body never changes)."""
     if not layer.is_universe(root):
         return
-    rows = table.load(root)
-    ren = lambda ref: f"{layer.SELF}/{mapping[ref[5:]]}" if ref.startswith(layer.SELF + "/") and ref[5:] in mapping else ref
-    changed = False
-    for row in rows.values():
-        new_anchor, new_members = ren(row["anchor"]), sorted(ren(r) for r in row.get("members") or [])
-        if new_anchor != row["anchor"] or new_members != sorted(row.get("members") or []):
-            row["anchor"], row["members"], changed = new_anchor, new_members, True
-    if changed:
-        table.save(root, rows)
+    with writelock.hold(root):                       # load to save under the lock, so no other writer's row is lost (B358)
+        rows = table.load(root)
+        ren = lambda ref: f"{layer.SELF}/{mapping[ref[5:]]}" if ref.startswith(layer.SELF + "/") and ref[5:] in mapping else ref
+        changed = False
+        for row in rows.values():
+            new_anchor, new_members = ren(row["anchor"]), sorted(ren(r) for r in row.get("members") or [])
+            if new_anchor != row["anchor"] or new_members != sorted(row.get("members") or []):
+                row["anchor"], row["members"], changed = new_anchor, new_members, True
+        if changed:
+            table.save(root, rows)
 
 
 def set_prefix(root, coll: str, prefix: str, rekey: bool, no_build: bool, say) -> int:

@@ -231,7 +231,7 @@ def test_entries_known_only_by_country_are_drawn_as_its_outline(served):
     root, base, wiki = served
     _, data = map_data(base)
     sa = data["countries"]["sa"]
-    assert sa["t"] == "Saudi Arabia" and len(sa["e"]) == 2 and sa["at"] == [44.6, 24.2]
+    assert sa["t"] == "Saudi Arabia" and len(sa["e"]) == 2 and sa["at"] == geomap.countries()["sa"][1:]
     assert data["outlines"] == "/geo/register/adm0.json" and "Natural Earth" in data["credits"]["countries"]
     code, body, ctype = get(base + data["outlines"])
     shapes = {f["properties"]["cc"]: f["geometry"] for f in json.loads(body)["features"]}

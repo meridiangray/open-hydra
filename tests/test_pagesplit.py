@@ -3,7 +3,7 @@ import pytest
 
 from hydra.api import sources as hsources
 from hydra.api.errors import IngestError
-from hydra.sources import pagesplit
+from hydra.sources import pagesplit, sourceindex
 
 TEXT = "\n\n".join(f"Paragraph {i} " + "word " * 120 for i in range(1, 30))
 
@@ -30,7 +30,7 @@ def test_parse_pages():
 
 @pytest.fixture
 def kept(monkeypatch):
-    monkeypatch.setattr(hsources, "_kept", lambda root, sid: (TEXT, []) if sid == "doc-a" else None)
+    monkeypatch.setattr(hsources, "index", lambda root, sid: sourceindex.of_body_text({"id": sid}, TEXT) if sid == "doc-a" else None)
 
 
 def test_read_pages_labels_pages_and_matches_the_split(kept, monkeypatch):

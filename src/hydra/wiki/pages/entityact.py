@@ -2,7 +2,7 @@
 
     {op: "rename", body, name}    the entity takes a new name (owner, 2026-11-19: "Shamir" graduated to "Yitzhak Shamir"):
                                   on each of its own records that names it, the new name goes first and the names it had
-                                  are kept as aliases, so a search by the old name still finds it. One history step; a
+                                  are kept as aliases, so a search by the old name still finds it. A
                                   failed write puts the files back (collectionops._apply)
 
 Only the archive's own records change (a record another archive holds is that archive's)."""
@@ -56,7 +56,7 @@ def _prop(root, page, body, data) -> dict:
         raise Refused(f"{page['title']} has no property {prop or '(none)'}.")
     if not value:
         raise Refused("Give the value.")
-    basis = labels.BASES.get(source)                     # V3: "Sourceless" / "Assumed": no citation, kept with the step
+    basis = labels.BASES.get(source)                     # V3: "Sourceless" / "Assumed": no citation
     if not source:
         raise Refused("A value needs a source.")
     if not basis and source not in labels._titles(root):
@@ -88,7 +88,7 @@ def _prop(root, page, body, data) -> dict:
     def work():
         collections_io.write(f, recs, lines)
     try:
-        ops._apply(root, f"Add {d['label']} to {page['title']}" + (f" [{basis.lower()}]" if basis else ""), [f], work, None, keep_geo=not geo)
+        ops._apply(root, [f], work, keep_geo=not geo)
     except ops.OpError as e:
         raise Refused(f"{e.why}; {e.do}.") from None
     return {"said": f"{d['label']}: {value}", "body": body}
@@ -146,8 +146,7 @@ def act(root, wiki, data: dict) -> dict:
         if pinned:
             layer.set_pin(root, f"cap-{body}", name)
     try:
-        ops._apply(root, f"Rename {page['title']} → {name}", [*files, *([vfile] if pinned else [])], work, None,
-                   keep_geo=True)                     # a name cannot move a place
+        ops._apply(root, [*files, *([vfile] if pinned else [])], work, keep_geo=True)    # a name cannot move a place
     except ops.OpError as e:
         raise Refused(f"{e.why}; {e.do}.") from None
     return {"said": f"{page['title']} → {name}", "body": body}

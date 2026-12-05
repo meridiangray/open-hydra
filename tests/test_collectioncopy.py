@@ -103,7 +103,7 @@ def test_copy_carries_records_sources_and_citations(src, dst):
     before_s = snapshot(src)
     ann_h = layer.h_of_records(src)["case:ann"]
     out = cc.copy(src, "people", dst, confirm=True, who="t")
-    assert out["changed"] and out["snapshot"] and out["to"] == "people-2"
+    assert out["changed"] and out["to"] == "people-2"
     assert snapshot(src) == before_s                             # the source never changes
     recs = {r["properties"]["name"][0] if "name" in r["properties"] else r["id"]: r
             for r in collections_io.read(collections_io.path(dst, "people-2"))[0]}

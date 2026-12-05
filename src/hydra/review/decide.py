@@ -13,7 +13,6 @@ from pathlib import Path
 from hydra.shape import archetypes as A
 from hydra.build import run as build
 from hydra.archive import layout, writelock
-from hydra.archive.history import store as history
 from hydra.records import entities
 from hydra.review import answer as cli, cutoffs, missing, verdicts as vd
 from hydra.universe import build as ubuild
@@ -71,8 +70,8 @@ def answer(root, key: str, choice: str) -> str:
 
 
 def record(root, key: str, choice: str) -> tuple[str, bool]:
-    """The write half of `answer`: the decision is written (and, for a kind that changes no record, its history step is
-    taken). -> (what was written, whether the archive and its pages must now be rebuilt: `rebuild`). The caller holds the
+    """The write half of `answer`: the decision is written (for a kind that changes no record, it is all that happens).
+    -> (what was written, whether the archive and its pages must now be rebuilt: `rebuild`). The caller holds the
     archive's write lock; the wiki's page answers at once with this and runs `rebuild` behind the reader."""
     root = Path(root)
     if not isinstance(key, str) or not key or not isinstance(choice, str) or not choice:
@@ -81,11 +80,9 @@ def record(root, key: str, choice: str) -> tuple[str, bool]:
         if choice != "clear":
             raise ValueError("a dismissed suggestion can only be cleared")
         vd.set_verdict(root / layout.VERDICTS, key, None)
-        history.auto(root, f"wiki review: offer {key} again")
         return f"Cleared {key}", False
     if key.startswith(ARCH):                               # kept in the universe by H body: no rebuild
         said = _answer_arch(root, key, choice)
-        history.auto(root, f"wiki review: archetype {key} {choice}")
         return said, False
     if choice.startswith("set:") and (key.startswith(("end-", missing.KEY))):     # a typed date and its state: the record itself
         return _answer_date(root, key, choice), False
@@ -95,7 +92,6 @@ def record(root, key: str, choice: str) -> tuple[str, bool]:
         if key not in {x["key"] for x in missing.asks(root)} and choice != "clear":
             raise ValueError(f"{key} is not a date this archive expects")
         vd.set_verdict(root / layout.VERDICTS, key, "unknown" if choice == "unknown" else None)
-        history.auto(root, f"wiki review: answer {key} {choice}")
         return (f"Cleared {key}" if choice == "clear" else f"{key}: unknown"), False
     value = cli.value_for(root, key, choice)
     k = cli.h_key(root, key)
@@ -108,15 +104,13 @@ def record(root, key: str, choice: str) -> tuple[str, bool]:
 
 
 def rebuild(root, message: str) -> None:
-    """The archive and its pages rebuilt from the verdicts as written, with the one history step (`message`) that covers
-    them. The caller holds the archive's write lock. The archive's compile is handed to the pages build, so the records
+    """The archive and its pages rebuilt from the verdicts as written. The caller holds the archive's write lock. The archive's compile is handed to the pages build, so the records
     are compiled once; but a Same that merged two kept Hs moves what was kept (`rekey`), and the pages then compile afresh."""
     root = Path(root)
-    with history.hold(root, message):
-        cap: dict = {}
-        build.build_archive(root, capture=cap)
-        moved = entities.rekey_redirected(root, confirm=True, by="review")     # a Same that merged two kept Hs: the survivor
-        ubuild.build(root, **({} if moved else {"capture": cap}))             # takes what was kept under the other
+    cap: dict = {}
+    build.build_archive(root, capture=cap)
+    moved = entities.rekey_redirected(root, confirm=True, by="review")     # a Same that merged two kept Hs: the survivor
+    ubuild.build(root, **({} if moved else {"capture": cap}))             # takes what was kept under the other
 
 
 def _answer_date(root, key: str, choice: str) -> str:

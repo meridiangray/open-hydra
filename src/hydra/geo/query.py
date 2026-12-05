@@ -345,7 +345,7 @@ PLACE_TEXT_PROPS = ("birthPlace", "address", "location", "registrationPort")
 def place_references(root, body_filter: set[str] | None = None) -> list[dict]:
     """In-scope entities carrying unplaced geographic text fields (birthPlace, address,
     Event.location, registrationPort) that have no non-country GeoLink yet."""
-    schema.load(root=Path(root))
+    schema.ensure_for(Path(root))
     m = load(root)
     linked = {b for b, r in m.rows.items()
              if any(s.get("role") != "country" for s in r.get("geolinks") or ())}
@@ -379,7 +379,7 @@ def place_references(root, body_filter: set[str] | None = None) -> list[dict]:
 
 
 def report(root, top: int = 25, include_entities: bool = False) -> dict:
-    schema.load(root=Path(root))
+    schema.ensure_for(Path(root))
     m = load(root)
     listed = [p for p in m.pages.values() if (p.get("scope") or {}).get("in", True)]
     by = {}

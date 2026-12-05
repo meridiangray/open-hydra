@@ -48,3 +48,10 @@ def test_a_level_without_a_reason_is_refused_for_everyone_naming_the_key(tmp_pat
         layer.set_many(tmp_path, {"t-a": {"level": 3, "reason": "r"}, "t-b": {"level": 6}}, "person")
     assert layer.read(tmp_path) == {}                                                 # nothing written when one is refused
     assert layer.put(tmp_path, "t-a", 6, "person", reason="Mine.") == "set"          # a person's high level needs a reason, not scale words
+
+
+def test_drop_removes_the_named_entries_in_one_write(tmp_path):
+    layer.set_many(tmp_path, {"a": {"level": 2, "reason": "x"}, "b": {"level": 3, "reason": "y"}}, "agent")
+    layer.put(tmp_path, "c", 4, "person", reason="z")
+    assert layer.drop(tmp_path, ["a", "c", "gone"]) == 2
+    assert set(layer.read(tmp_path)) == {"b"} and layer.drop(tmp_path, []) == 0

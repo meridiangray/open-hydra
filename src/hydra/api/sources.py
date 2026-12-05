@@ -4,6 +4,9 @@ functions; moved from hydra-mcp, plans/imports.md I2b; `hydra_mcp.sources` re-ex
     page(url)                     a web page's published text (the network; writes nothing)
     fetch(root, url)              fetch a page as text and keep it as a source of its own (an Article),
                                   so records cite it by id: `"sources": ["doc-..."]`
+    index(root, sid)              the source index of a kept source (hydra.sources.sourceindex): .text .pages .page(n)
+                                  .label(n) .sections .ranges .locate(quote); written when a source is kept
+    build_index / backfill        write it (one source / every source of an archive: `hydra index sources`)
     text_of(root, source_id)      a kept source's text (what `check_records` matches quotes against)
     page_labels_of(root, sid)     {PDF page: the number printed on it} of a kept PDF
     verbatim(note, texts)         is the note in one of the texts, word for word
@@ -27,20 +30,18 @@ import json
 import os
 import re
 import tempfile
-import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from hydra.sources import pagelabels
 from hydra.sources.pagesplit import PART_CHARS, parts_of, split_pages  # noqa: F401  (re-exported: the one page split)
 from hydra.schema import dates
-from hydra.archive import layout, resources
-from hydra.archive.history import store as history
+from hydra.archive import collections_io, layout, resources
 from hydra.records import ingest as hingest
-from hydra.sources import structure
+from hydra.sources import sourceindex, structure
+from hydra.sources.sourceindex import _FOLD, SourceIndex, fold  # noqa: F401  (re-exported: the one fold)
 from hydra.api import docstructure, files, hooks, mint, webtext
 from hydra.api.webtext import MENU, _MENU_WORDS, _wiki_clean, _wiki_text  # noqa: F401  (re-exported to hydra_mcp.sources)
 from hydra.api.errors import IngestError
@@ -49,7 +50,7 @@ UA = {"User-Agent": "hydra-mcp (source fetch)"}
 MAX_BYTES = 8_000_000
 PART = 20_000
 SOURCE_FILES = layout.SOURCE_FILES_DIR      # the original files sources were read from
-AGENT = "agent:hydra-mcp"                         # who history says made a change through these functions
+AGENT = "agent:hydra-mcp"                         # who made a change through these functions
 
 
 # ---- the kept sources --------------------------------------------------------------------------------------------
@@ -286,59 +287,102 @@ def fetch(root: Path, url: str, title: str | None = None, published: str | None 
         ffile = root / SOURCE_FILES / coll / path.name
         for x in (sfile, ffile):
             x.parent.mkdir(parents=True, exist_ok=True)
-        sfile.write_text(json.dumps([doc], indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        collections_io.write(sfile, [doc], False)
         ffile.write_bytes(path.read_bytes())
+    build_index(root, doc["id"])
     keep_structure(root, doc["id"], got.get("spans"), got["text"])
-    snap = history.auto(root, f"hydra-mcp fetch {got['url']}", who=AGENT)
     hooks.emit("source", root, doc["id"], f"fetch_source {doc['id']} ({got['title']})")
     return {"source_id": doc["id"], "already_kept": False, "kept": True,
             "quality": "thin" if thin else "ok", **({"reason": thin} if thin else {}),
             "url": got["url"], "title": doc["properties"]["title"][0],
-            "kind": got["kind"], "kept_as": ffile.relative_to(root).as_posix(), **({"snapshot": snap} if snap else {}),
+            "kind": got["kind"], "kept_as": ffile.relative_to(root).as_posix(),
             **_part(got["text"], 0),
             "next": f'cite it on each record it supports: "sources": ["{doc["id"]}"]; quote it verbatim in `notes`'}
 
 
 # ---- a kept source's text ----------------------------------------------------------------------------------------
 
-_FILE_INFO: dict = {}
+def _extract(root: Path, r: dict) -> tuple[str, list[dict], str, int | None] | None:
+    """(text, page ranges, extractor, page count) of a source entry, read from its body text or its file: the one
+    extraction, made when a source is kept. None when the source has no text to read."""
+    props = r.get("properties") or {}
+    if props.get("bodyText"):
+        return "\n".join(props["bodyText"]), [], "body text", None
+    for name in props.get("fileName") or ():
+        f = root / SOURCE_FILES / r["collection"] / name
+        if f.is_file() and f.suffix.lower() in files.TYPES:
+            info = files.read(f)
+            return info["text"], info.get("page_ranges") or [], info["extractor"], info.get("pages")
+    return None
 
 
-def _file_info(f: Path) -> dict:
-    """files.read of a kept file, kept for the process while the file stays as it is (a PDF is slow to read)."""
-    st = f.stat()
-    key = (str(f), st.st_size, st.st_mtime_ns)
-    if key not in _FILE_INFO:
-        if len(_FILE_INFO) > 8:
-            _FILE_INFO.clear()
-        _FILE_INFO[key] = files.read(f)
-    return _FILE_INFO[key]
+def build_index(root: Path, source_id: str) -> SourceIndex | None:
+    """Write the source index of a kept source (read once from its file) and return it; None when it has no text. Run
+    by the writes that keep a source, and for an old archive by `backfill`; a reader never does."""
+    r = existing_source(root, source_id)
+    got = _extract(root, r)
+    if got is None:
+        return None
+    text, ranges, extractor, pages = got
+    sourceindex.write(root, r, text, ranges, extractor, pages)
+    doc = structure.read(_sidecar(root, r))
+    if doc and ranges and structure.fits(doc, text):
+        sourceindex.with_sections(root, r, sourceindex.build_sections(text, ranges, doc["spans"]))
+    return sourceindex.read(root, r)
 
 
-def _kept(root: Path, source_id: str) -> tuple[str, list[dict]] | None:
-    """(text, page_ranges) of a kept source: its body text, or its file's text; None when there is none."""
+def index(root: Path, source_id: str) -> SourceIndex | None:
+    """The source index of a kept source; None when the source has no text. IngestError when it has text and no index
+    was written (an archive from before the index: `hydra index sources` writes it)."""
     try:
         r = existing_source(root, source_id)
     except IngestError:
         return None
+    got = sourceindex.read(root, r)
+    if got is None:
+        body = (r.get("properties") or {}).get("bodyText")
+        if body:                                      # no file, nothing to extract: the entry holds the text
+            return sourceindex.of_body_text(r, "\n".join(body))
+        if _extract_possible(root, r):
+            raise IngestError(f"source '{r['id']}' has no source index: run `hydra index sources` on this archive")
+    return got
+
+
+def _extract_possible(root: Path, r: dict) -> bool:
     props = r.get("properties") or {}
-    if props.get("bodyText"):
-        return "\n".join(props["bodyText"]), []
-    for name in props.get("fileName") or ():
-        f = root / SOURCE_FILES / r["collection"] / name
-        if f.is_file():
-            info = _file_info(f)
-            return info["text"], info.get("page_ranges") or []
-    return None
+    return bool(props.get("bodyText")) or any(
+        (root / SOURCE_FILES / r["collection"] / n).is_file() and Path(n).suffix.lower() in files.TYPES
+        for n in props.get("fileName") or ())
+
+
+def backfill(root: Path, rebuild: bool = False) -> dict:
+    """Write the source index of every kept source that has none (`rebuild`: of every one). -> {built, kept, no_text,
+    failed: [{source, why}]}."""
+    out: dict = {"built": 0, "kept": 0, "no_text": 0, "failed": []}
+    for r in source_entries(root):
+        if not rebuild and sourceindex.read(root, r) is not None:
+            out["kept"] += 1
+            continue
+        try:
+            got = build_index(root, r["id"])
+        except (IngestError, OSError, ValueError) as e:
+            out["failed"].append({"source": r["id"], "why": str(e)})
+            continue
+        out["built" if got else "no_text"] += 1
+    return out
 
 
 def _sidecar(root: Path, r: dict) -> Path:
     """Where a kept source's `structure.json` sits: beside its file (`<file name>.structure.json`), or for a source
     with no file beside its collection's other files, named by its id."""
-    props = r.get("properties") or {}
-    folder = root / SOURCE_FILES / r["collection"]
-    name = (props.get("fileName") or [r["id"].replace(":", "_")])[0]
-    return structure.sidecar_path(folder / name)
+    return structure.sidecar_path(sourceindex.base(root, r))
+
+
+def _store_structure(root: Path, r: dict, doc: dict) -> None:
+    structure.write(_sidecar(root, r), doc)
+    got = sourceindex.read(root, r)
+    if got is not None and got.ranges:
+        sourceindex.with_sections(root, r, sourceindex.build_sections(got.text, got.ranges, doc["spans"]))
 
 
 def structure_of(root: Path, source_id: str) -> dict | None:
@@ -359,7 +403,7 @@ def keep_structure(root: Path, source_id: str, spans: list[dict] | None, text: s
         kept = text_of(root, source_id)
         if spans and kept is not None and (text is None or text == kept):      # the spans are of the text as kept
             doc = structure.make(docstructure.tag("html"), spans, kept)
-            structure.write(_sidecar(root, existing_source(root, source_id)), doc)
+            _store_structure(root, existing_source(root, source_id), doc)
             return doc
         return build_structure(root, source_id)
     except (OSError, ValueError, IngestError):
@@ -385,42 +429,26 @@ def build_structure(root: Path, source_id: str, rebuild: bool = False) -> dict:
     pdf = root / SOURCE_FILES / r["collection"] / props["fileName"][0] if name == "pdf" else None
     doc = structure.make(docstructure.tag(name),
                          docstructure.spans_for(name, text, page_ranges_of(root, source_id), pdf), text)
-    structure.write(side, doc)
+    _store_structure(root, r, doc)
     return doc
 
 
 def text_of(root: Path, source_id: str) -> str | None:
     """The text of a kept source (its file's text, or its body text); None when there is none."""
-    got = _kept(root, source_id)
-    return got[0] if got else None
+    got = index(root, source_id)
+    return got.text if got else None
 
 
 def page_ranges_of(root: Path, source_id: str) -> list[dict]:
     """[{page, start, end}] over the source's text, for a kept PDF; [] for any other source."""
-    got = _kept(root, source_id)
-    return got[1] if got else []
+    got = index(root, source_id)
+    return got.ranges if got else []
 
 
 def page_labels_of(root: Path, source_id: str) -> dict[int, str]:
     """{PDF page: the page number printed on it} for a kept PDF, confirmed labels only (hydra.sources.pagelabels); {} otherwise."""
-    got = _kept(root, source_id)
-    return pagelabels.labels(got[0], got[1]) if got and got[1] else {}
-
-
-def pages_of_quote(text: str, ranges: list[dict], quote: str) -> str | None:
-    """The page ("14") or pages ("14-15", when the quote runs over a page break) where `quote` stands, found with
-    the normalisation `verbatim` uses; None when it is not found or the source has no pages."""
-    q = fold(quote)
-    if not ranges or not q:
-        return None
-    pages = [(r["page"], fold(text[r["start"]:r["end"]])) for r in ranges]
-    for n, t in pages:
-        if q in t:
-            return str(n)
-    for (n1, t1), (n2, t2) in zip(pages, pages[1:]):
-        if q in t1 + " " + t2:
-            return f"{n1}-{n2}"
-    return None
+    got = index(root, source_id)
+    return got.labels if got else {}
 
 
 def _part(text: str, offset: int, span: int = PART) -> dict:
@@ -431,17 +459,6 @@ def _part(text: str, offset: int, span: int = PART) -> dict:
 
 
 # ---- quotes ------------------------------------------------------------------------------------------------------
-
-_FOLD = str.maketrans({"’": "'", "‘": "'", "‛": "'", "ʼ": "'", "“": '"', "”": '"',
-                       "„": '"', "«": '"', "»": '"', "‐": "-", "‑": "-", "‒": "-",
-                       "–": "-", "—": "-", "―": "-", "−": "-", "­": None,
-                       " ": " ", " ": " ", " ": " ", "​": None})
-
-
-def fold(s: str) -> str:
-    """Comparison form: NFC, typographic quotes/apostrophes and dashes plain, every kind of space one space."""
-    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(s)).translate(_FOLD)).strip()
-
 
 MIN_QUOTE_WORDS = 6
 QUOTE_RULE = f"a quote should be a full clause: at least {MIN_QUOTE_WORDS} words, or end in . ! or ?"
@@ -459,7 +476,7 @@ def verbatim(note: str, texts: list[str]) -> bool:
     the text of the source the note is attributed to. Length is not judged here (place names use this too): see
     `short_quote`."""
     n = fold(note)
-    return bool(n) and any(n in fold(t) for t in texts if t)
+    return bool(n) and any(n in sourceindex.folded(t).norm for t in texts if t)
 
 
 def quote_problem(note: str, texts: list[str]) -> str | None:
@@ -479,8 +496,14 @@ def source_pages(root: Path, source_id: str, size: int | None = None) -> tuple[d
     """({page: text}, parted) of a kept source by the one page split (`hydra.sources.pagesplit`): a PDF's pages, else
     parts of `size` characters (default PART_CHARS). The text is `text_of`'s, so a quote checks against its page. None
     when the source has no text."""
-    got = _kept(root, source_id)
-    return None if got is None else split_pages({"text": got[0], "page_ranges": got[1]}, size)
+    got = index(root, source_id)
+    if got is None:
+        return None
+    if got.ranges:
+        return {r["page"]: got.text[r["start"]:r["end"]] for r in got.ranges}, False
+    if size is None or int(size) == PART_CHARS:
+        return {n: got.page(n) for n in range(1, got.pages + 1)}, True
+    return parts_of({"text": got.text}, int(size)), True
 
 
 def page_reach() -> int:

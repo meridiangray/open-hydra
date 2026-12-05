@@ -18,7 +18,7 @@
            generic query, nothing about any archive) and replaces the file; `--status` says when and how many.
            Only the person runs --fetch.
 
-Answers from Wikidata are kept in the archive's .hydra/cache/wikidata/, so a repeat asks nothing."""
+Answers from Wikidata are kept in the archive's .hydra/upstream/wikidata/, so a repeat asks nothing."""
 from __future__ import annotations
 
 import argparse
@@ -28,7 +28,7 @@ from pathlib import Path
 
 from hydra.build import run as build
 from hydra.schema import loader as schema
-from hydra.archive import layout, resources, manifest
+from hydra.archive import collections_io, layout, resources, upstream
 from hydra.wikidata import api, mapping, nominate, read, report, catalog
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -46,8 +46,8 @@ def _root(lead):
         return None
 
 
-def _cache(root) -> Path:
-    return Path(root) / layout.CACHE_DIR / "wikidata" if root else Path.home() / ".cache" / "hydra" / "wikidata"
+def _cache(root, ns: str = "wikidata") -> Path:
+    return upstream.folder(root, ns) if root else Path.home() / ".cache" / "hydra" / ns
 
 
 def _codes(words, pattern, what):
@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
         raise SystemExit(f"hydra: {a.action} needs {'item ids (Q…)' if a.action != 'prop' else 'property ids (P…)'}")
     if a.action == "prop":
         root = _root(None)
-        say("\n".join(report.props(api.describe(_codes(words, PID, "a property code (P…)"), _cache(root)))))
+        say("\n".join(report.props(api.describe(_codes(words, PID, "a property code (P…)"), _cache(root, "wikidata-property")))))
         return 0
 
     lead = words.pop(0) if len(words) > 1 and resources.names_archive(words[0]) else None
@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None, say=print) -> int:
     records, rep = read.convert(items, qids, rules)
 
     if a.action == "unread":
-        props = api.describe(sorted({pid for _, pid in rep["unread"]}), _cache(root))
+        props = api.describe(sorted({pid for _, pid in rep["unread"]}), _cache(root, "wikidata-property"))
         groups = nominate.unread_report(rep["unread"], props, rules)
         claims = sum(u["claims"] for u in rep["unread"].values())
         say("\n".join(report.unread(groups, len(qids), claims, a.limit, a.all)))
@@ -119,12 +119,10 @@ def main(argv: list[str] | None = None, say=print) -> int:
     if there and not a.force:
         raise SystemExit(f"hydra: collection '{a.name}' exists; --force replaces it, or --name names another")
     for f in there:
-        f.unlink()
-    cdir.mkdir(parents=True, exist_ok=True)
+        collections_io.restore(f, None)
     out = cdir / f"{a.name}.json"
-    out.write_text(json.dumps(records, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    manifest.pin_prefix(root, a.name)
-    labels = {pid: p["label"] for pid, p in api.describe(sorted({pid for pid, _ in rep["mapped"]}), _cache(root)).items()}
+    collections_io.write(out, records, False)                   # pins the new collection's prefix
+    labels = {pid: p["label"] for pid, p in api.describe(sorted({pid for pid, _ in rep["mapped"]}), _cache(root, "wikidata-property")).items()}
     say("\n".join(report.imported(out, len(records), len(qids), rep, labels, qids)))
     if not a.no_build:
         say("")

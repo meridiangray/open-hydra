@@ -12,7 +12,7 @@ from pathlib import Path
 
 from hydra.build import run as build
 from hydra.schema import loader as schema
-from hydra.archive import layout, manifest
+from hydra.archive import collections_io, layout, manifest, upstream
 from hydra.wikidata import api, mapping, read
 
 NAME = "wikidata"
@@ -30,7 +30,7 @@ def _merge(old: dict, new: dict) -> dict:
 def records_for(root, qid: str, properties, items: dict | None = None) -> list[dict]:
     """The item's record with only `properties` (and what names it), and the records those values point at."""
     schema.load(root=root)
-    items = items if items is not None else api.fetch([qid], Path(root) / layout.CACHE_DIR / "wikidata")
+    items = items if items is not None else api.fetch([qid], upstream.folder(root, "wikidata"))
     records, _ = read.convert(items, [qid], mapping.load(root))
     by_id = {r["id"]: r for r in records}
     main = by_id.get(qid)
@@ -77,9 +77,9 @@ def import_properties(root, qid: str, properties, items: dict | None = None) -> 
         else:
             by_id[r["id"]] = len(have)
             have.append(r)
-    cdir.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(have, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    if manifest.pin_prefix(root, NAME) is not None:             # the collection is new here: it is called Wikidata, not wikidata
+    new = NAME not in manifest.prefix_conf(root)["collections"]
+    collections_io.write(out, have, False)                      # pins the new collection's prefix
+    if new:                                                     # the collection is new here: it is called Wikidata, not wikidata
         manifest.set_collection(root, NAME, title="Wikidata")
     build.build_archive(root)
     return {"imported": qid, "collection": NAME, "properties": sorted(set(properties) - set(BASE)),

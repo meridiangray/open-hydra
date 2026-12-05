@@ -1,5 +1,5 @@
 """hydra.api's write pipeline on a scratch archive (plans/imports.md §3 I2a): a preview writes nothing; confirm takes
-the lock, writes one history step and requests a build; a busy lock gives `busy`; a failed apply is put back."""
+the lock, writes and requests a build; a busy lock gives `busy`; a failed apply is put back."""
 import json
 import os
 import time
@@ -9,7 +9,7 @@ import pytest
 
 from api_testops import OPS, SEEN, arch, fixed_clock, notes_path, tree  # noqa: F401 (arch is a fixture)
 from hydra.archive import writelock
-from hydra.archive.history import store as history
+from hydra.archive import vcsread
 from hydra.api import ApiError, Ctx, Plan, Registry, from_exception, operation
 
 
@@ -19,7 +19,7 @@ def ctx_for(root, **kw):
 
 
 def steps(root):
-    return [s["id"] for s in history.log(root, limit=500)]
+    return [s["sha"] for s in vcsread.log(root, "HEAD", 500)]
 
 
 # ---- reads ----------------------------------------------------------------------------------------------------------
@@ -45,7 +45,7 @@ def test_a_preview_writes_nothing(arch):
 
 # ---- confirm --------------------------------------------------------------------------------------------------------
 
-def test_confirm_locks_applies_steps_once_and_requests_a_build(arch):
+def test_confirm_locks_applies_and_requests_a_build(arch):
     top = steps(arch)
     calls = []
     out = OPS.get("test_note")(ctx_for(arch, confirm=True, rebuild=lambda: calls.append(1)), {"text": "hello"})
@@ -53,31 +53,25 @@ def test_confirm_locks_applies_steps_once_and_requests_a_build(arch):
     assert SEEN["lock"]["holder"] == "agent:test-client mcp#k3f9"                    # the lock was held during apply
     assert not writelock.path(arch).exists()                                         # and released after
     assert json.loads(notes_path(arch).read_text(encoding="utf-8"))[0]["id"] == "n1"
-    now = steps(arch)
-    assert len(now) == len(top) + 1 and out["step"] == now[0]                        # exactly one step
-    head = history.log(arch, limit=1)[0]
-    assert head["author"] == "agent:test-client" and head["message"] == "note on notes (run mcp#k3f9, task T12)"
+    assert steps(arch) == top and "step" not in out                                  # git records it at the next commit point
     assert out["changed"] == ["collections/notes.json"]
     assert calls == [1] and out["rebuild"] == "requested"
     assert out["event"] == {"kind": "write", "op": "test_note", "actor": "agent:test-client", "run": "mcp#k3f9",
-                            "task": "T12", "step": out["step"], "changed": ["collections/notes.json"],
+                            "task": "T12", "changed": ["collections/notes.json"],
                             "at": "2026-11-23T10:00:00Z"}
 
 
-def test_inner_auto_steps_fold_into_the_one_step(arch):
-    top = steps(arch)
-    out = OPS.get("test_note")(ctx_for(arch, confirm=True), {"text": "x", "inner_auto": True})
-    assert len(steps(arch)) == len(top) + 1 and out["rebuild"] == "left_to_caller"
+def test_a_write_without_a_rebuild_hook_leaves_the_build_to_the_caller(arch):
+    out = OPS.get("test_note")(ctx_for(arch, confirm=True), {"text": "x"})
+    assert out["rebuild"] == "left_to_caller"
 
 
-def test_a_nested_write_is_covered_by_the_outer_step(arch):
-    top = steps(arch)
+def test_a_nested_write_is_covered_by_the_outer_apply(arch):
     out = OPS.get("test_note")(ctx_for(arch, confirm=True), {"text": "x", "nested": True})
-    assert len(steps(arch)) == len(top) + 1
     assert out["changed"] == ["collections/inner.json", "collections/notes.json"] and SEEN["applies"] == 2
 
 
-def test_no_change_no_step_no_build(arch):
+def test_no_change_no_build(arch):
     reg = Registry()
 
     class A(pydantic.BaseModel):
@@ -89,15 +83,15 @@ def test_no_change_no_step_no_build(arch):
         return Plan(would={}, message="nothing", apply=lambda: {"ok": True})
     calls, top = [], steps(arch)
     out = noop(ctx_for(arch, confirm=True, rebuild=lambda: calls.append(1)))
-    assert out["step"] is None and out["changed"] == [] and out["rebuild"] == "not_needed" and not calls
+    assert out["changed"] == [] and out["rebuild"] == "not_needed" and not calls
     assert steps(arch) == top and out["result"] == {"ok": True}
 
 
-def test_a_failing_rebuild_keeps_the_step(arch):
+def test_a_failing_rebuild_keeps_the_write(arch):
     def boom():
         raise RuntimeError("no build today")
     out = OPS.get("test_note")(ctx_for(arch, confirm=True, rebuild=boom), {"text": "x"})
-    assert out["applied"] and out["step"] and out["rebuild"] == "failed"
+    assert out["applied"] and out["changed"] and out["rebuild"] == "failed"
 
 
 # ---- confirm is a real bool (M6) -------------------------------------------------------------------------------------
@@ -152,15 +146,6 @@ def test_a_result_the_model_refuses_is_put_back(arch):
     assert e.value.code == "invalid" and "records" in e.value.message
     assert not notes_path(arch).exists() and steps(arch) == top
     assert {k for k in tree(arch) if not k.startswith(".hydra/")} == {k for k in before if not k.startswith(".hydra/")}
-
-
-def test_a_failed_step_puts_the_files_back(arch, monkeypatch):
-    def broken(*a, **k):
-        raise OSError("disk full")
-    monkeypatch.setattr(history, "snapshot", broken)
-    with pytest.raises(ApiError) as e:
-        OPS.get("test_note")(ctx_for(arch, confirm=True), {"text": "x"})
-    assert "disk full" in e.value.message and not notes_path(arch).exists()
 
 
 # ---- the registry ---------------------------------------------------------------------------------------------------

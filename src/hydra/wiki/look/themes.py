@@ -121,9 +121,10 @@ DARK = {
 
 
 # The rarity scale (hydra/rarity/layer.py: grey, green, blue, purple, gold, orange) in every theme, light and dark: the values
-# Apollo draws (app.css --rarity-N), its gold warmer than a theme's own. A theme file may set `--rarity-N` under light or dark.
-RARITY = {"light": {f"rarity-{i}": c for i, c in enumerate(("#79838c", "#3f8a52", "#3a6fb5", "#8250b8", "#d49a12", "#d4702a"), 1)},
-          "dark": {f"rarity-{i}": c for i, c in enumerate(("#9aa5ae", "#63b077", "#6a9be0", "#a98bdc", "#f0be3c", "#ee9150"), 1)}}
+# Apollo draws (app.css --rarity-N). Legendary (5) is the medals' gold, --gold below (owner 2026-12-03: "keep it and move it into
+# the hydra's default current palette so the wiki matches"). A theme file may set `--rarity-N` under light or dark.
+RARITY = {"light": {f"rarity-{i}": c for i, c in enumerate(("#79838c", "#3f8a52", "#3a6fb5", "#8250b8", "var(--gold)", "#d4702a"), 1)},
+          "dark": {f"rarity-{i}": c for i, c in enumerate(("#9aa5ae", "#63b077", "#6a9be0", "#a98bdc", "var(--gold)", "#ee9150"), 1)}}
 
 # The medals (Apollo app.css .mm: bronze Haiku, silver Sonnet, gold Opus), one metal each in light and dark; a theme file may set
 # `--bronze`, `--silver` or `--gold` under light or dark.

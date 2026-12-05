@@ -21,13 +21,14 @@ The file is one mapping, keyed by an entity's H id (`H-d4-7k2m9q4xbz3t`) or a re
     get(root, key)                  -> the entry or None
     put(root, key, level, by, ...)  -> "set" | "kept" (a person's value is never replaced by an agent's)
     set_many(root, items, by, run)  -> {"set": n, "kept": n}, one write
+    drop(root, keys)                -> how many entries went (keys of records no longer in the archive), one write
     name(level) / colour(level)     the scale's word and colour for a level
 
 What an entry has in the end (its own level, else its positions', else its archetype's) is shape/rarityof.py: it needs
 pages and archetypes, which sit above this base layer.
 
 The caller holds the archive's write lock (the engine's apply does); the write is atomic and the file is authored, so
-history snapshots it with the rest."""
+git records it with the rest."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -119,3 +120,15 @@ def set_many(root, items: dict[str, dict], by: str, run: str = "") -> dict:
     if n["set"]:
         _write(root, doc)
     return n
+
+
+def drop(root, keys) -> int:
+    """Remove the entries of `keys` (a record a rebuild replaced leaves its key behind: nothing reads it again). A person's
+    entry is removed too: the caller names exactly what goes. One write. -> how many went."""
+    doc = read(root)
+    gone = [k for k in dict.fromkeys(str(k) for k in keys) if k in doc]
+    for k in gone:
+        del doc[k]
+    if gone:
+        _write(root, doc)
+    return len(gone)

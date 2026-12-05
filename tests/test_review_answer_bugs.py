@@ -52,7 +52,6 @@ def test_cli_clear_of_unset_key_says_so_and_changes_nothing(tmp_path, monkeypatc
 def test_wiki_answer_while_archive_lock_held_is_busy_and_writes_nothing(tmp_path, monkeypatch):
     root = _archive(tmp_path)
     (root / ".hydra" / "review" / "verdicts.yaml").write_text("sug-x: rejected\n", encoding="utf-8")
-    monkeypatch.setattr(decide.history, "auto", lambda *a, **k: None)
     monkeypatch.setattr(writelock, "WAIT", 0.2)
     held, release = threading.Event(), threading.Event()
 

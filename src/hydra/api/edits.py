@@ -7,7 +7,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from hydra.sources import provenance
 from hydra.schema import loader as schema, keys as hkeys
 from hydra.archive import collections_io, layout
 from hydra.api import hooks
@@ -16,7 +15,7 @@ from hydra.api.sources import existing_source as _existing_source
 from hydra.api.errors import IngestError
 from hydra.api.recordcheck import _values
 from hydra.api.recordread import _keyed
-from hydra.api.records import _publish_pinned, _rebuild, _snap
+from hydra.api.records import _publish_pinned, _rebuild
 from hydra.records import entities
 from hydra.universe import hid
 
@@ -49,7 +48,7 @@ def pin_upstream(root: Path, collection: str, record: str, h: str, confirm: bool
     _publish_pinned(root, [rec])
     rep = _rebuild(root)
     hooks.emit("log", root, f"pin_upstream {record} -> H-{body}")
-    return {**out, "pinned": True, "build": rep, "snapshot": _snap(root, f"pin {record} to H-{body}")}
+    return {**out, "pinned": True, "build": rep}
 
 
 def _read_collection(f: Path) -> tuple[list | None, bool]:
@@ -85,7 +84,7 @@ def _pin_key(root: Path, collection: str, record: str, key: str, confirm: bool) 
     _write_collection(f, stored, lines)
     rep = _rebuild(root)
     hooks.emit("log", root, f"pin_upstream {record} key={k}")
-    return {**out, "pinned": True, "build": rep, "snapshot": _snap(root, f"key {record} as {k}")}
+    return {**out, "pinned": True, "build": rep}
 
 
 _WIKI_LINE = re.compile(r"^\s*Source:\s*https?://\S*wikipedia\.org\S*\s*$", re.I | re.M)
@@ -150,6 +149,5 @@ def swap_source(root: Path, collection: str, record: str, source: str, quote: st
     rep = _rebuild(root)
     hooks.emit("source", root, source)
     hooks.emit("log", root, f"swap_source {record} -> {source}")
-    origin = provenance.origin(new_url[0]) if new_url else "a kept source"
-    return {**out, "swapped": True, "build": rep, "snapshot": _snap(root, f"re-sourced {record}: {origin} instead of Wikipedia")}
+    return {**out, "swapped": True, "build": rep}
 

@@ -20,7 +20,7 @@ blocks:
       - code: C3
         text: Summarise what changed
         tool: history_log
-        do: Call history_log, then history_diff for the snapshots made in this session.
+        do: Call history_log, then history_diff for the commits made in this session.
         done: The entities, collections and sources added, changed or removed are listed in the result.
       - code: C4
         text: Save as one change
@@ -42,10 +42,3 @@ blocks:
           export(format, out, folder) gives FtM, CSV or GraphML. Preview; confirm after the person agrees.
         done: The file's path is in the result, or skipped with reason "no copy asked".
         stop: The person has not named a folder. Ask; never choose one.
-      - code: C7
-        text: Take it back, only if asked
-        tool: history_restore
-        do: >-
-          Only when the person says they want a change undone. history_log finds the snapshot; history_restore(ref)
-          previews. The decision to undo is always the person's: you never restore on your own judgement.
-        done: Restored with the person's yes, or skipped with reason "nothing to undo".

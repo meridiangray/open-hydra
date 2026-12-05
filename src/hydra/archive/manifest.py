@@ -17,6 +17,7 @@ from pathlib import Path
 import yaml
 
 from hydra.archive import layout, yamlcache, archivespec, resources
+from hydra.archive.io import write_atomic
 from hydra.schema.prefixes import resolve_prefixes
 
 
@@ -56,8 +57,7 @@ def set_top(path_: Path, key: str, value, flow: bool = False) -> None:
         text = text + ("" if not text or text.endswith("\n") else "\n") + block
     else:
         text = "".join(lines[:span[0]]) + block + "".join(lines[span[1]:])
-    path_.parent.mkdir(parents=True, exist_ok=True)
-    path_.write_text(text, encoding="utf-8", newline="\n")
+    write_atomic(path_, text.encode("utf-8"))                   # bytes: the file keeps "\n"
 
 
 def drop_top(path_: Path, key: str) -> None:
@@ -67,7 +67,7 @@ def drop_top(path_: Path, key: str) -> None:
     lines = path_.read_text(encoding="utf-8").splitlines(keepends=True)
     span = _span(lines, key)
     if span:
-        path_.write_text("".join(lines[:span[0]] + lines[span[1]:]), encoding="utf-8", newline="\n")
+        write_atomic(path_, "".join(lines[:span[0]] + lines[span[1]:]).encode("utf-8"))
 
 
 def _checked(root, key: str, value) -> None:

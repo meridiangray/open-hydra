@@ -91,7 +91,7 @@ Every write tool previews until `confirm=true`, makes one history step, adds a l
 
 ## 12. Undo
 
-- `history_log`, `history_diff`, `history_restore`. `upgrade` (previewed): an older format, records under an old schema name, or record ids that are not minted (they get minted ids; the old ones stay findable), or data kept under an entry whose H the last build only computed (that H is published, so it keeps its id).
+- `history_log`, `history_diff` (read git). `upgrade` (previewed): an older format, records under an old schema name, or record ids that are not minted (they get minted ids; the old ones stay findable), or data kept under an entry whose H the last build only computed (that H is published, so it keeps its id).
 
 ## 13. archive_settings
 
@@ -109,4 +109,4 @@ Every tool is in one set; `core` is always on, and the rest start off. If a tool
 - **`wikidata`**: Link entries to Wikidata as questions for the person; a confirmed match brings its picture. `wikidata_questions`, `wikidata_answer`, `wikidata_status`, `wikidata_sweep`, `wikidata_decide`.
 - **`geo`**: Places, features, GeoLinks, layers. `geo_aspects`, `geo_contexts`, `geo_enable`, `geo_locate`, `geo_measure`, `geo_query`, `geo_register_status`, `geo_report`, `geo_resolve`, `geo_summarize`, `draw_feature`, `move_feature`, `delete_feature`, `transform_geometry`, `edit_geolink`, `layer_add`, `layer_list`, `layer_remove`, `set_primary`.
 - **`shape`**: Labels, collections, views, article sections, the wiki. `label`, `tags`, `badges`, `positions`, `set_positions`, `tree`, `set_collection`, `set_collection_views`, `set_collection_group`, `collection_merge`, `collection_rename`, `collection_delete`, `move_records`, `view_check`, `view_config`, `symbology`, `set_symbology`, `article_sections`, `set_article_section`, `remove_article_section`, `move_article_section`, `site`, `wiki_serve`, `wiki_stop`, `publish`, `wiki_readiness`.
-- **`admin`**: Settings, scope, packages, export, history, build. `archive_settings`, `scope`, `set_scope`, `packages`, `package_install`, `pack`, `upgrade`, `export`, `history_log`, `history_diff`, `history_restore`, `universe_build`, `save_changes`.
+- **`admin`**: Settings, scope, packages, export, history, build. `archive_settings`, `scope`, `set_scope`, `packages`, `package_install`, `pack`, `upgrade`, `export`, `history_log`, `history_diff`, `universe_build`, `save_changes`.

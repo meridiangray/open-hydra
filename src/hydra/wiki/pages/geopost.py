@@ -3,7 +3,7 @@ time, through the same paths the agent uses (`hydra.geo.bind.site`, `set_primary
 
     POST /geo/site      {entity, role, register: key | point: [lon, lat] | geometry | with: a vehicle, replace?: geo link record, confirm?: bool,
                          kind?, precision?, radius?, name?, startDate?, endDate?, source?, quote?}: the Tools tab's card (geopick.js)
-                        without `confirm`: what it would write (lines, warnings); with it: writes, snapshots
+                        without `confirm`: what it would write (lines, warnings); with it: writes
     POST /geo/primary   {entity, locations: [body] | "auto", confirm?: bool}
     POST /geo/repoint   {place, register: key, confirm?: bool}: a place the check flagged, pointed at its namesake
     POST /geo/draw      {entity | new, archetype | kind, geometry, name?, aspect?, confirm?}: a drawn Feature and its GeoLink (D10)
@@ -127,7 +127,7 @@ def site(root, data: dict) -> dict:
             bind.edit_geolink(root, old["record"], {"remove": True}, confirm=True, who=WHO)
     except GeoError as e:
         raise Refused(str(e)) from None
-    return {"ok": True, "written": done["written"], "snapshot": done.get("snapshot"), "entity": row["entity"]["body"],
+    return {"ok": True, "written": done["written"], "entity": row["entity"]["body"],
             "primary": (done["geolinks"][0].get("primary_after") or [])}
 
 

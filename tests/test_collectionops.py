@@ -6,8 +6,7 @@ import yaml
 
 from _template import copy_template  # noqa: E402
 from hydra.records import collectionops as ops  # noqa: E402
-from hydra.archive import collections_io, layout, manifest, resources  # noqa: E402
-from hydra.archive.history import store as history, branches  # noqa: E402  # noqa: E402
+from hydra.archive import collections_io, layout, manifest, recordindex, resources  # noqa: E402
 
 
 def rec(i, name, schema="Person", **props):
@@ -29,6 +28,7 @@ def arch(tmp_path):
     (d / "extra.json").write_text("".join(json.dumps(r) + "\n" for r in [rec("cy", "Cy Young")]), encoding="utf-8")
     for n in ("people", "orgs", "extra"):
         manifest.pin_prefix(root, n)
+    recordindex.rebuild(root)
     return root
 
 
@@ -63,7 +63,7 @@ def test_rename_keeps_ids_views_groups_and_prefix(arch):
     build.build_archive(arch)
     was = built_ids(arch)
     out = ops.rename(arch, "people", "folk", confirm=True, who="t")
-    assert out["changed"] and out["groups"] == ["all"] and out["snapshot"]
+    assert out["changed"] and out["groups"] == ["all"]
     assert ids(arch)["folk"] == ["ann", "bob"] and "people" not in ids(arch)
     doc = manifest.read(arch)
     assert doc["collections"]["folk"]["title"] == "People" and doc["collections"]["folk"]["views"] == {"org": True}
@@ -146,16 +146,6 @@ def test_move_round_trip_loses_nothing(arch):
     assert built_ids(arch) == was
 
 
-def test_one_history_step_per_operation_and_it_undoes(arch):
-    history.auto(arch, "start")
-    before = len(history.log(arch, None, 100))
-    ops.rename(arch, "people", "folk", confirm=True)
-    assert len(history.log(arch, None, 100)) == before + 1
-    sid = history.log(arch, None, 100)[1]["id"]
-    branches.restore(arch, sid, None, message="undo", who="t")
-    assert "people" in ids(arch) and "folk" not in ids(arch)
-
-
 def test_a_failed_rebuild_puts_everything_back(arch, monkeypatch):
     before = ids(arch), (arch / layout.MANIFEST).read_text(encoding="utf-8")
     calls = []
@@ -208,7 +198,7 @@ def test_delete_removes_an_empty_collection_its_entry_and_its_group_place(arch):
     assert pre["changed"] is False and pre["groups_removed"] == ["solo"] and "title" in pre["drops"]
     assert "oops" in collections_io.names(arch)
     out = ops.delete(arch, "oops", confirm=True, who="t")
-    assert out["changed"] and out["snapshot"]
+    assert out["changed"]
     assert "oops" not in collections_io.names(arch)
     doc = manifest.read(arch)
     assert "oops" not in (doc.get("collections") or {})
@@ -236,3 +226,14 @@ def test_group_description_is_set_kept_over_edits_and_dropped(arch):
         ops.set_group_description(arch, "ghost", "x")
     with pytest.raises(ops.OpError, match="too long"):
         ops.set_group_description(arch, "all", "x" * 4001)
+
+
+def test_delete_rebuilds_the_geo_layer_instead_of_keeping_it(arch, monkeypatch):
+    """core-H5: a deleted collection's places must not be copied forward from the old located layer."""
+    from hydra.universe import build as ubuild
+    ops.create(arch, "oops", title="Made by mistake", confirm=True, who="t")
+    seen = []
+    real = ubuild.build
+    monkeypatch.setattr(ubuild, "build", lambda r, **k: (seen.append(k), real(r, **k))[1])
+    ops.delete(arch, "oops", confirm=True, who="t")
+    assert seen and not seen[-1].get("keep_geo")

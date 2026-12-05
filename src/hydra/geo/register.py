@@ -48,6 +48,7 @@ import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
+from hydra.archive import upstream
 from hydra.geo import atlas, registerdata, shapes, crs, registerpack, relief
 
 LEVELS = ("adm0", "adm1", "adm2", "settlement")      # coarsest first
@@ -56,7 +57,8 @@ MAX_CHAIN = 5
 MAX_MATCHES = 3
 MIN_SCORE = 0.8
 NEAR_KM = 25.0                           # a point just off a coast the layer draws coarsely: the nearest place, with its km
-SHARDS = 24                              # country files kept loaded at once
+SHAPE_METRES = 100                       # an outline kept in an archive's upstream entry, as the map draws it
+SHARDS = 24                             # country files kept loaded at once
 
 
 class RegisterError(RuntimeError):
@@ -452,6 +454,27 @@ class Store:
         if not got:
             return None
         return shapes.simplify(got[1], metres) if metres and got[1]["type"] != "Point" else got[1]
+
+    def keep(self, root, keys) -> list[str]:
+        """Write the archive's upstream entry (archive/upstream.py) of each key, and of every place holding it, from this
+        register: what the readers of a page use, so they never come back here. -> the keys written or already held."""
+        have, todo = [], [norm_key(k) for k in keys if str(k).count(":")]
+        while todo:
+            k = todo.pop(0)
+            if k in have:
+                continue
+            got = self._find(k)
+            if not got:
+                continue
+            brief, g = got
+            data = dict(brief)
+            if brief.get("at"):
+                data["chain"] = [{k_: x[k_] for k_ in ("key", "keys", "name", "level")} for x in self.contains(brief["at"])]
+            data["shape"] = g if g["type"] == "Point" else shapes.simplify(g, SHAPE_METRES)
+            upstream.put(root, k, data)
+            have.append(k)
+            todo += [norm_key(w) for w in [*(brief.get("within") or ()), *([brief["parent"]] if brief.get("parent") else [])]]
+        return have
 
     # ---- which places hold a point -----------------------------------------------------------------
     def _country_of(self, lon: float, lat: float) -> tuple[dict | None, list]:

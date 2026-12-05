@@ -4,7 +4,7 @@
 
 Says what the move to format 4 changes in this archive (the decision keys in three letters, pictures into the media
 store, the H change log; a format-2 archive's moves first), and changes nothing. With `--confirm` it makes the
-changes, records them in `.hydra/upgraded.json`, takes one history step (its author is `author:` in hydra.yaml, else
+changes, records them in `.hydra/upgraded.json`, commits (its author is `author:` in hydra.yaml, else
 "unknown") and builds the archive and its universe again. Every other command refuses an older archive until then;
 on a current one it makes the in-format fixes, if any."""
 from __future__ import annotations

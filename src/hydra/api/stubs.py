@@ -9,7 +9,6 @@ from pathlib import Path
 from hydra.records import stubs as st
 from hydra.api import hooks
 from hydra.api.errors import IngestError
-from hydra.api.records import _snap
 from hydra.review import stubs as sc
 
 
@@ -30,4 +29,4 @@ def graduate(root: Path, name: str, as_schema: str = "", confirm: bool = False) 
     except SystemExit as x:
         raise IngestError(str(x).removeprefix("hydra: ")) from None
     hooks.emit("log", root, f"graduate {name} ({as_schema})")
-    return {**out, "graduated": True, "build": said[-1] if said else None, "snapshot": _snap(root, f"graduate {name}")}
+    return {**out, "graduated": True, "build": said[-1] if said else None}

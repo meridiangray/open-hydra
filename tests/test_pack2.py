@@ -101,3 +101,42 @@ def test_a_pack_one_file_still_unpacks_but_a_foreign_zip_does_not(root, tmp_path
         z.writestr("hydra-pack.json", json.dumps({"format": 2, "name": "x", "parsed": False, "files": {}}))
     with pytest.raises(SystemExit, match="mimetype"):
         packfile.unpack(odd, tmp_path / "from2")
+
+
+def _repo(root):
+    from hydra.archive import vcs
+    vcs.run(root, "init", "-q", "-b", "main")
+    (root / ".gitignore").write_text("/.hydra/parsed/\n", encoding="utf-8")
+    vcs.run(root, "add", "-A")
+    vcs.run(root, "commit", "-q", "-m", "first")
+    (root / "collections" / "c.json").write_text("[1]", encoding="utf-8")
+    vcs.run(root, "commit", "-q", "-am", "second")
+    vcs.run(root, "branch", "lane")
+
+
+def test_a_repository_packs_its_history_and_unpacks_clean(root, tmp_path, monkeypatch):
+    from hydra.archive import vcs, vcsread
+    refreshed = []
+    monkeypatch.setattr(vcs, "init", lambda r, *a, **k: refreshed.append(r), raising=False)
+    _repo(root)
+    (root / ".hydra" / "history").mkdir()
+    (root / ".hydra" / "history" / "old.json").write_text("{}", encoding="utf-8")
+    p = _pack(root, tmp_path)
+    names = zipfile.ZipFile(p).namelist()
+    assert "history.bundle" in names and not any(n.startswith((".git/", ".hydra/history/")) for n in names)
+    assert json.loads(zipfile.ZipFile(p).read("hydra-pack.json"))["history"] is True
+    assert packfile.verify(p) == []
+    dest, _ = packfile.unpack(p, tmp_path / "out")
+    assert not (dest / "history.bundle").exists() and refreshed == [dest]
+    assert vcsread.head(dest) == vcsread.head(root) and vcsread.branch(dest) == "main"
+    assert [c["subject"] for c in vcsread.log(dest)] == ["second", "first"]
+    assert vcs.run(dest, "rev-parse", "--verify", "refs/heads/lane").returncode == 0
+    assert vcs.run(dest, "status", "--porcelain").stdout.strip() == ""
+
+
+def test_no_history_and_no_repository_pack_no_bundle(root, tmp_path):
+    assert "history.bundle" not in zipfile.ZipFile(_pack(root, tmp_path, "a.hydra")).namelist()
+    _repo(root)
+    p = _pack(root, tmp_path, "b.hydra", with_history=False)
+    assert "history.bundle" not in zipfile.ZipFile(p).namelist()
+    assert not (packfile.unpack(p, tmp_path / "out")[0] / ".git").exists()

@@ -186,6 +186,7 @@ class Seen:
     saved_with: list[str] = field(default_factory=list)           # the sources the checked collection was saved with
     route_extras: Callable | None = None                          # (schema, props, rec, skip) -> findings; moves extras
     find_name: Callable | None = None                             # (name, schema) -> a close existing node, or None
+    located: Callable | None = None                               # (record id, note, source id) -> already found word for word in that source
 
 
 def _source_ids(recs: list[dict]) -> set[str]:
@@ -228,9 +229,10 @@ def _relationship_sources(seen: Seen, rid: str, props: dict) -> list[str]:
     return list(dict.fromkeys([*seen.cited.get(rid.split(":", 1)[-1], []), *by_url, *seen.saved_with]))
 
 
-def check(recs: list[dict], seen: Seen, link_by: str = "id") -> dict:
+def check(recs: list[dict], seen: Seen, link_by: str = "id", context: frozenset = frozenset()) -> dict:
     """The check of normalized records `recs` against what the archive holds (`seen`). Changes `recs` in place (links
-    written as ids, dates and their qualifiers, extra fields moved to `_meta.extra`) and reports; see check_records."""
+    written as ids, dates and their qualifiers, extra fields moved to `_meta.extra`) and reports; see check_records.
+    The records in `context` are checked for nothing: they are there for the others to link to and for ids and names."""
     used = seen.used
     errors, warnings, extras = [], [], []
     for r in recs:
@@ -272,6 +274,8 @@ def check(recs: list[dict], seen: Seen, link_by: str = "id") -> dict:
 
     for r in recs:
         rid, sname, props = r["id"], r["schema"], r["properties"]
+        if rid in context:
+            continue
         if sname in schema.SCHEMA and props.get("sources") and "sources" not in schema.resolve(sname)["props"]:
             # a relationship (Ownership, Family...) has no `sources` in FtM: it cites a kept source by its URL,
             # and the source still checks its notes
@@ -439,12 +443,14 @@ def check(recs: list[dict], seen: Seen, link_by: str = "id") -> dict:
                 texts.append(seen.texts[sid])
         if "sources" not in pdefs and props.get("notes"):          # a relationship: the sources it is cited or saved with
             texts += [seen.texts[s] for s in _relationship_sources(seen, rid, props) if seen.texts.get(s)]
+        cited_by = [*(props.get("sources") or ()), *((r.get("_meta") or {}).get("cites") or ())]
         for n in props.get("notes") or []:
-            if not texts:
+            found = seen.located is not None and any(seen.located(rid, n, sid) for sid in cited_by)
+            if not found and not texts:
                 warnings.append(f"{rid}.notes: no source text to check this note against; give the batch a source "
                                 "or cite a kept source in `sources`")
                 break
-            if not verbatim(n, texts):
+            if not found and not verbatim(n, texts):
                 errors.append(f"{rid}.notes: '{n[:90]}' is not in the record's sources word for word. Notes are "
                               "printed as the source's quote: copy the sentence exactly (read_source with `find` "
                               "locates it), or leave `notes` out")

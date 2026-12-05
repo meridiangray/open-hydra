@@ -7,8 +7,8 @@
         recs = ...                                   # read what it needs; write nothing
         return Plan(would={"add": 1}, message="note on main", apply=lambda: _write(ctx.root, recs))
 
-It reads, decides, and returns a `Plan`: `would` (what the change is, shown in the preview), `message` (the history
-step's message) and `apply` (a function that makes the writes and returns the result). The planner never writes;
+It reads, decides, and returns a `Plan`: `would` (what the change is, shown in the preview), `message` (the
+change's message) and `apply` (a function that makes the writes and returns the result). The planner never writes;
 every write is inside `apply`, and only this module calls `apply`, only with `confirm`, only under the lock. So
 "a preview writes nothing" holds by construction: without `confirm` the pipeline returns
 `{preview: true, would, message, lines}` and `apply` is never called. Two functions in one (the planner returns its
@@ -17,31 +17,27 @@ apply) keep the plan and the apply on the same reading of the archive, with no s
 **With confirm**, in this order:
 1. `writelock.hold(root, actor + run)`; a busy lock gives ApiError `busy`.
 2. The planner runs again, under the lock, so `apply` works on the archive as it is now.
-3. The authored files (what history tracks) are read aside.
-4. `apply()` runs. `history.auto` calls inside it take no step of their own.
+3. The authored files (the tracked set) are read aside.
+4. `apply()` runs.
 5. The result is checked against the operation's result model.
-6. If files changed: one history step (`history.snapshot`, author `ctx.actor`, message
-   `<message> (run <run>, task <task>)`; errors are not swallowed, unlike `history.auto`). Inside a caller's
-   `history.hold` none: the caller's one step covers every write it made (the engine flows' apply).
+6. The files that changed are listed. Git records them at the next commit point, not here.
 7. If 4–6 fail: the authored files are put back as they were in 3 (files the apply added are removed), and the error
-   is raised as ApiError (health-check L1). Nothing is stepped.
-8. The lock is released, then `ctx.rebuild()` is called once if files changed (a failing rebuild leaves the step).
+   is raised as ApiError (health-check L1).
+8. The lock is released, then `ctx.rebuild()` is called once if files changed.
 
-Result: `{applied: true, step, changed: [paths], result, rebuild, event}`; `rebuild` is "requested", "failed",
+Result: `{applied: true, changed: [paths], result, rebuild, event}`; `rebuild` is "requested", "failed",
 "not_needed" (nothing changed) or "left_to_caller" (no `ctx.rebuild`). `event` is the write's event (the event feed,
 api-surface §3, is not built yet: it is returned, not stored).
 
 A write operation called (with confirm) from inside another's `apply` on the same archive runs inline: no lock
-again, no step, no rollback of its own; the outer operation's step and rollback cover it.
+again, no rollback of its own; the outer operation's rollback covers it.
 
 **Confirm** is read from the validated input (a strict bool: `"true"` is refused) when the caller sent one, else from
 `ctx.confirm`, which Ctx only takes as a real bool (health-check M6)."""
 from __future__ import annotations
 
-import contextlib
 import threading
 from dataclasses import dataclass, field
-from datetime import timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -49,7 +45,7 @@ import pydantic
 import pydantic_core
 
 from hydra.archive import io, layout, writelock
-from hydra.archive.history import store as history
+from hydra.archive.tracked import tracked
 from hydra.api.ctx import Ctx
 from hydra.api.errors import ApiError, from_exception
 
@@ -64,20 +60,6 @@ class Plan:
 
 
 _active = threading.local()                    # .roots: archives with an apply running on this thread
-
-
-class _NoStep(Exception):
-    """Passed to `history.hold.__exit__` so it takes no step: the pipeline takes it itself."""
-
-
-@contextlib.contextmanager
-def _inner_steps_held(root, message: str, who: str):
-    h = history.hold(root, message, who)
-    h.__enter__()
-    try:
-        yield
-    finally:
-        h.__exit__(_NoStep, _NoStep(), None)
 
 
 def jsonable(x):
@@ -152,10 +134,10 @@ def _apply(op, ctx: Ctx, args) -> dict:
         raise ApiError("not_found", f"no archive at {root}", "pass the archive folder")
     key = str(root.resolve())
     roots = _active.__dict__.setdefault("roots", [])
-    if key in roots:                                       # inside another operation's apply: it steps for both
+    if key in roots:                                       # inside another operation's apply
         plan = _plan(op, ctx, args)
         try:
-            return {"applied": True, "step": None, "nested": True, "result": _dump(op.result, plan.apply())}
+            return {"applied": True, "nested": True, "result": _dump(op.result, plan.apply())}
         except Exception as e:
             raise _api(e)
     try:
@@ -164,11 +146,9 @@ def _apply(op, ctx: Ctx, args) -> dict:
             before = _backup(root)
             roots.append(key)
             try:
-                with _inner_steps_held(root, plan.message, ctx.actor):
-                    out = plan.apply()
+                out = plan.apply()
                 result = _dump(op.result, out)
                 changed = _changed(root, before)
-                step = _step(ctx, plan.message) if changed else None
             except BaseException as e:
                 unrestored = _rollback(root, before)
                 if not isinstance(e, Exception):
@@ -188,23 +168,23 @@ def _apply(op, ctx: Ctx, args) -> dict:
             ctx.rebuild()
         except Exception:
             rebuild = "failed"
-    event = {"kind": "write", "op": op.name, "actor": ctx.actor, "run": ctx.run, "task": ctx.task, "step": step,
+    event = {"kind": "write", "op": op.name, "actor": ctx.actor, "run": ctx.run, "task": ctx.task,
              "changed": changed, "at": ctx.now()}
-    return {"applied": True, "step": step, "changed": changed, "result": result, "rebuild": rebuild, "event": event}
+    return {"applied": True, "changed": changed, "result": result, "rebuild": rebuild, "event": event}
 
 
 # ---- the authored files: aside, compared, put back -----------------------------------------------------------------
 
 def _backup(root: Path) -> dict[str, tuple]:
     out = {}
-    for rel, f in history.tracked(root).items():
+    for rel, f in tracked(root).items():
         st = f.stat()
         out[rel] = (st.st_size, st.st_mtime_ns, f.read_bytes())
     return out
 
 
 def _changed(root: Path, before: dict) -> list[str]:
-    now = history.tracked(root)
+    now = tracked(root)
     out = [rel for rel in before if rel not in now]
     for rel, f in now.items():
         old = before.get(rel)
@@ -220,7 +200,7 @@ def _changed(root: Path, before: dict) -> list[str]:
 def _rollback(root: Path, before: dict) -> list[str]:
     """Put the authored files back as `before` had them. -> the paths that could not be."""
     bad = []
-    for rel, f in history.tracked(root).items():
+    for rel, f in tracked(root).items():
         if rel not in before:
             try:
                 f.unlink()
@@ -234,12 +214,3 @@ def _rollback(root: Path, before: dict) -> list[str]:
         except OSError:
             bad.append(rel)
     return bad
-
-
-def _step(ctx: Ctx, message: str) -> str | None:
-    if not history.enabled(ctx.root) or history.held():
-        return None                                  # a caller's `history.hold` takes the one step for all its writes
-    where = ", ".join(f"{k} {v}" for k, v in (("run", ctx.run), ("task", ctx.task)) if v)
-    text = f"{message} ({where})" if where else message
-    when = ctx.clock().astimezone(timezone.utc).isoformat(timespec="seconds")           # as history writes it
-    return history.snapshot(ctx.root, text, who=ctx.actor, auto=True, now=when)

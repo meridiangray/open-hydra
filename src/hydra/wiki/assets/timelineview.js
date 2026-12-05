@@ -323,13 +323,14 @@ function toggle(i) {
     draw();
     keepIn();
 }
+let drawnRec = new Map();      /* each lane item as last given to the DataSet, as text: draw() changes only what differs, so a click never redraws every icon (B366) */
 function draw() {
     const shown = D.items.filter(i => side.shows(i.b) && !(evShut && i.g === 'events'));
-    items.clear();
+    const oldForm = new Map(form), oldIcons = new Map(icons);
     const out = [];
     /* the Events group: the pill lane on top (ranges, stacked by vis-timeline) and three icon rows under it (points, and the
        ranges too short to read as a pill at this zoom, which become icons; see adapt), packed at each zoom (iconRows) */
-    form.clear(); icons.clear(); geo = {};
+    form.clear(); icons.clear();
     for (const i of shown) {
         const top = i.g === 'events', ev = top && topLike(i);
         const point = ['start', 'end', 'point', 'event'].includes(i.m) || (i.s === i.e && !i.open), band = top && !point;
@@ -366,7 +367,14 @@ function draw() {
         if (i && i.s !== i.e) out.push({id: 'band:' + key, type: 'background', start: i.s, end: i.e, className: 'tl-band', style: `--k:${colour(i.k)}`,
             content: `<span>${esc(i.k === 'life' ? i.t : (N[i.b]?.t ? N[i.b].t + ': ' : '') + text(i))}</span>`});
     }
-    items.add(out);
+    const now = new Map(out.map(r => [r.id, JSON.stringify(r)]));
+    for (const [id, s] of now) if (drawnRec.get(id) === s) {      /* unchanged: it keeps its element and the pill or row adapt() gave it */
+        if (oldForm.has(id)) form.set(id, oldForm.get(id));
+        if (oldIcons.has(id)) icons.set(id, oldIcons.get(id));
+    }
+    items.remove([...drawnRec.keys()].filter(id => !now.has(id)));
+    items.update(out.filter(r => drawnRec.get(r.id) !== now.get(r.id)));
+    drawnRec = now;
     adapt();
     stage.dispatchEvent(new Event('tl-drawn'));         /* the strip above follows the rail's filters */
 }
@@ -476,7 +484,7 @@ tl.on('click', p => {
         try { hydraPrefs.set(evKey, evShut ? 'shut' : ''); } catch {}
         groups.update({id: 'events', content: `<span data-g="">${caret({events: true})}Events</span>`});
         draw();
-        setTimeout(() => { tl.redraw(); trim(); }, 30);
+        setTimeout(() => { tl.redraw(); }, 30);
     } else if (p.what === 'group-label') {
         const g = D.groups.find(x => x.id === p.group);
         if (g?.b) { e.ctrlKey || e.metaKey ? window.open(page(g.b), '_blank') : entry(g.b); }
@@ -502,18 +510,6 @@ const fit = () => D.from != null || D.to != null
 $('tl-fit').onclick = () => { D.from = D.to = null; tl.fit(); };
 $('tl-in').onclick = () => tl.zoomIn(.5);
 $('tl-out').onclick = () => tl.zoomOut(.5);
-/* B143: with Events folded the lanes end above the stage's bottom; the stage is then cut to the last lane, so it rests on the edge */
-function trim() {
-    const labels = [...stage.querySelectorAll('.vis-panel.vis-left .vis-label')], box = stage.getBoundingClientRect();
-    const last = labels.at(-1)?.getBoundingClientRect();
-    if (!stage.style.height) stage.dataset.full = stage.offsetHeight;      // the height the column gives it, kept while it is cut
-    const need = evShut && last && last.bottom > box.top && stage.querySelector('.vis-time-axis') ? Math.ceil(last.bottom - box.top) + 1 : 0;
-    const want = need > 200 && need < +stage.dataset.full - 4 ? need : 0;
-    if (want ? Math.abs(stage.offsetHeight - want) > 2 : stage.style.height) {
-        stage.style.height = want ? want + 'px' : ''; stage.style.flex = want ? 'none' : '';
-        tl.redraw();
-    }
-}
 /* B160: with Events open the last icon row rests inside the stage: when the lanes run past its foot, each lane gives up its share of the
    overrun (never below LANE_MIN), and gets it back when there is room again. */
 const LANE_MIN = 1.7;
@@ -533,7 +529,6 @@ function fitLanes() {
 }
 let keep;
 tl.on('changed', fitLanes);
-tl.on('changed', trim);
 tl.on('changed', keepIn);
 tl.on('rangechange', adapt);                 /* B158: the pills and the icon rows follow the zoom as it moves, before vis-timeline redraws */
 tl.on('rangechanged', adapt);
@@ -548,5 +543,5 @@ tl.on('rangechanged', p => {
 });
 if (D.items.length) fit();
 const want = D.from != null || D.to != null || !!D.span;      // the address's window: set again once the chart has its size, or the first redraw refits it
-setTimeout(() => { tl.redraw(); tl.setOptions(CLUSTER); if (want && D.items.length) fit(); keepIn(); trim(); }, 50);
+setTimeout(() => { tl.redraw(); tl.setOptions(CLUSTER); if (want && D.items.length) fit(); keepIn(); }, 50);
 })();

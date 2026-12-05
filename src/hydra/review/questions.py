@@ -22,7 +22,7 @@ file, so what was asked and what was said can be read later.
         dismissed: {by: person, at: "..."}                                                  # or once dismissed
 
 Writes go through `hydra.api.questions` (operations `ask_person` and `answer_question`: a preview, then a confirm
-under the write lock, one history step). This module only reads, makes and changes the document."""
+under the write lock). This module only reads, makes and changes the document."""
 from __future__ import annotations
 
 import hashlib

@@ -1,13 +1,13 @@
 """api.py — asking Wikidata: items and properties, cached on disk.
 
-    fetch(qids, cache)       -> {Q: item}: the items asked for, then every item their claims point at
-    describe(pids, cache)    -> {P: {label, description, datatype, formatter}}
+    fetch(qids, folder)      -> {Q: item}: the items asked for, then every item their claims point at
+    describe(pids, folder)   -> {P: {label, description, datatype, formatter}}
     search(text, limit)      -> [{qid, label, description}]: items for a name (asks the net)
     wikipedia(title)         -> {title, description, extract, url}: the article's summary (asks the net)
     label(item)              -> the English label
 
-Answers are kept one file each under `<cache>/items/` and `<cache>/props/`, so a second run asks
-nothing. `wbgetentities` takes 50 ids at a time; 40 are sent."""
+Answers are kept one file each in the folder given (an archive's `.hydra/upstream/wikidata` for items and
+`.hydra/upstream/wikidata-property` for properties: archive/upstream.py), so a second run asks nothing. `wbgetentities` takes 50 ids at a time; 40 are sent."""
 from __future__ import annotations
 
 import json
@@ -75,9 +75,9 @@ def _linked(item) -> set[str]:
     return out
 
 
-def fetch(qids, cache, refs: bool = True) -> dict[str, dict]:
+def fetch(qids, folder, refs: bool = True) -> dict[str, dict]:
     """{Q: item} for the items asked for and, with refs, every item their claims point at."""
-    items_dir = Path(cache) / "items"
+    items_dir = Path(folder)
     ask = lambda batch: _entities(batch, "labels|aliases|descriptions|claims")
     out = _cached(items_dir, list(qids), ask)
     if refs:
@@ -86,7 +86,7 @@ def fetch(qids, cache, refs: bool = True) -> dict[str, dict]:
     return out
 
 
-def describe(pids, cache) -> dict[str, dict]:
+def describe(pids, folder) -> dict[str, dict]:
     """{P: {label, description, datatype, formatter}}. `formatter` is the property's URL pattern
     (`https://viaf.org/viaf/$1`) when it is an identifier, else ''."""
     def ask(batch):
@@ -97,7 +97,7 @@ def describe(pids, cache) -> dict[str, dict]:
             out[pid] = {"label": label(e), "datatype": e.get("datatype", ""), "formatter": fmt[0] if fmt else "",
                         "description": ((e.get("descriptions") or {}).get("en") or {}).get("value", "")}
         return out
-    return _cached(Path(cache) / "props", list(pids), ask)
+    return _cached(Path(folder), list(pids), ask)
 
 
 def search(text: str, limit: int = 5) -> list[dict]:

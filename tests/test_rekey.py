@@ -1,7 +1,7 @@
 """Follow on read, rekey on write, anchors (format-upgrade S4; hid-coherence-audit §7 steps 5, 6 and 7).
 
 A merge, a split or a redirect never orphans what is kept under an H: readers gather a merged entry's stores through
-`universe/redirects`, `entities.rekey` moves them (previewed, one history step), the archive's Same answer and
+`universe/redirects`, `entities.rekey` moves them (previewed), the archive's Same answer and
 `universe merge` call it, a prefix rename moves `end-` and `date-` decisions, and an H-table row's `not` and
 `upstream` pins hold through any of its live members."""
 import hashlib
@@ -10,7 +10,6 @@ import json
 import pytest
 
 from hydra.archive import layout, resources
-from hydra.archive.history import store as history
 from hydra.build import run as hbuild
 from hydra.checks import lint
 from hydra.cli import collections as hcoll
@@ -47,7 +46,7 @@ def files(root) -> dict:
     out = {}
     for d in (root / layout.INTERNAL, root / layout.UNIVERSE_DIR):
         for f in sorted(d.rglob("*")):
-            if f.is_file() and layout.HISTORY_DIR not in f.relative_to(root).as_posix():
+            if f.is_file():
                 out[f.relative_to(root).as_posix()] = hashlib.sha256(f.read_bytes()).hexdigest()
     return out
 
@@ -105,15 +104,14 @@ def test_rekey_preview_confirm_one_step(two):
     said = [i for i in lint.store_issues(root) if i["code"] == "stores.merged-body"]
     assert len(said) == 1 and f"H-{gone}" in said[0]["message"]
 
-    before, steps = files(root), len(history.log(root))
+    before = files(root)
     plan = entities.rekey(root, gone, keep)                                     # the preview writes nothing
-    assert files(root) == before and len(history.log(root)) == steps
+    assert files(root) == before
     assert {m.use.store for m in plan} >= {"articles", "enrich", "hdn", "geo-H", "sug", "favorites"}
     assert {m.how for m in plan if m.use.store in ("articles", "enrich", "favorites")} == {"join", "rewrite"}
     assert all(m.line() for m in plan)
 
     assert entities.rekey(root, f"H-{gone}", f"H-c0-{keep}", confirm=True, by="test") == plan
-    assert len(history.log(root)) == steps + 1                                  # one history step
     assert [u for u in entities.uses(root) if u.body == gone] == []
     assert not articles.path(root, gone).is_file() and not enrichlog.path(root, gone).is_file()
     stores_read_on(root, keep, rows, aid if keep == a else None, va if keep == a else mf)
@@ -135,9 +133,7 @@ def test_body_stores_follow_merge(two):
     aid = next(iter(archetypes.definitions(root)), None)
     rows = [keep_on(root, a, "A", va, aid), keep_on(root, b, "B", mf, aid)]
     key = next(k for k, r in resources.review_rows(root).items() if r.get("rel") == "sameAs")
-    steps = len(history.log(root))
     decide.answer(root, key, "confirm")
-    assert len(history.log(root)) == steps + 1                                  # the answer and the moves: one step
     (keep,) = live(root, "Ann Lee")
     gone = b if keep == a else a
     assert next(r for r in canon(root) if r["body"] == gone)["redirect"] == keep

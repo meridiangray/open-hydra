@@ -128,7 +128,7 @@ def test_a_mark_names_its_rank_in_its_hover_and_aria_label_only(root, monkeypatc
 def test_every_theme_carries_the_scale_light_and_dark():
     for name in ("shore", "dune", "tide"):
         css = themes.theme_vars(name) + themes.theme_vars(name, mode="dark")
-        assert all(f"--rarity-{i}:" in css for i in range(1, 7)) and "--rarity-5:#d49a12" in css and "--rarity-5:#f0be3c" in css
+        assert all(f"--rarity-{i}:" in css for i in range(1, 7)) and "--rarity-5:var(--gold)" in css and "--gold:#b8892b" in css and "--gold:#d9a93f" in css
     assert "--rarity-6:#d4702a" in themes.theme_vars("light")                           # a light-only theme still has the scale
     assert "--rarity-3:#6a9be0" in themes.theme_vars("dune", {"dark": {"bg": "#000"}}, "dark")
 

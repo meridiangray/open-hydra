@@ -281,13 +281,6 @@ def test_assign_drop_removes_the_values_and_lists_them_first(archive, cat):
         props.assign_field(archive, "shoeSize", "Person", "drop")
 
 
-def test_an_assign_is_one_history_step(archive, cat):
-    from hydra.archive.history import store as history
-    before = len(history.log(archive))
-    props.assign_field(archive, "shoeSize", "Person", "drop", confirm=True)
-    assert len(history.log(archive)) <= before + 1
-
-
 # ---- the CLI guide serves contexts ---------------------------------------------------------------------------------------
 
 def test_the_cli_guide_reads_a_context():

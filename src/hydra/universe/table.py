@@ -34,7 +34,7 @@ import json
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from hydra.archive import layout
+from hydra.archive import io, layout, writelock
 from hydra.build import gencache
 from hydra.universe import hid
 
@@ -66,15 +66,15 @@ def save(root, rows: dict, why: dict | None = None) -> None:
     """Write the H-table, and append a log row for each row this changes. `why`: {body: (verb, other body or None)}
     for the rows whose change the writer names (a merge's survivor, both sides of a reject or a split)."""
     p = Path(root) / layout.CANON
-    before = {b: _written(b, r) for b, r in load(root).items()}
-    after = {b: _written(b, r) for b, r in rows.items()}
-    out = [json.dumps(after[b], ensure_ascii=False)
-           for b, _ in sorted(rows.items(), key=lambda kv: (kv[1].get("seq", 0), kv[0]))]
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("".join(l + "\n" for l in out), encoding="utf-8")
-    _append(root, [_entry(b, before.get(b), after.get(b), (why or {}).get(b))
-                   for b in sorted(set(before) | set(after)) if before.get(b) != after.get(b)])
-    gencache.touch(root)                  # a live wiki's next look at the H-table, in this request too, sees the write
+    with writelock.hold(root):            # a writer holds it across load and save (review does); this one covers the rest
+        before = {b: _written(b, r) for b, r in load(root).items()}
+        after = {b: _written(b, r) for b, r in rows.items()}
+        out = [json.dumps(after[b], ensure_ascii=False)
+               for b, _ in sorted(rows.items(), key=lambda kv: (kv[1].get("seq", 0), kv[0]))]
+        io.write_atomic(p, "".join(l + "\n" for l in out))
+        _append(root, [_entry(b, before.get(b), after.get(b), (why or {}).get(b))
+                       for b in sorted(set(before) | set(after)) if before.get(b) != after.get(b)])
+    gencache.touch(root)                # a live wiki's next look at the H-table, in this request too, sees the write
 
 
 # ---- the H change log ------------------------------------------------------------------------------------------------

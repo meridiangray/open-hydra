@@ -10,7 +10,7 @@ archives with one folder name do not share a folder. A line is {at, who: me|repl
     append(root, entity, msg)          -> the session id (the entity's latest session, or a new one)
     current(root, entity)              -> (session id | None, [messages])
     close(root, entity)                -> ends the entity's session (Clear): the file stays, the next append starts another
-    attach(root, entity)               -> the archive path written, as one history step
+    attach(root, entity)               -> the archive path written
     attached(root, entity)             -> [(session id, [messages])] the archive holds for that entity
 """
 from __future__ import annotations
@@ -23,7 +23,6 @@ from pathlib import Path
 
 from hydra.machine import userdirs
 from hydra.archive import layout
-from hydra.archive.history import store as history
 from hydra.records import keeping
 from hydra.universe import redirects
 
@@ -124,18 +123,17 @@ def append(root, entity, msg: dict) -> str:
 
 
 def attach(root, entity, who: str | None = None) -> str:
-    """Copy the entity's current session into the archive, one history step. Plain JSONL, a copy: later messages
+    """Copy the entity's current session into the archive. Plain JSONL, a copy: later messages
     stay on this machine until it is attached again."""
     sid, msgs = current(root, entity)
     if not sid or not msgs:
         raise ChatError("There is no chat to attach yet.")
     rel = f"{layout.INTERNAL}/{SUB}/{sid}.jsonl"
-    with history.hold(root, "Attach chat", who=who):
-        if _thread(entity) != ARCHIVE_THREAD:
-            keeping.keep(root, _thread(entity), by="chat")    # the archive keeps it under the entry's body: published first
-        dest = Path(root) / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text("".join(json.dumps(m, ensure_ascii=False) + "\n" for m in msgs), encoding="utf-8")
+    if _thread(entity) != ARCHIVE_THREAD:
+        keeping.keep(root, _thread(entity), by="chat")    # the archive keeps it under the entry's body: published first
+    dest = Path(root) / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text("".join(json.dumps(m, ensure_ascii=False) + "\n" for m in msgs), encoding="utf-8")
     return rel
 
 

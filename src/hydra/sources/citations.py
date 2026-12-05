@@ -29,7 +29,7 @@ import re
 from pathlib import Path
 
 from hydra.schema import loader as schema
-from hydra.archive import layout, resources
+from hydra.archive import layout, recordindex, resources
 
 PATH = f"{layout.SOURCES_DIR}/citations.jsonl"
 DETAILS = ("pages", "pdfPages", "locator", "quote")
@@ -75,14 +75,11 @@ def where(detail: dict) -> str:
 
 
 def _known(root: Path) -> tuple[dict[str, str], dict[str, str]]:
-    """The last build's records {id: schema}, and its source documents {id or local id: id}."""
+    """The archive's records {id: schema} (the record index), and its source documents {id or local id: id}."""
     if not (root / layout.CLAIMS_JSONL).is_file():
         raise ValueError(f"{root} has no build; build the archive first")
-    schema.load(root=root)                                # is_a reads this archive's types
-    records: dict[str, str] = {}
-    for c in resources.read_jsonl_kept(root / layout.CLAIMS_JSONL):
-        if c.get("record"):
-            records.setdefault(c["record"], c.get("schema") or "")
+    schema.ensure_for(root)                              # is_a reads this archive's types
+    records = {r["id"]: r["schema"] for r in recordindex.index(root).rows}
     docs: dict[str, str] = {}
     for rid, s in records.items():
         if s and schema.is_a(s, "Document"):
@@ -143,4 +140,13 @@ def add(root, rows) -> list[dict]:
     with p.open("a", encoding="utf-8") as f:
         for row in out:
             f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+    cited(root, out)
     return out
+
+
+def cited(root: Path, rows) -> None:
+    """Citations were just written: the record index gives the notes of the cited records their pages."""
+    ix = recordindex.index(root)
+    for name in dict.fromkeys(ix.home(r["record"]) for r in rows):
+        if name:
+            recordindex.update(root, name)

@@ -45,7 +45,7 @@ Match comes first. Compare, Lead and Portrait need what Match fixes.
 
 - Hide, delete and purge are the person's call: preview, show it, confirm only with a yes. They are not in any task's `authorized` list.
 - Hide by the apply's id, not by its value: the same value can come from two sources.
-- All of them undo with `history_restore`.
+- Each is a change in the archive's git history (`history_log`).
 
 ## 6. Why the H stays
 

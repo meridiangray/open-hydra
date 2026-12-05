@@ -1,5 +1,5 @@
 """collectioncopy.py: one collection of an archive copied into another archive (Apollo: a collection dragged onto an
-archive). The source archive is only read; the target takes one history step.
+archive). The source archive is only read; the target is written under its lock.
 
     copy(src, name, dst, confirm=False, who=None) -> dict      a preview (writes nothing) unless `confirm`
 
@@ -35,7 +35,6 @@ from pathlib import Path
 from hydra.api import mint
 from hydra.api.sources import SOURCE_FILES, load_records, source_entries
 from hydra.archive import collections_io, layout, manifest, resources, writelock
-from hydra.archive.history import store as history
 from hydra.build import run as build
 from hydra.records.collectionops import OpError, prefix_of
 from hydra.schema import keys as hkeys
@@ -331,13 +330,13 @@ def copy(src, name: str, dst, confirm: bool = False, who: str | None = None) -> 
         return {**out, "changed": False, "next": "nothing to copy: the target holds every record already"}
     try:
         with writelock.hold(dst, holder=f"collection copy {name}"):
-            snap = _write(src, dst, p, target, who)
+            _write(src, dst, p, target)
     except writelock.Busy as e:
         raise OpError("busy", e.payload.get("why") or str(e), e.payload.get("do") or "try again in a moment") from None
-    return {**out, "changed": True, "snapshot": snap, "undo": f"history_restore {snap[:12]}~1" if snap else None}
+    return {**out, "changed": True}
 
 
-def _write(src: Path, dst: Path, p: dict, target: str, who: str | None) -> str | None:
+def _write(src: Path, dst: Path, p: dict, target: str) -> None:
     tprefix = prefix_of(dst, target)
     sprefix = prefix_of(dst, layout.SOURCE_COLLECTION + target)
     records = [_rewrite(p, c, r) for c, r in p["copying"]]
@@ -381,9 +380,7 @@ def _write(src: Path, dst: Path, p: dict, target: str, who: str | None) -> str |
         if p["entry"]:
             manifest.set_collection(dst, target, **p["entry"])
         if entries:
-            entry_file.parent.mkdir(parents=True, exist_ok=True)
-            entry_file.write_text(json.dumps([*load_records(entry_file), *entries], indent=1, ensure_ascii=False) + "\n",
-                                  encoding="utf-8")
+            collections_io.write(entry_file, [*load_records(entry_file), *entries], False)
         for a, b in [*files, *notes]:
             b.parent.mkdir(parents=True, exist_ok=True)
             b.write_bytes(a.read_bytes())
@@ -391,6 +388,7 @@ def _write(src: Path, dst: Path, p: dict, target: str, who: str | None) -> str |
             cite_file.parent.mkdir(parents=True, exist_ok=True)
             with cite_file.open("a", encoding="utf-8") as fh:
                 fh.write("".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows))
+            citations.cited(dst, rows)                               # the pages the new citations give its notes
         _rebuild(dst)
         if rows:
             _, bad = citations.check(dst, [{"record": r["record"], "source": r["source"].split("~p", 1)[0]} for r in rows])
@@ -398,11 +396,7 @@ def _write(src: Path, dst: Path, p: dict, target: str, who: str | None) -> str |
                 raise OpError("citations do not resolve", bad[0], "nothing was changed; check the target with `check`")
     except BaseException as e:
         for f, data in keep.items():
-            if data is None:
-                f.unlink(missing_ok=True)
-            else:
-                f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_bytes(data)
+            collections_io.restore(f, data)
         try:
             _rebuild(dst)
         except Exception:
@@ -410,9 +404,6 @@ def _write(src: Path, dst: Path, p: dict, target: str, who: str | None) -> str |
         if isinstance(e, (OpError, KeyboardInterrupt)):
             raise
         raise OpError("failed", f"{e}", "nothing was changed; check the target with `check`") from None
-    n = len(records)
-    return history.auto(dst, f"collection copy {p['name']} from {manifest.read(src).get('name') or src.name} "
-                             f"as {target}: {n} record{'s' if n != 1 else ''}", who=who)
 
 
 def _kept_full(dst: Path, sid: str) -> str:

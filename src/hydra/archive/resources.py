@@ -69,8 +69,8 @@ def _readable(root, older: bool = False) -> Path:
                          f"{layout.FORMAT_VERSION}. Upgrade hydra to open it")
     if got is not None and got < layout.FORMAT_VERSION and not older:
         raise SystemExit(f"hydra: {root} is archive format {got}; this hydra reads format {layout.FORMAT_VERSION}. "
-                         f"Run: hydra-ctl upgrade {root}  (it shows what changes, then --confirm makes it one "
-                         f"history step and builds it again)")
+                         f"Run: hydra-ctl upgrade {root}  (it shows what changes, then --confirm makes it "
+                         f"and builds it again)")
     return Path(root)
 
 

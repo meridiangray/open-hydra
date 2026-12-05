@@ -5,6 +5,7 @@
 #            derived    rebuilt by a command; never written by hand
 #            media      pictures and captured documents; named, not parsed
 #            schema     the vendored schema, published as `schema/` and `archive/` of open-hydra-schema
+#            versioncontrol  git's own files (`.git/`, `.gitignore`, `.gitattributes`): written by version control, not archive data
 #   parse    how a file is read before it is checked: yaml, json, jsonl, records (a JSON array or JSON lines),
 #            front-matter (the YAML between the first two `---` lines), none
 #   schema   the JSON Schema in this folder that every parsed document (or every row) must satisfy; null: the file is
@@ -19,6 +20,9 @@ files:
   - {path: hydra-pack.json, kind: derived, parse: json, schema: pack.schema.yaml, note: only inside a .hydra pack}
   - {path: "collections/*.json", kind: authored, parse: records, schema: record.schema.yaml}
   - {path: "**/.gitkeep", kind: authored, parse: none, schema: null, note: keeps an empty folder}
+  - {path: ".git/**", kind: versioncontrol, parse: none, schema: null, note: the git repository of a lane archive}
+  - {path: ".gitignore", kind: versioncontrol, parse: none, schema: null, note: "written by hydra from archive/layout.py (vcs.py)"}
+  - {path: ".gitattributes", kind: versioncontrol, parse: none, schema: null, note: "written by hydra (vcs.py): no line-ending conversion"}
 
   - {path: ".hydra/LICENSE-template.txt", kind: authored, parse: none, schema: null}
   - {path: ".hydra/rules/*.yaml", kind: authored, parse: yaml, schema: null, status: unspecified,
@@ -38,6 +42,7 @@ files:
   - {path: ".hydra/review/links.json", kind: authored, parse: json, schema: null, note: "what each Links sweep did, by task: its collections, the suggestions it applied and the questions it asked, so `left` can count what is unhandled (enrich/links.py)"}
   - {path: ".hydra/review-evidence.yaml", kind: authored, parse: yaml, schema: null, note: "the quote and source an answered Review question rests on, by verdict key: `{quote, source}` (api/answers.py); the verdicts file keeps only the verdict"}
   - {path: ".hydra/rarity.yaml", kind: authored, parse: yaml, schema: null, note: "how out of the ordinary an entity or claim is, apart from medals: `{H id or record id: {level 1-6, by agent|person, run, reason, pages}}`; a person's value outranks an agent's (rarity/layer.py)"}
+  - {path: ".hydra/clusters.yaml", kind: authored, parse: yaml, schema: null, note: "judged groupings of records that belong together, never entities: `{clu-<body>: {label, members, anchor, basis, by agent|person, run, stale}}`; pages come from the members' citations; a person's cluster outranks an agent's (clusters/layer.py)"}
   - {path: ".hydra/reminted.json", kind: authored, parse: json, schema: null, note: "the record ids the upgrade's re-mint step moved: `{prefix, ids: {old id: minted id}}`, so an old id (a page-flow run's working id) still finds its record (archive/upgrade.py)"}
   - {path: ".hydra/upgraded.json", kind: authored, parse: json, schema: null, note: "what each `hydra-ctl upgrade` to a format moved: `{<format>: {at, media, keys, files, logged}}` (archive/upgrade.py)"}
   - {path: ".hydra/review/suggest-dismissed.yaml", kind: authored, parse: yaml, schema: null, note: "which Review decisions the Suggestions box's Dismiss made, so its Reset undoes only those (hydra/suggest.py)"}
@@ -54,6 +59,7 @@ files:
   - {path: ".hydra/articles/*.md", kind: authored, parse: front-matter, schema: article.schema.yaml}
   - {path: ".hydra/notes/*.md", kind: authored, parse: none, schema: null, note: "what an agent wrote about a source for the next one: who is who, the story so far, open threads, pages covered; one file per source id (records/sourcenote.py)"}
   - {path: ".hydra/packages/lock.yaml", kind: authored, parse: yaml, schema: packages-lock.schema.yaml}
+  - {path: ".hydra/upstream/*/*.json", kind: authored, parse: json, schema: null, note: "what an outside place or item said when an entry took it: a register place with its chain and outline, a Wikidata item, a Wikipedia article; one file per key, read by every page instead of the machine's register or the network (archive/upstream.py)"}
   - {path: ".hydra/enrich/*.jsonl", kind: authored, parse: jsonl, schema: null, note: "the enrichment ledger: what Enrich wrote into each entry (enrichlog.py)"}
   - {path: ".hydra/mcp.yaml", kind: authored, parse: yaml, schema: null, note: "which tools a hydra-mcp client sees in this archive, layered over the machine-wide mcp.yaml: toolsets, tools {on, off}, locked (hydra_mcp/config.py)"}
   - {path: ".hydra/write.lock", kind: derived, parse: none, schema: null, note: "runtime: names the process now writing; never kept, snapshotted or packed"}

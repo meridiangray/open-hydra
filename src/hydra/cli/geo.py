@@ -31,7 +31,7 @@
 
 An entity is named by its H, a key (wikidata:Q…, osm:way/…), a record id or its title. Points are
 LON,LAT (GeoJSON order). `site` and `primary` show what they would write; --confirm writes it,
-rebuilds, and takes a history snapshot. The places and roles: .hydra/rules/geo.yaml; an archive
+and rebuilds. The places and roles: .hydra/rules/geo.yaml; an archive
 made before geo gets its schema with `hydra-ctl defaults restore geo`.
 
 The basemap (hydra/geo/basemap.py) is one per machine, shared by every archive: Protomaps vector tiles,

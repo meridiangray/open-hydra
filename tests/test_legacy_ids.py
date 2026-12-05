@@ -9,7 +9,7 @@ from _template import copy_template  # noqa: E402
 from hydra import cli  # noqa: E402
 from hydra.api import mint  # noqa: E402
 from hydra.archive import layout, resources, upgrade, writelock  # noqa: E402
-from hydra.archive.history import store as history  # noqa: E402
+from hydra.archive import vcs, vcsread  # noqa: E402
 from hydra.build import run as build  # noqa: E402
 from hydra.review import ids  # noqa: E402
 
@@ -50,6 +50,7 @@ def archive(tmp_path):
     cite.parent.mkdir(parents=True, exist_ok=True)
     cite.write_text(json.dumps({"record": f"{tag}:{OLD}", "source": "doc-x", "quote": "posit-cccccccccc stays"}) + "\n",
                     encoding="utf-8")
+    vcs.init(root)
     return root, tag, row
 
 
@@ -60,7 +61,7 @@ def test_the_upgrade_previews_then_rekeys_records_references_decisions_and_citat
     said = capsys.readouterr().out
     assert "'sit-' -> 'geo-'" in said and "2 record(s)" in said and "1 also written under the new id" in said
     assert (root / "collections" / "geo.json").read_bytes() == before                 # a preview changes nothing
-    steps = len(history.log(root)) if history.head(root)[1] else 0
+    steps = len(vcsread.log(root))
 
     assert upgrade.run(root, True) == 0
     recs = json.loads((root / "collections" / "geo.json").read_text(encoding="utf-8"))
@@ -71,7 +72,7 @@ def test_the_upgrade_previews_then_rekeys_records_references_decisions_and_citat
     assert (root / layout.VERDICTS).read_text(encoding="utf-8").startswith("# decisions\n")   # comments stay
     cite = json.loads((root / layout.SOURCES_DIR / "citations.jsonl").read_text(encoding="utf-8"))
     assert cite["record"] == f"{tag}:geo-cccccccccc" and cite["quote"] == "posit-cccccccccc stays"
-    assert len(history.log(root)) == steps + 1
+    assert len(vcsread.log(root)) == steps + 1
 
     build.build_archive(root)
     rows = resources.review_rows(root)

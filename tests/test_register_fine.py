@@ -111,6 +111,7 @@ def test_a_place_known_by_key_is_drawn_by_the_registers_outline(home, tmp_path):
     root = make(tmp_path, [P("north", "Place", name="North", upstream="iso3166:WL-01"),
                            P("town", "Place", name="Westville", upstream="geonames:1"),
                            P("co", "Company", name="Acme")])
+    register.store().keep(root, ["iso3166:WL-01", "geonames:1"])        # what binding the Places kept beside them
     m = query.load(root)
     north = m.resolve("North", "place")
     assert m.rows[north]["own"]["via"] == "register" and m.rows[north]["own"]["key"] == "iso3166:WL-01"

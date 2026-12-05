@@ -398,7 +398,7 @@ def test_every_loader_that_names_its_keys_is_checked():
     from hydra.archive import layout
     from hydra.checks import lint
     rels = [rel for rel, _ in lint.RULE_KEYS]
-    assert len(rels) == len(set(rels)) and all(r.startswith(".hydra/rules/") or r == layout.RARITY for r in rels)
+    assert len(rels) == len(set(rels)) and all(r.startswith(".hydra/rules/") or r in (layout.RARITY, layout.CLUSTERS) for r in rels)
     assert all(spec.lookup(r) for r in rels)
 
 

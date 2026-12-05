@@ -167,7 +167,7 @@ def test_a_new_code_is_written_into_the_archive_s_layer_keeping_its_comments(tmp
 
 def test_upgrade_moves_old_extension_codes_into_the_layer_previewed_first(tmp_path, capsys):
     from hydra.archive import upgrade
-    from hydra.archive.history import store as history
+    from hydra.archive import vcsread
     from hydra.cli import init as hinit
     root = hinit.create(tmp_path / "a", name="a", prefix="a")
     ext = _legacy(root, "Person", "nickname", "P1449", "Company:\n  properties:\n    motto: {label: Motto, type: string, wikidata: P1451}\n")
@@ -175,7 +175,7 @@ def test_upgrade_moves_old_extension_codes_into_the_layer_previewed_first(tmp_pa
     schema.load(root=root)
     codes = {(p, s): wdprops.code(p, s, root) for s in ("Person", "Company") for p in schema.resolve(s)["props"]}
     assert codes[("nickname", "Person")] is None                                 # not read until it moves
-    steps = len(history.log(root)) if history.head(root)[1] else 0
+    steps = len(vcsread.log(root, "HEAD", 500))
     assert upgrade.run(root, False) == 0
     said = capsys.readouterr().out
     assert "2 Wikidata code(s) (Person.nickname P1449, Company.motto P1451) move to .hydra/schema/wikidata/properties.yaml" in said
@@ -188,8 +188,8 @@ def test_upgrade_moves_old_extension_codes_into_the_layer_previewed_first(tmp_pa
     schema.load(root=root)
     assert {(p, s): wdprops.code(p, s, root) for s in ("Person", "Company") for p in schema.resolve(s)["props"]} == {
         **codes, ("nickname", "Person"): "P1449", ("motto", "Company"): "P1451"}
-    snaps = history.log(root)
-    assert len(snaps) == steps + 1 and snaps[0]["message"] == "Move Wikidata codes to the layer"
+    snaps = vcsread.log(root, "HEAD", 500)                                     # the edits first, then the move
+    assert len(snaps) == steps + 2 and [s["subject"] for s in snaps[:2]] == ["Move Wikidata codes to the layer", "Edits before upgrade"]
     assert upgrade.run(root, True) == 0 and "nothing to do" in capsys.readouterr().out
 
 

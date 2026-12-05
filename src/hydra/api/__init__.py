@@ -15,7 +15,7 @@
 - `ctx.py`: Ctx (root, actor, run, task, confirm, clock, rebuild).
 - `errors.py`: ApiError(code, message, hint) and `from_exception` for today's exceptions.
 - `registry.py`: `@operation`, `all()`, `get(name)`, `for_toolsets(sets)`.
-- `pipeline.py`: preview / confirm -> lock -> apply -> one history step -> rebuild request, with rollback (its
+- `pipeline.py`: preview / confirm -> lock -> apply -> rebuild request, with rollback (its
   docstring says how the preview and the apply are split).
 - `mcp.py`, `cli.py`, `http.py`: the MCP tool specs, `hydra-ctl` subcommands and wiki routes from the registry.
 - I2b, moved from hydra-mcp: `records.py` (check_records, amend_records as operations; ingest, storable),

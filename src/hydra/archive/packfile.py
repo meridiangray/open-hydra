@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -22,6 +23,7 @@ PACK_FORMAT = 2
 SUFFIX = ".hydra"
 MIMETYPE_ENTRY = "mimetype"
 MIMETYPE = "application/vnd.hydra+zip"
+BUNDLE = "history.bundle"                      # the archive's git history, a pack entry that unpacks into .git
 # Entries that are already compressed or are media: always stored, so bytes stream and range-read from the pack.
 # The hook for the media interface (S10): list its file suffixes here.
 STORED_SUFFIXES = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".mp3", ".mp4", ".m4a", ".ogg", ".webm",
@@ -130,6 +132,24 @@ def verify(src, deep: bool = True) -> list[str]:
     return out
 
 
+def _restore_history(dest: Path, bundle: Path) -> None:
+    """The bundle's refs into a new repository at `dest`, HEAD on the bundle's HEAD branch, the index at HEAD: the files
+    just written are the committed ones, so `git status` is clean. Then the ignore and attribute files are refreshed."""
+    from hydra.archive import vcs                      # lazy: cycle (vcs reads the build, which reads this module through resources)
+    vcs.run(dest, "init", "-q")
+    heads = [ln.split(" ", 1) for ln in vcs.run(dest, "bundle", "list-heads", str(bundle)).stdout.splitlines() if " " in ln]
+    sha_of = {ref: sha for sha, ref in heads}
+    vcs.run(dest, "fetch", "-q", "-u", str(bundle), "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
+    branches = [r for r in sha_of if r.startswith("refs/heads/")]
+    tip = sha_of.get("HEAD")
+    same = [r for r in branches if sha_of[r] == tip] or branches
+    pick = next((r for r in ("refs/heads/main", "refs/heads/master") if r in same), same[0] if same else None)
+    if pick:
+        vcs.run(dest, "symbolic-ref", "HEAD", pick)
+        vcs.run(dest, "reset", "-q")
+    vcs.init(dest)
+
+
 def unpack(pack_file, dest=None) -> tuple[Path, dict]:
     """-> (the archive folder written, the pack's manifest)."""
     src = Path(pack_file)
@@ -152,14 +172,17 @@ def unpack(pack_file, dest=None) -> tuple[Path, dict]:
                              f"({'unlisted ' + extra[0] if extra else 'missing ' + missing[0]}); nothing written")
         created = not dest.exists()
         try:
-            for rel in sorted(listed):
-                target = dest / rel
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with open(target, "wb") as g:
-                    got = _digest(z, rel, g.write)
-                if got != listed[rel]["sha256"]:
-                    raise SystemExit(f"hydra: {rel} in {src} is damaged (checksum differs); nothing written")
-            (dest / layout.PARSED_DIR).mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory() as scratch:
+                for rel in sorted(listed):
+                    target = Path(scratch) / rel if rel == BUNDLE else dest / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with open(target, "wb") as g:
+                        got = _digest(z, rel, g.write)
+                    if got != listed[rel]["sha256"]:
+                        raise SystemExit(f"hydra: {rel} in {src} is damaged (checksum differs); nothing written")
+                (dest / layout.PARSED_DIR).mkdir(parents=True, exist_ok=True)
+                if BUNDLE in listed:
+                    _restore_history(dest, Path(scratch) / BUNDLE)
         except BaseException:
             if created:
                 shutil.rmtree(dest, ignore_errors=True)

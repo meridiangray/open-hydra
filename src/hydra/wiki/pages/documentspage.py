@@ -23,7 +23,7 @@ from urllib.parse import quote, urlsplit
 from hydra.api import sources as kept
 from hydra.api.errors import IngestError
 from hydra.archive import resources
-from hydra.archive.history import found
+from hydra.sources import found
 from hydra.schema import loader as schema
 from hydra.sources import kinds, provenance
 from hydra.universe import hid

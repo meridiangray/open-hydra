@@ -23,7 +23,7 @@ from pathlib import Path
 
 from hydra.agents import launchers, tasks
 from hydra.machine import chatconf
-from hydra.sources import catalog as sources
+from hydra.sources import catalog as sources, sourceindex
 from hydra.wiki.look import assets
 
 POSTS = ("/tasks/preview", "/tasks/release", "/tasks/launch/preview", "/tasks/trace/preview")
@@ -102,8 +102,10 @@ def _run_folder(root, meta: dict, tid: str) -> Path | None:
 
 
 def _pages(folder: Path) -> list[list]:
-    """The run's pages for its strip: [[page, status, records]], status as the driver writes it (todo, doing, done,
-    escalated, empty, redacted). progress.json has the live status, state.json the records; [] when neither is there."""
+    """The run's pages for its strip: [[page, status, records, redaction]], status as the driver writes it (todo, doing, done,
+    escalated, empty, redacted). progress.json has the live status, state.json the records and the triage's share of
+    redacted lines; redaction is its level ("partial", "mostly", "entire", or "" for none) from `sourceindex.redaction`, the
+    rule Apollo's run view draws by. [] when neither file is there."""
     def read(p):
         try:
             return json.loads(p.read_text(encoding="utf-8"))
@@ -113,8 +115,16 @@ def _pages(folder: Path) -> list[list]:
     live = (read(pf / "progress.json").get("pages") or {})
     kept = (read(pf / "state.json").get("pages") or {})
     keys = sorted({*live, *kept}, key=lambda k: int(k) if str(k).isdigit() else 0)
-    return [[int(k), str(live.get(k) or (kept.get(k) or {}).get("status") or "todo"), int((kept.get(k) or {}).get("records") or 0)]
-            for k in keys if str(k).isdigit()]
+    pdf = bool((read(pf / "state.json").get("profile") or {}).get("pages"))     # a PDF's pages are numbered; a text is read in parts
+    out = []
+    for k in keys:
+        if not str(k).isdigit():
+            continue
+        p = kept.get(k) or {}
+        st = str(live.get(k) or p.get("status") or "todo")
+        out.append([int(k), st, int(p.get("records") or 0),
+                    sourceindex.redaction((p.get("triage") or {}).get("redacted_share"), "redacted" if st == "redacted" else "", pdf) or ""])
+    return out
 
 
 def _report(folder: Path) -> dict:

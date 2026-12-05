@@ -17,7 +17,7 @@
     hydra-ctl universe [<dir>] rekey OLD NEW [--store S ...] [--confirm]
                                                           move what is kept under OLD (articles, enrichments, choices,
                                                           hidden values: records/entities.STORES) to NEW; a preview
-                                                          without --confirm, else one history step
+                                                          without --confirm
     hydra-ctl universe [<dir>] rekey redirected|H [--confirm]
                                                           the same for every merged H (into H only), as merge does
     hydra-ctl universe [<dir>] publish H [H ...] | --all  something outside points at them now
@@ -43,7 +43,6 @@ import argparse
 import json
 
 from hydra.archive import resources
-from hydra.archive.history import store as history
 from hydra.cli import style
 from hydra.records import entities
 from hydra.universe import build as ubuild, backdrop
@@ -108,7 +107,7 @@ def _say_moves(moved: list, say, preview: bool = False) -> None:
     for m in moved:
         say(f"  {m.line()}")
     if preview:
-        say(style.aside("Nothing changed. Run again with --confirm to move them as one history step."))
+        say(style.aside("Nothing changed. Run again with --confirm to move them."))
 
 
 def main(argv: list[str] | None = None, say=print) -> int:
@@ -171,9 +170,8 @@ def main(argv: list[str] | None = None, say=print) -> int:
         say(f"{style.plural(len(pairs), 'pair')} share a name. Decide each: "
             "universe merge A B, or universe reject A B")
     elif a.cmd == "merge":
-        with history.hold(root, f"universe merge {a.a} {a.b}", who=a.by or None):
-            keep = review.merge(root, a.a, a.b, by=a.by, source=a.source)
-            moved = entities.rekey_redirected(root, confirm=True, into=keep, by=a.by or "merge")
+        keep = review.merge(root, a.a, a.b, by=a.by, source=a.source)
+        moved = entities.rekey_redirected(root, confirm=True, into=keep, by=a.by or "merge")
         say(f"{style.verb('Decided')} one entity: H-{keep}; the next universe build shows it")
         _say_moves(moved, say)
     elif a.cmd == "reject":
@@ -181,9 +179,8 @@ def main(argv: list[str] | None = None, say=print) -> int:
         say(f"{style.verb('Decided')} two entities: H-{x} / H-{y}; the next universe build shows it")
     elif a.cmd == "split":
         stores = None if a.move in ("", "all") else [x.strip() for x in a.move.split(",") if x.strip()]
-        with history.hold(root, f"universe split {a.h}"):
-            old, new = review.split(root, a.h, a.records)
-            moved = entities.rekey(root, old, new, confirm=bool(a.move), stores=stores, by="split")
+        old, new = review.split(root, a.h, a.records)
+        moved = entities.rekey(root, old, new, confirm=bool(a.move), stores=stores, by="split")
         say(f"{style.verb('Split')} H-{old}: {', '.join(a.records)} are now H-{new}; the next build shows it")
         if a.move:
             _say_moves(moved, say)

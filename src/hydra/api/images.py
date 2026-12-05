@@ -6,11 +6,9 @@ import re
 from pathlib import Path
 
 from hydra.archive import layout
-from hydra.archive.history import store as history
 from hydra.api import hooks
 from hydra.api.errors import IngestError
 from hydra.api.recordread import _built
-from hydra.api.sources import AGENT
 from hydra.shape import hints
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -38,13 +36,12 @@ def credit_sidecar(credit: dict | None) -> dict | None:
     return out
 
 
-def link_image(root: Path, image: str, kind: str, match: dict, confirm: bool = False, credit: dict | None = None,
-               step: bool = True) -> dict:
+def link_image(root: Path, image: str, kind: str, match: dict, confirm: bool = False, credit: dict | None = None) -> dict:
     """Preview (default) or add a hints.yaml rule giving every entity `match` picks
     an image: `kind` is portrait, thumb (an icon) or logo. Images are never in
     records; this is the one way they get in, and only the archive's owner approves.
     `credit` {author, licence, url}: written beside the image as `<image>.credit.json`, which the page shows under
-    the picture. `step`: take the history step (link_images takes one for all)."""
+    the picture."""
     sidecar = credit_sidecar(credit)
     if kind not in hints.FOLDER:
         raise IngestError(f"kind must be one of: {', '.join(hints.FOLDER)} (thumb is an icon)")
@@ -78,5 +75,4 @@ def link_image(root: Path, image: str, kind: str, match: dict, confirm: bool = F
     except SystemExit as e:
         raise IngestError(str(e.code).removeprefix("hydra: ")) from None
     hooks.emit("log", root, f"link_image {kind}: {match}")
-    snap = history.auto(root, f"hydra-mcp link_image {kind}", who=AGENT) if step else None
-    return {**out, "added": True, "result": [ANSI.sub("", l) for l in lines], **({"snapshot": snap} if snap else {})}
+    return {**out, "added": True, "result": [ANSI.sub("", l) for l in lines]}

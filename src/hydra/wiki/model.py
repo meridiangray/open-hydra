@@ -36,7 +36,7 @@ class WikiModel:
 
     def __init__(self, root, states=("c", "p", "d"), build=True):
         self.root = Path(root)
-        hschema.load(self.root)
+        hschema.ensure_for(self.root)
         try:
             self.catalog = cat = entities.catalog(self.root, build=build)          # the last build, current (S6): read only, so each page is copied
         except entities.Stale:                                      # the pages are older than the canon: not readable as they are, so built first

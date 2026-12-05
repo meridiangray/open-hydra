@@ -2,6 +2,8 @@
 Single Source of Truth for Hydra V1 archive paths and layout formatting.
 """
 
+import re
+
 FORMAT_VERSION = 4
 
 # Archive Root: what a person works in. Everything the build and review manage
@@ -15,12 +17,16 @@ RESOURCES_DIR = f"{INTERNAL}/resources"       # icons and media that hints.yaml 
 MEDIA_DIR = f"{RESOURCES_DIR}/media"           # the folder backend of the media interface: <sha256>.<ext>, hydra/media/
 MEDIA_UPLOADS = f"{MEDIA_DIR}/uploads.yaml"      # which upload came from where, keyed by the picture's sha256
 SOURCE_FILES_DIR = f"{SOURCES_DIR}/files"      # captured source files, <collection>/...
-ARTICLES_DIR = f"{INTERNAL}/articles"         # D11: prose per entry, <H body>.md (sections, imported or own)
+UPSTREAM_DIR = f"{INTERNAL}/upstream"         # what outside places and items said when an entry took them: <namespace>/<key>.json (archive/upstream.py)
+ARTICLES_DIR =f"{INTERNAL}/articles"         # D11: prose per entry, <H body>.md (sections, imported or own)
 NOTES_DIR = f"{INTERNAL}/notes"                 # what an agent wrote about a source for the next one: <source id>.md (records/sourcenote.py)
 ENRICH_DIR = f"{INTERNAL}/enrich"             # what Enrich wrote into each entry, <H body>.jsonl (enrich/enrichlog.py)
 
 # Rarity (a judgement layer beside the records, apart from medals)
 RARITY = f"{INTERNAL}/rarity.yaml"                 # how out of the ordinary an entity or claim is: {H id or record id: {level, by, run, reason, pages}} (rarity/layer.py)
+
+# Clusters (a judged grouping of records that belong together; never an entity: no H id, no page)
+CLUSTERS = f"{INTERNAL}/clusters.yaml"             # {clu-<body>: {label, members, anchor, basis, by, run, stale}} (clusters/layer.py)
 
 # Authored Rules
 RULES_DIR = f"{INTERNAL}/rules"
@@ -72,10 +78,12 @@ IDENTICAL_JSONL = f"{PARSED_DIR}/identical.jsonl"
 LEDGER_JSONL = f"{PARSED_DIR}/ledger.jsonl"
 MEDIA_JSONL = f"{PARSED_DIR}/media.jsonl"          # derived: one row per media file (hydra/media/index.py)
 CACHE_DIR = f"{INTERNAL}/cache"
+RECORDS_JSONL = f"{CACHE_DIR}/records.jsonl"          # derived: one row per record, kept by the writes that change records (archive/recordindex.py)
+RECORDS_META = f"{CACHE_DIR}/records.meta.json"      # derived: per collection its file, count, schemas, sources
 UI_DIR = f"{INTERNAL}/ui"                         # a reader's own choices (wiki/favorites.py): not facts, not history, not in the build
 FAVORITES = f"{UI_DIR}/favorites.json"            # the reader's favourite entities, by H body (wiki/pages/favorites.py)
 
-# History: snapshots of the authored files (never of what a build recomputes)
+# The retired snapshot store's folder: never tracked; upgrade removes it (history is git since 2026-12-04)
 HISTORY_DIR = f"{INTERNAL}/history"
 
 # Universe layer: a parallel layer beside the archive's own (see hydra/universe/)
@@ -90,3 +98,29 @@ UNIVERSE_MEMBERS = f"{UNIVERSE_DIR}/members"
 UNIVERSE_PARSED = f"{UNIVERSE_DIR}/.parsed"              # what `universe build` writes, and all it writes
 GEO_PARSED = f"{UNIVERSE_PARSED}/geo"                   # located.jsonl, features.geojson, findings.json
 UNIVERSE_MEDIA = f"{UNIVERSE_PARSED}/media"             # the images the pages show: a media store, filled by the build
+
+
+# The tracked set: what history records and what git tracks (archive/vcs.py writes .gitignore from these)
+TRACKED_TOP = (MANIFEST, "wiki.yaml", COLLECTIONS_DIR, INTERNAL, UNIVERSE_DIR)
+UNTRACKED = (PARSED_DIR + "/", CACHE_DIR + "/", HISTORY_DIR + "/",
+             UNIVERSE_PARSED,      # no slash: also the `.parsed.new-<pid>` / `.parsed.old-<pid>` a killed swap leaves
+             UI_DIR + "/")      # a reader's own choices: not authored facts
+# (the vendored FtM schema, FTM_DIR, is tracked: a clone builds the same bytes; hydra.yaml pins it by its hash)
+# the files git merges by their own rules (archive/recordmerge.py reads this; vcs.py writes it into .gitattributes). A pattern
+# with no slash is that file name in any folder; the two paths marked are also questions.FILE and citations.PATH.
+MERGE_PATTERNS = {f"{COLLECTIONS_DIR}/*.json": "collection",
+                  f"{SOURCE_ENTRIES}/*.json": "collection",
+                  "verdicts.yaml": "decisions",
+                  CANON: "canon",
+                  f"{REVIEW_DIR}/questions.yaml": "questions",       # questions.FILE
+                  f"{SOURCES_DIR}/citations.jsonl": "citations",     # citations.PATH
+                  MANIFEST: "manifest",
+                  CHANGES: "changes"}
+_IMAGES = ("png", "jpg", "jpeg", "gif", "webp", "tif", "tiff", "bmp")
+# the Media zone: git keeps these through Git LFS (archive/vcs.py writes them into .gitattributes); the only place they are stated
+MEDIA_PATTERNS = (f"{RESOURCES_DIR}/**", f"{SOURCE_FILES_DIR}/**/*.pdf",
+                  *[f"{SOURCE_FILES_DIR}/**/*.{e}" for e in _IMAGES], f"{INTERNAL}/packages/vendor/**")   # vendored Bazaar packages
+# what is rebuilt from a source file (a PDF's text and page index): not committed
+DERIVED_FILES = (f"{SOURCE_FILES_DIR}/**/*.text.txt", f"{SOURCE_FILES_DIR}/**/*.index.json")
+SKIP_PARTS = {"__pycache__"}
+SKIP_FILES = re.compile(r"(\.bak$|\.part$|^write\.lock$|^\.hydra-activate$|^\.DS_Store$|\.calls\.jsonl$)")   # a task's call log is evidence of the run: an undo must never rewind it
